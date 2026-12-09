@@ -93,7 +93,7 @@ def run_day(cfg: dict, root: Path, as_of, labels: pd.DataFrame | None = None, ti
         if ts:
             log(f"{tk}: {len(ts)} tickets")
     judge_mod.judge(tickets, cfg)
-    risk_tiers.assign(tickets, cfg)
+    tier_cuts = risk_tiers.assign(tickets, cfg, hist)
     if pause is None:
         pause = guard.pause_state(load_ledger(root), cfg, guard.resume_after(root))
     guard.apply_pause(tickets, pause)
@@ -107,7 +107,8 @@ def run_day(cfg: dict, root: Path, as_of, labels: pd.DataFrame | None = None, ti
     return {"schema": RUN_SCHEMA, "desk": S["desk"], "as_of": str(as_of.date()), "created_at": now_iso(),
             "model_version": S["model_version"], "origin": origin, "paper_only": True,
             "strategies": cfg["strategies"]["enabled"], "specialists": S["specialists"],
-            "risk_tiers": [lv["name"] for lv in risk_tiers.settings(cfg)["levels"]] if risk_tiers.settings(cfg)["enabled"] else None,
+            "risk_tiers": risk_tiers.names(cfg) if risk_tiers.settings(cfg)["enabled"] else None,
+            "risk_tier_cuts": tier_cuts,
             "history_cases": int(len(hist)),
             "health": {"ok": not bad, "tickers_checked": len(health), "data_problems": {k: health[k]["problems"] for k in bad},
                        "pause": {k: pause[k] for k in ("paused", "reasons", "losing_streak", "resume_after")}},

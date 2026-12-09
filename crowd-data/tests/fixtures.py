@@ -51,3 +51,14 @@ class FakeWeb:
 
 def release_json(assets: dict[str, str]) -> bytes:
     return json.dumps({"assets": [{"name": n, "browser_download_url": u, "size": 1} for n, u in assets.items()]}).encode()
+
+
+def all_strategies_cfg():
+    """Config with retired strategies put back: tests pin their own setup list, not the current retirements."""
+    import yaml
+    from crowd_data.config import PKG_ROOT, load_config
+    cfg = load_config()
+    raw = yaml.safe_load((PKG_ROOT / "config.yaml").read_text(encoding="utf-8"))
+    cfg["strategies"]["enabled"] = list(raw["strategies"]["enabled"])
+    cfg["strategies"]["retired"] = []
+    return cfg

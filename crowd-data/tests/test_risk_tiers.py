@@ -27,16 +27,36 @@ def o(double, ev, enough=True):
     return {"enough": enough, "double": double, "expected_profit_pct": ev}
 
 
-def test_tier_comes_from_config_levels_first_match():
-    cfg = on(CFG)
+def fixed(cfg):
+    c = on(cfg)
+    c["signals"]["tiers"]["split"] = "fixed"
+    return c
+
+
+def test_fixed_mode_uses_config_levels_first_match():
+    cfg = fixed(CFG)
     levels = {lv["name"]: lv for lv in cfg["signals"]["tiers"]["levels"]}
-    low, med, high = levels["Low"], levels["Medium"], levels["High"]
-    assert risk_tiers.tier_for(o(low["min_double_chance"], low["min_expected_profit_pct"] + 1), cfg) == "Low"
-    assert risk_tiers.tier_for(o(med["min_double_chance"], med["min_expected_profit_pct"] + 1), cfg) == "Medium"
-    assert risk_tiers.tier_for(o(high["min_double_chance"], high["min_expected_profit_pct"] + 1), cfg) == "High"
-    # a long shot without enough expected profit gets no tier; thin history never gets one
-    assert risk_tiers.tier_for(o(high["min_double_chance"], high["min_expected_profit_pct"]), cfg) is None
-    assert risk_tiers.tier_for(o(low["min_double_chance"], 50, enough=False), cfg) is None
+    for name in ("Low", "Medium", "High"):
+        assert risk_tiers.tier_for(o(levels[name]["min_double_chance"], 1.0), cfg) == name
+    assert risk_tiers.tier_for(o(levels["Low"]["min_double_chance"], 50, enough=False), cfg) is None   # thin history
+
+
+def test_quantile_mode_splits_by_past_setups_and_fills_every_tier():
+    cfg = on(CFG)
+    cfg["signals"]["tiers"]["split"] = "quantile"
+    rows = []
+    for i, rate in enumerate([0.10, 0.20, 0.30, 0.40, 0.50, 0.60]):           # six past setups, rising double chance
+        n = cfg["signals"]["odds"]["min_cases"]
+        k = int(round(rate * n))
+        rows += [{"strategy": f"s{i}", "bucket": "dte_30_45", "direction": "C",
+                  "outcome": "target" if j < k else "stop"} for j in range(n)]
+    cuts = risk_tiers.cutoffs(pd.DataFrame(rows), cfg)
+    assert cuts and cuts[0] < cuts[1]
+    got = [risk_tiers.tier_for(o(d, -5.0), cfg, cuts) for d in (10, 35, 60)]   # negative EV still counts (paper)
+    assert got == list(cfg["signals"]["tiers"]["quantile_names"])
+    cfg["signals"]["tiers"]["min_expected_profit_pct"] = 0.0
+    assert risk_tiers.tier_for(o(60, -5.0), cfg, cuts) is None                  # optional floor
+    assert risk_tiers.tier_for(o(60, 1.0), cfg, None) is None                   # no cut points: no tier
 
 
 def test_dial_off_leaves_tickets_alone(tmp_path):
@@ -52,8 +72,9 @@ def test_dial_on_tags_every_ticket_not_just_the_pick(tmp_path):
     cfg = on(make_cfg())
     doc = engine.run_day(cfg, tmp_path, days[100], history(), log=lambda *_: None)
     ts = [t for t in doc["tickets"] if t["call"] in ("CALL", "PUT")]
-    assert doc["risk_tiers"] == [lv["name"] for lv in cfg["signals"]["tiers"]["levels"]]
-    assert len(ts) > 1 and all(t["risk_tier"] == risk_tiers.tier_for(t["odds"], cfg) for t in ts)
+    assert doc["risk_tiers"] == risk_tiers.names(cfg)
+    cuts = doc["risk_tier_cuts"]
+    assert len(ts) > 1 and all(t["risk_tier"] == risk_tiers.tier_for(t["odds"], cfg, cuts) for t in ts)
     assert sum(t["judge"]["picked"] for t in ts) == 1          # headline pick unchanged
     assert all(t["paper_only"] is True for t in ts)
 
@@ -61,8 +82,10 @@ def test_dial_on_tags_every_ticket_not_just_the_pick(tmp_path):
 def test_backtest_uses_training_odds_and_luck_bar():
     cfg = on(CFG)
     bt = risk_tiers.backtest(synth_labels(), TIERS, cfg)
-    assert bt["levels"] == [lv["name"] for lv in cfg["signals"]["tiers"]["levels"]]
+    assert bt["levels"] == risk_tiers.names(cfg)
     assert bt["luck"]["rows"] >= 1 and bt["luck"]["t_bar"] > 1.96
+    more = risk_tiers.backtest(synth_labels(), TIERS, cfg, prior_rows=13)          # baseline rows count too
+    assert more["luck"]["rows"] == bt["luck"]["tier_rows"] + 13 and more["luck"]["t_bar"] > bt["luck"]["t_bar"]
     for tiers in bt["buckets"].values():
         for m in tiers.values():
             assert m["verdict"] in ("still learning", "not paying", "passes luck check", "positive, could be luck")

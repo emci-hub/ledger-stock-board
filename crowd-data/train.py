@@ -56,7 +56,9 @@ if __name__ == "__main__":
             print(f"model suite {b}: {v['winner']} ({v['why']})")
     tier_bt = None
     if risk_tiers.settings(cfg)["enabled"] and len(labels):
-        tier_bt = risk_tiers.backtest(labels, tiers, cfg)
+        tried = results[results["set"].astype(str).str.startswith("test")] if len(results) and "set" in results else results
+        prior = int((tried["n"] >= cfg["data_check"]["strict"]["min_test_trades"]).sum()) if len(tried) and "n" in tried else 0
+        tier_bt = risk_tiers.backtest(labels, tiers, cfg, prior)
         (reports / "tier_backtest.md").write_text(risk_tiers.to_markdown(tier_bt, cfg), encoding="utf-8")
         print(f"risk tiers -> {reports / 'tier_backtest.md'}")
     specs = {n: SPECIALISTS[n].bucket for n in cfg["signals"]["specialists"]}

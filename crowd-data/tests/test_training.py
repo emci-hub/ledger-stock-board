@@ -11,7 +11,9 @@ from crowd_data.split import time_split
 from crowd_data.strategies import REGISTRY, run_strategies
 from crowd_data.train_baseline import evaluate, fire_line, log_trial, to_markdown
 
-CFG = load_config()
+from fixtures import all_strategies_cfg  # noqa: E402
+
+CFG = all_strategies_cfg()
 
 
 def synthetic_stock(n=400, seed=1, start="2019-01-02"):

@@ -116,7 +116,7 @@ Before any work, re-read docs/stock-desk-handoff.md. It is the source of truth; 
 
 ### Assessment records (Phase 2) — `services/assessments.js`, `routes/assessments.js`
 - Append-only Turso tables `assessment_records` (status `draft` | `live`) and `card_change_log`. No update/delete path.
-- Owner token (`ASSESSMENT_OWNER_TOKEN`) writes live records and is the only thing that approves a draft. Agent token (`ASSESSMENT_AGENT_TOKEN`) only creates drafts. Author comes from the token, never the body.
+- Owner token (`ASSESSMENT_OWNER_TOKEN`) writes live records and approves drafts by API; the owner login approves on `/desk/approve` (Phase 5). The family password never approves. Agent token (`ASSESSMENT_AGENT_TOKEN`) only creates drafts. Author comes from the token, never the body.
 - The card reads the newest live record; drafts never render. Decisions D1–D12 and the F2 status: `docs/plans/phase-2/PLAN.md`.
 
 ### Prices + chart (Phase 3) — `services/deskPrices.js`, `routes/deskPrices.js`, `public/stock-chart.js`
@@ -127,6 +127,10 @@ Before any work, re-read docs/stock-desk-handoff.md. It is the source of truth; 
 - `/desk` + `GET /api/desk-board` (site login). Rank = lit-driver count over the four published drivers only; ties and windows in `config/deskBoard.json`. Decisions P4-1..P4-6: `docs/plans/phase-4/PLAN.md`.
 - WATCHING/RESOLVED hold position unless state change, new owner record, zone entry or gate passed. Every order change appends a stamped row to `desk_board_sorts`.
 - Dial `DESK_BOARD_RANK` (default off) puts the board rank in the face-card header.
+
+### Proposals + approve screen (Phase 5) — `services/proposals.js`, `routes/deskApprove.js`
+- `POST /api/assessments/proposals` (owner/agent token). Append-only `card_proposals` + `proposal_events`; status = newest event.
+- `/desk/approve` (owner login only) lists drafts and open proposals; each tap needs a reason, is logged, and needs header `X-Desk-Approve: 1` same-origin. A proposal approval never edits a card or the method by itself. Decisions P5-1..P5-4: `docs/plans/phase-5/PLAN.md`.
 
 ## Rules that don't change
 1. Real data or a clear "unavailable" label — never an AI-guessed number presented as real.

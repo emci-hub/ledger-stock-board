@@ -23,3 +23,13 @@
 .rows .row:hover { background: rgba(59,130,246,.08); }
 .rows .empty { padding: 8px 12px; color: var(--muted, #8b9bb4); font-size: 14px; }
 .legend { font-size: 13px; color: var(--muted, #8b9bb4); border-top: 1px dashed var(--line, #22304a); padding-top: 10px; }
+/* Phase 5 approve screen (owner). */
+.q { border: 1px solid var(--line, #22304a); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; background: var(--panel, rgba(255,255,255,.02)); }
+.q .meta { font-size: 13px; color: var(--muted, #8b9bb4); }
+.q textarea { width: 100%; min-height: 54px; font: inherit; background: transparent; color: inherit; border: 1px solid var(--line, #22304a); border-radius: 8px; padding: 6px 8px; box-sizing: border-box; }
+.q .acts { display: flex; gap: 8px; }
+.q button { font: inherit; font-weight: 600; border-radius: 8px; padding: 6px 14px; border: 1px solid currentColor; background: transparent; cursor: pointer; }
+.q button.ok { color: #4ade80; } .q button.no { color: #f87171; }
+.q button:disabled { opacity: .5; cursor: default; }
+.q .done { font-weight: 600; }
+.q pre { white-space: pre-wrap; margin: 0; font: inherit; }

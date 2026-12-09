@@ -23,7 +23,10 @@
     "/dev-status",
     "/api/dev/",
     "/api/admin/",
-    "/api/discovery/run"
+    "/api/discovery/run",
+    "/desk/approve",
+    "/api/desk-approve",
+    "/desk-approve"
   ],
   "scrypt": {
     "N": 16384,

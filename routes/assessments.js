@@ -4,6 +4,7 @@
  *
  *   POST /api/assessments               owner token → live record · agent token → draft
  *   POST /api/assessments/:id/approve   owner token only (the site login never approves, R5)
+ *   POST /api/assessments/proposals     owner or agent token → a flagged proposal (Phase 5)
  *   GET  /api/assessments/drafts        owner token or owner login
  *   GET  /api/assessments/:ticker/history  owner token or owner login
  */
@@ -11,6 +12,7 @@ const express = require("express");
 const { whichToken } = require("../lib/tokenAuth");
 const { normalizeTicker } = require("../lib/faceCard/record");
 const svc = require("../services/assessments");
+const proposals = require("../services/proposals");
 const RULES = require("../config/assessments.json");
 
 const OWNER = "ASSESSMENT_OWNER_TOKEN";
@@ -51,6 +53,20 @@ router.post("/api/assessments", async (req, res) => {
       record: req.body?.record,
       reason: req.body?.reason,
     });
+    return res.status(201).json(out);
+  } catch (err) {
+    return fail(res, err);
+  }
+});
+
+router.post("/api/assessments/proposals", async (req, res) => {
+  if (Number(req.headers["content-length"] || 0) > RULES.maxBodyKb * 1024) {
+    return res.status(413).json({ ok: false, error: "Proposal too large." });
+  }
+  const auth = credentialFor(req, [OWNER, AGENT]);
+  if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+  try {
+    const out = await proposals.createProposal({ credential: auth.credential, agentName: req.body?.agent, proposal: req.body?.proposal });
     return res.status(201).json(out);
   } catch (err) {
     return fail(res, err);

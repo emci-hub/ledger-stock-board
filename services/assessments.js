@@ -129,7 +129,7 @@ async function submitRecord({ credential, agentName, record, reason, now = new D
 }
 
 /** R2 + R5 + R6: only the owner credential promotes a draft, and the promotion is logged in the same batch. */
-async function approveDraft({ credential, draftId, reason, now = new Date() }) {
+async function approveDraft({ credential, draftId, reason, actor = "owner", now = new Date() }) {
   await ensureAssessmentTables();
   if (credential !== "owner") throw new AssessmentError(403, "Only the owner token can approve a draft.");
   const why = cleanReason(reason);
@@ -151,8 +151,8 @@ async function approveDraft({ credential, draftId, reason, now = new Date() }) {
       },
       {
         sql: `INSERT INTO card_change_log (ticker, event, record_id, draft_id, actor, reason, at)
-              VALUES (?, 'draft_approved', last_insert_rowid(), ?, 'owner', ?, ?)`,
-        args: [draft.ticker, draft.id, why, at],
+              VALUES (?, 'draft_approved', last_insert_rowid(), ?, ?, ?, ?)`,
+        args: [draft.ticker, draft.id, actor, why, at],
       },
     ],
     "write"
@@ -179,13 +179,22 @@ async function getLiveRecord(ticker) {
 
 async function listDrafts() {
   await ensureAssessmentTables();
-  return dbAll(
-    `SELECT d.id, d.ticker, d.version, d.author, d.reason, d.recorded_at
+  const rows = await dbAll(
+    `SELECT d.id, d.ticker, d.version, d.author, d.reason, d.recorded_at, d.record_json
        FROM assessment_records d
       WHERE d.status = 'draft'
         AND NOT EXISTS (SELECT 1 FROM assessment_records l WHERE l.from_draft_id = d.id)
       ORDER BY d.recorded_at DESC`
   );
+  return rows.map(({ record_json, ...r }) => {
+    let record = null;
+    try {
+      record = JSON.parse(record_json);
+    } catch {
+      record = null;
+    }
+    return { ...r, record };
+  });
 }
 
 async function history(ticker) {

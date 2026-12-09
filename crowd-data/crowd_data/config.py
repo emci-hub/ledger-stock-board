@@ -28,6 +28,11 @@ def load_config(path: Path | None = None, local_path: Path | None = None) -> dic
         cfg = _merge(cfg, yaml.safe_load(local_path.read_text(encoding="utf-8")) or {})
     if os.environ.get("CROWD_DATA_ROOT"):
         cfg["data_root"] = os.environ["CROWD_DATA_ROOT"]
+    # An extra source left out of the priority list is still read, after the listed ones.
+    prio = cfg.setdefault("options_schema_source_priority", [])
+    for src in cfg.get("extra_sources") or []:
+        if src.get("name") and src["name"] not in prio:
+            prio.append(src["name"])
     return cfg
 
 

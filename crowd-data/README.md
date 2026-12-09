@@ -50,3 +50,15 @@ python crowd-data\run_all.py --clone-dir C:\Users\<you>\Desktop\stock\dolt-optio
 python crowd-data\run_all.py --skip-download
 ```
 Downloads (skipping what's already there), checks, tags each ticker FULL / PARTIAL / NEW / NO_DATA, logs tier changes, and writes `<data_root>\reports\data_report.md`.
+
+## Training scaffold (chunk 1f)
+```
+python crowd-data\run_all.py --skip-download
+python crowd-data\train.py
+```
+Runs the enabled strategies on FULL and PARTIAL tickers, labels each signal with a real option contract (entry the next trading day at the ask, exits at the bid, fees both ways; +100% target, −50% stop, time-out at half the days to expiry), then trains logistic regression and gradient boosting as a "take it or skip it" filter. Writes `reports\baseline_results.md` (train vs test by tier, plus the 2x/3x/5x "if you'd held" odds) and appends a row to `reports\trial_log.csv`. **The two strategies are placeholders** until the real crowd setups (a–g) are added; results are not claims.
+
+## Adding data later (no code)
+- **A ticker:** add it to a list under `tickers` in `crowd-data\config.yaml`, then `python crowd-data\run_all.py`. It's fetched from every source, tiered from its own data (a new listing starts as NEW and promotes itself), and shows in the report.
+- **A new options source** (free or paid files): add an entry under `extra_sources` in `config.yaml` (name, ticker → file or URL, any column renames), then `python crowd-data\fetch.py extra`. It lands in `store\options\<name>\` in the same format, and models read it by `options_schema_source_priority`.
+- **A new strategy:** one function in `crowd-data\crowd_data\strategies.py` with `@strategy("name")`, plus its name under `strategies.enabled`. The look-ahead test checks it automatically.

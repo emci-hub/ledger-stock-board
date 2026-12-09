@@ -54,7 +54,8 @@ if __name__ == "__main__":
         import subprocess
         fetch = [sys.executable, str(Path(__file__).resolve().parent / "fetch.py")]
         for step in (["lambdaclass"], ["stocks"], ["earnings"],
-                     ["options"] + (["--clone-dir", a.clone_dir] if a.clone_dir else [])):
+                     ["options"] + (["--clone-dir", a.clone_dir] if a.clone_dir else []),
+                     *([["extra"]] if cfg.get("extra_sources") else [])):
             print(f"== fetch {' '.join(step)}")
             if subprocess.run(fetch + step).returncode != 0:
                 print(f"fetch {step[0]} failed; carrying on so the report shows what is missing")

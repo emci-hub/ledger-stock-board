@@ -5,6 +5,7 @@
     python crowd-data/fetch.py stocks          (every ticker on the watch list; ~1 request a second)
     python crowd-data/fetch.py earnings
     python crowd-data/fetch.py options         (single stocks from DoltHub; run after `stocks`)
+    python crowd-data/fetch.py extra           (every source listed under extra_sources in config)
 """
 import argparse
 import sys
@@ -16,7 +17,7 @@ from crowd_data.config import data_root, load_config  # noqa: E402
 from crowd_data.download import http_fetcher  # noqa: E402
 from crowd_data.crosscheck import check_ticker, lambdaclass_reference, yfinance_reference  # noqa: E402
 from crowd_data.dolthub import http_json  # noqa: E402
-from crowd_data.sources import dolthub_earnings, dolthub_options, dolthub_stocks, lambdaclass  # noqa: E402
+from crowd_data.sources import dolthub_earnings, dolthub_options, dolthub_stocks, generic, lambdaclass  # noqa: E402
 
 import pandas as pd  # noqa: E402
 
@@ -50,7 +51,7 @@ def crosscheck(cfg, root, tickers):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("source", choices=["lambdaclass", "stocks", "earnings", "options"])
+    ap.add_argument("source", choices=["lambdaclass", "stocks", "earnings", "options", "extra"])
     ap.add_argument("--tickers", nargs="*", help="just these tickers (default: whole watch list)")
     ap.add_argument("--clone-dir", help="options only: folder of your `dolt clone post-no-preference/options`")
     ap.add_argument("--force", action="store_true", help="re-download files already in raw/")
@@ -64,6 +65,8 @@ if __name__ == "__main__":
     elif a.source == "stocks":
         out = dolthub_stocks.run(cfg, root, http_json(cfg), a.tickers)
         crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"]])
+    elif a.source == "extra":
+        out = generic.run(cfg, root, http_fetcher(cfg))
     elif a.source == "earnings":
         out = dolthub_earnings.run(cfg, root, http_json(cfg), a.tickers)
     else:

@@ -1,0 +1,116 @@
+"""Baseline meta-label models on top of the rule signals. Scaffolding: numbers here are not claims.
+
+Train on FULL tickers only; test on FULL tickers' later period; PARTIAL tickers are a separate
+out-of-sample check; NEW tickers are excluded. Every run appends a row to reports/trial_log.csv.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from .features import OPTION_FEATURES, STOCK_FEATURES
+from .split import time_split
+
+FEATURES = STOCK_FEATURES + OPTION_FEATURES
+
+
+def models(seed: int) -> dict:
+    return {
+        "logistic": make_pipeline(SimpleImputer(strategy="median", add_indicator=True, keep_empty_features=True),
+                                  StandardScaler(), LogisticRegression(max_iter=1000, random_state=seed)),
+        "gradient_boosting": HistGradientBoostingClassifier(random_state=seed, max_depth=3, max_iter=200),
+    }
+
+
+def metrics(returns: pd.Series) -> dict:
+    r = returns.dropna()
+    if r.empty:
+        return {"n": 0, "win_rate": None, "avg_win_pct": None, "avg_loss_pct": None, "expectancy_pct": None}
+    wins, losses = r[r > 0], r[r <= 0]
+    return {"n": int(len(r)), "win_rate": round(float((r > 0).mean()), 3),
+            "avg_win_pct": round(float(wins.mean()), 2) if len(wins) else None,
+            "avg_loss_pct": round(float(losses.mean()), 2) if len(losses) else None,
+            "expectancy_pct": round(float(r.mean()), 2)}
+
+
+def evaluate(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    tier_of = dict(zip(tiers["ticker"], tiers["tier"]))
+    df = labels.assign(tier=labels["ticker"].map(tier_of))
+    df = df[df["tier"].isin(["FULL", "PARTIAL"])]                       # NEW and NO_DATA never used
+    df = df[df["outcome"] != "no_exit_data"]
+    df["win"] = (df["return_pct"] > 0).astype(int)
+    full_train, full_test = time_split(df[df["tier"] == "FULL"], cfg)
+    _, partial_test = time_split(df[df["tier"] == "PARTIAL"], cfg)
+    m = cfg["model"]
+    rows = []
+    for (strategy, bucket), _ in df.groupby(["strategy", "bucket"]):
+        sel = lambda d: d[(d["strategy"] == strategy) & (d["bucket"] == bucket)]
+        tr, te, pt = sel(full_train), sel(full_test), sel(partial_test)
+        base = {"strategy": strategy, "bucket": bucket}
+        for name, part in (("train_FULL", tr), ("test_FULL", te), ("test_PARTIAL", pt)):
+            rows.append({**base, "model": "all_rule_signals", "set": name, **metrics(part["return_pct"])})
+        if len(tr) < m["min_rows"] or tr["win"].nunique() < 2:
+            rows.append({**base, "model": "too_thin_to_train", "set": "train_FULL", "n": len(tr)})
+            continue
+        for mname, model in models(m["random_seed"]).items():
+            model.fit(tr[FEATURES], tr["win"])
+            for name, part in (("train_FULL", tr), ("test_FULL", te), ("test_PARTIAL", pt)):
+                if part.empty:
+                    continue
+                take = model.predict_proba(part[FEATURES])[:, 1] >= m["take_threshold"]
+                rows.append({**base, "model": mname, "set": name, **metrics(part.loc[take, "return_pct"])})
+    return pd.DataFrame(rows)
+
+
+def fire_line(labels: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """The 'if you'd held' odds per strategy and bucket, with the count behind them."""
+    cols = [f"reached_{x}x" for x in cfg["labels"]["fire_multiples"]]
+    g = labels.dropna(subset=["max_multiple_if_held"]).groupby(["strategy", "bucket"])
+    out = g[cols].mean().mul(100).round(1)
+    out["cases"] = g.size()
+    return out.reset_index()
+
+
+def log_trial(results: pd.DataFrame, cfg: dict, n_rows: int, path: Path) -> str:
+    settings = {k: cfg[k] for k in ("strategies", "labels", "split", "model")}
+    key = hashlib.sha256(json.dumps(settings, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    best = results[(results["set"] == "test_FULL") & results["expectancy_pct"].notna()] \
+        if "expectancy_pct" in results else pd.DataFrame()
+    row = pd.DataFrame([{"run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "settings_id": key,
+                         "labelled_rows": n_rows, "result_rows": len(results),
+                         "test_full_best_expectancy_pct": best["expectancy_pct"].max() if len(best) else None,
+                         "settings": json.dumps(settings, sort_keys=True, default=str)}])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row.to_csv(path, mode="a", header=not path.exists(), index=False)
+    return key
+
+
+def to_markdown(results: pd.DataFrame, fire: pd.DataFrame, settings_id: str, cfg: dict) -> str:
+    lines = ["# crowd-data — baseline results (scaffolding, not a claim)", "",
+             f"Settings {settings_id}. Strategies: {', '.join(cfg['strategies']['enabled'])}. "
+             "Returns are per trade after the spread (ask in, bid out) and fees. Holdout excluded.", "",
+             "Compare train vs test for the same model: a big drop means overfitting.", ""]
+    cols = ["strategy", "bucket", "model", "set", "n", "win_rate", "avg_win_pct", "avg_loss_pct", "expectancy_pct"]
+    r = results.reindex(columns=cols)
+    lines += ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for _, x in r.iterrows():
+        lines.append("| " + " | ".join("—" if pd.isna(v) else str(v) for v in x.values) + " |")
+    lines += ["", "## If you'd held (display only, never the exit)", ""]
+    if fire.empty:
+        lines.append("No labelled signals.")
+    else:
+        fc = list(fire.columns)
+        lines += ["| " + " | ".join(fc) + " |", "|" + "---|" * len(fc)]
+        for _, x in fire.iterrows():
+            lines.append("| " + " | ".join(str(v) for v in x.values) + " |")
+    return "\n".join(lines) + "\n"

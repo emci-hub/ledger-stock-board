@@ -94,3 +94,46 @@ checks:
   calendar: XNYS                  # NYSE trading days
   calendar_start: "2016-01-01"
   stale_quote_days: 5             # same bid and ask on the same contract this many trading days in a row = stale
+
+# ---- Chunk 1f: training scaffold. No result from this is a claim until Phase 2's gate. ----
+strategies:
+  # The real crowd setups (strategies a–g from emci's Crowd Signals plan) replace these stubs.
+  # Stubs follow PROJECT_CONTEXT's detector description; they exist to exercise the pipeline.
+  enabled: [stub_volume_breakout, stub_trend_continuation]
+  stub_volume_breakout: {lookback_days: 20, volume_ratio: 1.5}
+  stub_trend_continuation: {fast_days: 20, slow_days: 50}
+
+labels:
+  # Entry: the trading day AFTER the signal (signals are made after the close), at the ask
+  # (= mid + half the spread). Exit at the bid (= mid - half the spread). Fees both ways.
+  target_multiple: 2.0          # sell-on-double: exit value >= 2x entry cost
+  stop_multiple: 0.5            # stop: exit value <= 0.5x entry cost (2:1 reward to risk)
+  timeout_fraction_of_dte: 0.5  # time-out at half the days to expiry at entry
+  fee_per_contract: 0.65        # dollars per contract, each way
+  contract_multiplier: 100
+  fire_multiples: [2, 3, 5]     # the "if you'd held" line: did it ever reach 2x / 3x / 5x before expiry
+  buckets:                      # DoltHub only carries expiries ~2-7 weeks out, so 7-14 will be thin
+    dte_7_14: {min_dte: 7, max_dte: 14}
+    dte_30_45: {min_dte: 30, max_dte: 45}
+
+split:
+  test_start: "2024-01-01"      # train on labels that EXIT before this; test from here to the holdout
+model:
+  random_seed: 7
+  take_threshold: 0.5           # meta-label: take a rule signal only when the model's win chance >= this
+  min_rows: 30                  # fewer labelled rows than this in a group: no model, reported as too thin
+  oi_feature_tickers: [SPY, QQQ, IWM]   # the only free data with real open interest
+
+# ---- Adding data later: no code needed ----
+# Tickers: add the symbol to a list under `tickers` above. The next run_all.py fetches it everywhere,
+#          tiers it from its own data (a new listing starts as NEW), and reports it.
+# A new options source (free or paid), as files you have or can download, one entry each:
+extra_sources: []
+#  - name: my_vendor                 # becomes store/options/my_vendor/; also add it to options_schema_source_priority
+#    kind: options                   # only options for now
+#    files:                          # ticker -> local path or https URL; .parquet or .csv
+#      NVDA: "D:/vendor/nvda_2019_2025.csv"
+#    columns:                        # raw column -> clean column, only where the names differ
+#      quote_date: date
+#      exp: expiry
+#    licence: "read before downloading; note what it allows"

@@ -9,7 +9,7 @@
 | 1c Stocks S4 | done — fast check 31 passed (3.11); fixed after first real run (API timeout) |
 | 1d DoltHub options + earnings | done — fast check 37 passed (3.11) |
 | 1e Checks, report, run_all | done — fast check 41 passed (3.11) |
-| 1f Training scaffold | blocked: needs strategies a–g (not in any earlier chat or project file) |
+| 1f Training scaffold | done with placeholder strategies — fast check 53 passed (3.11); real strategies a–g still needed |
 
 ## Done
 - PLAN.md written.
@@ -36,6 +36,13 @@
 - 1d decision: options default to a local `dolt clone --depth 1` because the SQL API would need tens of thousands of requests (hundreds of rows per ticker per day). The API path stays as a resumable fallback. Source name in the store is `dolthub_options`.
 
 - 1e: `crowd_data/checks.py` (NYSE calendar via exchange_calendars; missing days; per source rows, days, days inside the training window with the holdout excluded, expiries per day, bid=0 %, crossed %, stale % = same bid/ask 5+ days running), `crowd_data/report.py` (data_report.md: tiers, stocks, options, cross-check, tier changes, skipped, flags, missing-by-design), `run_all.py` (download → check → tier → report; a failed download does not stop the report), tier table `store/tickers.parquet` and append-only `store/tier_log.parquet`, 4 tests.
+
+- 1f: `crowd_data/strategies.py` (pluggable registry; two placeholder strategies, volume breakout and trend continuation, from PROJECT_CONTEXT's detector line), `features.py` (stock features known at the close; IV and open interest of the nearest-the-money contract, OI only for SPY/QQQ/IWM), `labels.py` (entry next trading day at ask + fee, marks at bid − fee, +100% target / −50% stop / half-DTE time-out, max multiple "if held" for the 2x/3x/5x line), `split.py` (train = labels exiting before 2024-01-01; test from 2024-01-01; holdout dropped), `train_baseline.py` (logistic + scikit-learn gradient boosting as a meta-label filter; FULL trains, PARTIAL is out-of-sample, NEW excluded; win rate, avg win/loss, expectancy after costs, train vs test; trial log), `train.py`, 12 tests including look-ahead tests for every registered strategy and the features.
+- 1f decisions: scikit-learn's gradient boosting instead of LightGBM (one fewer install, same family). The 7–14 day bucket will be thin because DoltHub only carries expiries about 2–7 weeks out.
+- Easy-add: tickers are one line in `config.yaml`; a new options source is one `extra_sources` entry (generic adapter, CSV or Parquet, local or URL, column map); a strategy is one decorated function. See crowd-data/README.md "Adding data later".
+
+## emci checks (chunk 1f)
+After `run_all.py --skip-download`: `python crowd-data\train.py`, then open `reports\baseline_results.md`. Numbers come from placeholder strategies: they test the plumbing, not the idea.
 
 ## emci checks (chunk 1e)
 Once the downloads are done (venv active, in `crowd-work`, after `git fetch origin` + `git checkout origin/claude/crowd-data-plan`):
@@ -89,7 +96,7 @@ python crowd-data\check.py
 Set `data_root` to a folder outside the repo, then expect `17 passed`.
 
 ## Next
-- Chunk 1f (training scaffold).
+- Strategies a–g from emci → replace the two placeholders. Then Phase 1 gate: spot-check + vendor check, backtestable universe counted (data_report.md).
 
 ## Later (ideas, not in scope)
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

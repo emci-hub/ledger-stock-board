@@ -141,8 +141,12 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - Spin-offs: config `adjust.spinoffs` (WDC→SNDK 1/3, DELL→VMW 0.440626). Applied after every stocks run as `spinoff_factor`, recomputed each time so a rerun never doubles it. Skipped and noted when the child's prices are missing or the vendor already adjusted for it. HPE's 2017 spins are before the 2019 window and its 1-year warm-up, so they're left alone.
 - `crowd-data/daily_run.ps1`: fetch → signals → push (dry run unless -Push). Not scheduled. It wasn't run here (no PowerShell in the sandbox), so emci's first manual run is the test.
 
+## Daily updates + FMP fallback (1m, 2026-12-09)
+- Library tickers fetch only the newest days (1 credit). A full download happens every `twelvedata.full_refresh_days`, or when a new day moves more than `split_check_move_pct`.
+- When the TD research budget runs out, `fmp_stocks` (FMP_API_KEY, 100/day slice) does the same three series. Finnhub candles aren't on its free plan and Alpha Vantage full daily history is premium, so neither is a fallback.
+- Unverified: FMP free-plan symbol coverage and history depth. emci tests with `fetch.py stocks-fmp --tickers NVDA` (writes a backup copy only).
+
 ## Later (ideas, not in scope)
-- Incremental Twelve Data refresh (only recent days) so the daily run costs 1 credit per ticker, not 3.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
 - Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).
 - Alpha Vantage HISTORICAL_OPTIONS as the top paid candidate if the data check says BUY.

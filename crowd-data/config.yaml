@@ -67,7 +67,17 @@ twelvedata:              # main stock-price source (fast: one request per ticker
   outputsize: 5000        # max bars per request (2017 to today is ~2,500)
   max_per_minute: 8       # free plan limit (lib/dataSources.js)
   daily_budget: 300       # research slice of the 800/day plan, so the site keeps the rest (rev 18)
-  fresh_days: 4           # a ticker whose stored prices reach within this many days is skipped
+  fresh_days: 4           # a saved raw download this recent is reused instead of downloaded again
+  update_after_days: 1    # library older than this many days -> fetch just the newest days (1 credit)
+  tail_overlap_days: 10   # ...starting this many days before the last stored day
+  full_refresh_days: 7    # full 3-credit download at least this often (picks up dividends)
+  split_check_move_pct: 30  # a new day moving more than this % triggers a full download (likely a split)
+
+fmp:                     # fallback stock-price vendor when Twelve Data's research budget is used up
+  api: "https://financialmodelingprep.com/stable"
+  key_env: FMP_API_KEY    # same variable as the site; never stored
+  max_per_minute: 5
+  daily_budget: 100       # research slice of the free plan's 250/day; the site's discovery keeps the rest
 
 dolthub:
   api: "https://www.dolthub.com/api/v1alpha1"

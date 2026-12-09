@@ -28,8 +28,8 @@ function Step([string]$name, [string[]]$cmd, [string]$where = ".") {
     if ($code -ne 0) { throw "$name failed (exit $code): see $log" }
 }
 
-# --force: today's bar is needed, and the fresh_days skip would keep yesterday's. Costs 3 credits per ticker.
-Step "stock prices" @($Python, "crowd-data\fetch.py", "stocks", "--force")
+# Library tickers fetch only their newest days (1 credit each); FMP takes over if Twelve Data's slice runs out.
+Step "stock prices" @($Python, "crowd-data\fetch.py", "stocks")
 if ($OptionsCloneDir) {
     Step "options clone update" @("dolt", "pull") $OptionsCloneDir
     Step "options" @($Python, "crowd-data\fetch.py", "options", "--clone-dir", $OptionsCloneDir)

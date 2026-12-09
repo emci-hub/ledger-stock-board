@@ -2,7 +2,9 @@
 
     python crowd-data/fetch.py lambdaclass     (SPY, QQQ, IWM options, about 1.3 GB)
     python crowd-data/fetch.py stocks --tickers NVDA
-    python crowd-data/fetch.py stocks          (every ticker on the watch list; ~1 request a second)
+    python crowd-data/fetch.py stocks          (Twelve Data, one request per ticker, ~8 a minute; needs TWELVE_DATA_API_KEY)
+    python crowd-data/fetch.py stocks-dolthub  (backup: DoltHub SQL API, slow)
+    python crowd-data/fetch.py stocks --clone-dir <folder>   (backup: from a local `dolt clone` of DoltHub stocks)
     python crowd-data/fetch.py earnings
     python crowd-data/fetch.py options         (single stocks from DoltHub; run after `stocks`)
     python crowd-data/fetch.py extra           (every source listed under extra_sources in config)
@@ -16,8 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crowd_data.config import data_root, load_config  # noqa: E402
 from crowd_data.download import http_fetcher  # noqa: E402
 from crowd_data.crosscheck import check_ticker, lambdaclass_reference, yfinance_reference  # noqa: E402
-from crowd_data.dolthub import http_json  # noqa: E402
-from crowd_data.sources import dolthub_earnings, dolthub_options, dolthub_stocks, generic, lambdaclass  # noqa: E402
+from crowd_data.dolthub import http_json, local_json  # noqa: E402
+from crowd_data.sources import (dolthub_earnings, dolthub_options, dolthub_stocks, generic, lambdaclass,  # noqa: E402
+                                twelvedata_stocks)
 
 import pandas as pd  # noqa: E402
 
@@ -51,19 +54,27 @@ def crosscheck(cfg, root, tickers):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("source", choices=["lambdaclass", "stocks", "earnings", "options", "extra"])
+    ap.add_argument("source", choices=["lambdaclass", "stocks", "stocks-dolthub", "earnings", "options", "extra"])
     ap.add_argument("--tickers", nargs="*", help="just these tickers (default: whole watch list)")
-    ap.add_argument("--clone-dir", help="options only: folder of your `dolt clone post-no-preference/options`")
+    ap.add_argument("--clone-dir", help="stocks or options: folder of your local `dolt clone` of that DoltHub database "
+                                        "(post-no-preference/stocks or post-no-preference/options)")
     ap.add_argument("--force", action="store_true", help="re-download files already in raw/")
     a = ap.parse_args()
     cfg = load_config()
     root = data_root(cfg)
     if a.clone_dir:
-        cfg["dolthub"]["options_clone_dir"] = a.clone_dir
+        cfg["dolthub"]["stocks_clone_dir" if a.source == "stocks" else "options_clone_dir"] = a.clone_dir
     if a.source == "lambdaclass":
         out = lambdaclass.run(cfg, root, http_fetcher(cfg), a.force)
-    elif a.source == "stocks":
-        out = dolthub_stocks.run(cfg, root, http_json(cfg), a.tickers)
+    elif a.source == "stocks" and not a.clone_dir:
+        out = twelvedata_stocks.run(cfg, root, twelvedata_stocks.http_series(cfg), http_json(cfg), a.tickers,
+                                    force=a.force)
+        crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"] and not v.get("skipped")])
+    elif a.source in ("stocks", "stocks-dolthub"):
+        clone = cfg["dolthub"].get("stocks_clone_dir")
+        if clone:
+            print(f"reading stock prices from the local clone at {clone}")
+        out = dolthub_stocks.run(cfg, root, local_json(cfg, clone) if clone else http_json(cfg), a.tickers)
         crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"]])
     elif a.source == "extra":
         out = generic.run(cfg, root, http_fetcher(cfg))

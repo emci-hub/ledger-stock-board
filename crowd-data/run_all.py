@@ -52,13 +52,15 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skip-download", action="store_true")
     ap.add_argument("--clone-dir", help="folder of your `dolt clone post-no-preference/options`")
+    ap.add_argument("--stocks-clone-dir", help="folder of your `dolt clone post-no-preference/stocks`")
     a = ap.parse_args()
     cfg = load_config()
     root = data_root(cfg)
     if not a.skip_download:
         import subprocess
         fetch = [sys.executable, str(Path(__file__).resolve().parent / "fetch.py")]
-        for step in (["lambdaclass"], ["stocks"], ["earnings"],
+        for step in (["lambdaclass"], ["stocks"] + (["--clone-dir", a.stocks_clone_dir] if a.stocks_clone_dir else []),
+                     ["earnings"],
                      ["options"] + (["--clone-dir", a.clone_dir] if a.clone_dir else []),
                      *([["extra"]] if cfg.get("extra_sources") else [])):
             print(f"== fetch {' '.join(step)}")

@@ -167,3 +167,52 @@ def test_stopped_year_resumes_from_last_week(tmp_path):
     assert again and min(again) > "2024-01-03"                         # finished weeks not asked again
     assert any("resuming" in m for m in logs) and any("through" in m for m in logs)
     assert not (raw / "ohlcv_2024.partial.json").exists()               # checkpoint cleared once the year is done
+
+
+def fake_dolt_cli(tables):
+    """Stands in for `dolt sql -r csv -q ...` run inside a clone folder."""
+    import csv as _csv
+    import io as _io
+    from types import SimpleNamespace
+    fake = FakeDolt(tables, cap=10**9)
+
+    def run(cmd, cwd=None, capture_output=True, text=True):
+        assert cmd[1:4] == ["sql", "-r", "csv"] and cwd == "clone"
+        body = fake("local", {"q": cmd[-1]})
+        rows = body.get("rows", [])
+        buf = _io.StringIO()
+        if rows:
+            w = _csv.DictWriter(buf, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+        return SimpleNamespace(returncode=0, stdout=buf.getvalue(), stderr="")
+    run.fake = fake
+    return run
+
+
+def test_local_clone_reads_a_year_per_query_and_resumes_checkpoint(tmp_path):
+    from datetime import date
+    from crowd_data.dolthub import local_json
+    rows = [{"date": f"2024-{m:02d}-15", "act_symbol": "X", "open": "1", "high": "1", "low": "1", "close": "1",
+             "volume": ""} for m in range(1, 13)]
+    run = fake_dolt_cli({"ohlcv": rows, "split": [], "dividend": []})
+    get = local_json(CFG, "clone", run=run)
+    raw = tmp_path / "raw" / "dolthub_stocks"
+    raw.mkdir(parents=True)
+    dolthub_stocks._save_partial(raw, 2024, ["X"], rows[:3], date(2024, 3, 31))   # an earlier API run got to March
+    out = dolthub_stocks.run(CFG, tmp_path, get, only=["X"], log=lambda *_: None, today=date(2024, 12, 31))
+    assert out["results"]["X"]["ok"] and out["results"]["X"]["rows"] == 12            # nothing lost or doubled
+    ohlcv = [c for c in run.fake.calls if "`ohlcv`" in c and "2024-" in c]
+    assert len(ohlcv) == 1 and "date >= '2024-04-01'" in ohlcv[0]                     # one query, resumed after March
+    assert all(c.count("-01-01'") == 1 for c in run.fake.calls if "`ohlcv`" in c and "2024-" not in c)  # a year a query
+    df = pd.read_parquet(tmp_path / "store" / "stocks" / "X.parquet")
+    assert df["volume"].isna().all()                                                   # blank stays null, never 0
+
+
+def test_local_clone_error_is_reported_not_hidden():
+    from types import SimpleNamespace
+    from crowd_data.dolthub import local_json
+    bad = lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr="database not found")
+    dolt = Dolt(CFG, "r", local_json(CFG, "clone", run=bad), sleep=lambda s: None)
+    with pytest.raises(IOError, match="database not found"):
+        dolt.query("SELECT 1")

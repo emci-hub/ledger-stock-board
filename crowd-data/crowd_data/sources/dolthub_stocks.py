@@ -17,7 +17,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..adjust import adjust
-from ..dolthub import Dolt, JsonGetter
+from ..dolthub import Dolt, JsonGetter, use_local_windows
 from ..tickers import build_ticker_table
 
 SOURCE = "dolthub_stocks"
@@ -85,40 +85,50 @@ def fetch_ohlcv(dolt: Dolt, tickers: list[str], start: date, today: date, raw_di
     return out[out["act_symbol"].isin(tickers)]
 
 
+def write_ticker(t: str, rows: pd.DataFrame, splits: pd.DataFrame, divs: pd.DataFrame, out_dir: Path, source: str,
+                 log) -> dict:
+    """Raw daily rows (date, act_symbol, open, high, low, close, volume) -> store/stocks/<t>.parquet with adj_* columns."""
+    try:
+        if rows.empty:
+            log(f"{t}: no stock data from {source}")
+            return {"ok": False, "error": f"no rows from {source}"}
+        df, notes = adjust(rows, splits[splits["act_symbol"] == t], divs[divs["act_symbol"] == t])
+        df = df.drop(columns=["act_symbol"], errors="ignore")
+        df.insert(1, "ticker", t)
+        df["source"] = source
+        df.to_parquet(out_dir / f"{t}.parquet", index=False)
+        res = {"ok": True, "rows": len(df), "first": str(df["date"].min().date()), "last": str(df["date"].max().date()),
+               "notes": notes}
+        log(f"{t}: {len(df)} days {res['first']} to {res['last']}" + (f" | {'; '.join(notes)}" if notes else ""))
+        return res
+    except Exception as exc:
+        log(f"{t}: FAILED {exc}")
+        return {"ok": False, "error": str(exc)}
+
+
+def corporate_actions(dolt: Dolt, tickers: list[str], raw_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    splits = pd.DataFrame(dolt.small_table("split", tickers), columns=["act_symbol", "ex_date", "to_factor", "for_factor"])
+    divs = pd.DataFrame(dolt.small_table("dividend", tickers), columns=["act_symbol", "ex_date", "amount"])
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    splits.to_parquet(raw_dir / "split.parquet", index=False)
+    divs.to_parquet(raw_dir / "dividend.parquet", index=False)
+    return splits, divs
+
+
 def run(cfg: dict, data_root: Path, get: JsonGetter, only: list[str] | None = None, log=print,
         sleep=None, today: date | None = None) -> dict:
     today = today or date.today()
     tickers = sorted({t.upper() for t in only}) if only else sorted(build_ticker_table(cfg)[0]["ticker"])
     dolt = Dolt(cfg, cfg["dolthub"]["stocks_repo"], get, **({"sleep": sleep} if sleep else {}))
+    if getattr(get, "local", False):
+        use_local_windows(dolt)
     start = date.fromisoformat(cfg["training"]["stock_history_start"])
     raw_dir = data_root / "raw" / SOURCE
     out_dir = data_root / "store" / "stocks"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     ohlcv = fetch_ohlcv(dolt, tickers, start, today, raw_dir, log)
-    splits = pd.DataFrame(dolt.small_table("split", tickers), columns=["act_symbol", "ex_date", "to_factor", "for_factor"])
-    divs = pd.DataFrame(dolt.small_table("dividend", tickers), columns=["act_symbol", "ex_date", "amount"])
-    splits.to_parquet(raw_dir / "split.parquet", index=False)
-    divs.to_parquet(raw_dir / "dividend.parquet", index=False)
+    splits, divs = corporate_actions(dolt, tickers, raw_dir)
 
-    results = {}
-    for t in tickers:
-        try:
-            rows = ohlcv[ohlcv["act_symbol"] == t]
-            if rows.empty:
-                results[t] = {"ok": False, "error": "no rows in DoltHub stocks"}
-                log(f"{t}: no stock data in DoltHub")
-                continue
-            df, notes = adjust(rows, splits[splits["act_symbol"] == t], divs[divs["act_symbol"] == t])
-            df = df.drop(columns=["act_symbol"], errors="ignore")
-            df.insert(1, "ticker", t)
-            df["source"] = SOURCE
-            df.to_parquet(out_dir / f"{t}.parquet", index=False)
-            results[t] = {"ok": True, "rows": len(df), "first": str(df["date"].min().date()),
-                          "last": str(df["date"].max().date()), "notes": notes}
-            log(f"{t}: {len(df)} days {results[t]['first']} to {results[t]['last']}"
-                + (f" | {'; '.join(notes)}" if notes else ""))
-        except Exception as exc:
-            results[t] = {"ok": False, "error": str(exc)}
-            log(f"{t}: FAILED {exc}")
+    results = {t: write_ticker(t, ohlcv[ohlcv["act_symbol"] == t], splits, divs, out_dir, SOURCE, log) for t in tickers}
     return {"results": results, "api_calls": dolt.calls}

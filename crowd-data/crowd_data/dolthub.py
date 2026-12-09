@@ -5,8 +5,12 @@ table and times out, so every big-table read here is a date window plus a symbol
 """
 from __future__ import annotations
 
+import csv
+import io
+import subprocess
 import time
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Callable
 
 import requests
@@ -48,6 +52,27 @@ def http_json(cfg: dict, log: Callable[[str], None] = print) -> JsonGetter:
         raise IOError(f"DoltHub kept failing: {url}")
 
     return get
+
+
+def local_json(cfg: dict, folder: str | Path, run=subprocess.run) -> JsonGetter:
+    """Same answers as http_json, but from a local `dolt clone` folder via the dolt CLI.
+    No network, no rate limit, no server timeout: big windows are fine."""
+    exe = cfg["dolthub"]["dolt_exe"]
+
+    def get(url: str, params: dict) -> dict:
+        out = run([exe, "sql", "-r", "csv", "-q", params["q"]], cwd=str(folder), capture_output=True, text=True)
+        if out.returncode != 0:
+            return {"query_execution_status": "Error", "query_execution_message": (out.stderr or out.stdout).strip()}
+        rows = [{k: (v if v != "" else None) for k, v in r.items()} for r in csv.DictReader(io.StringIO(out.stdout))]
+        return {"query_execution_status": "Success", "rows": rows}
+
+    get.local = True
+    return get
+
+
+def use_local_windows(dolt: "Dolt") -> None:
+    """A local clone has no row limit or timeout: query a year at a time and don't pause between queries."""
+    dolt.cfg = {**dolt.cfg, "window_days": dolt.cfg["local_window_days"], "delay_seconds": 0}
 
 
 def _quote_list(symbols: list[str]) -> str:

@@ -24,8 +24,12 @@ In their place, these are the Phase 2 design decisions a build has to make. Each
 | D12 | Limits and failure | Body ≤ 256 KB; both tokens unset → 503; record store down → card 503 (never a stale fallback). |
 
 ## F2 — NVDA flagship P(double)
-**Recommendation: stays open; no number is picked.** P(double before expiry) needs the flagship contract's strike, expiry, premium and IV. None of those are in the plan chat, the handoff or the project files (searched 2026-12-09). Any "pick" would be invented, which the spec forbids (Part 4 F2: "never invented or back-solved"; ground rule 3). A model-computed touch probability is possible later, but only from a real quoted contract. That belongs to Phase 6 (options data) and would ship behind a config dial, default off.
-**Fastest way to close it:** emci reads the contract off the broker (strike, expiry, last premium) and either gives the P(double) as a judgment, or gives the contract so a computed version can be built in Phase 6.
+emci holds no specific NVDA contract (2026-12-09), so there is no real contract to read a P(double) from. The B+ test stays parked (todo) until real option data exists. A number is never invented.
+
+**Decision: define the flagship by rule and compute P(double) from data, behind a dial that defaults to off** (`config/faceCard.json` → `flagshipPDoubleModel.enabled: false`).
+- **Flagship rule:** a call, 30–60 days to expiry, expiring after the next gate, at the strike nearest the money, that passes the spec's liquidity rule (spread ≤ 5% of premium, open interest ≥ 1,000).
+- **Method:** find the underlying price where that contract would be worth 2× its entry premium. Then take the chance the stock touches that price before expiry (the reflection principle, on the stock's own 30-day IV series). It prints as "computed" with its inputs, never as a judgment.
+- **When:** built once option chains arrive (crowd-data pipeline / Phase 6). Until then, with the dial off, P(double) comes only from an assessment record, and NVDA's box shows "unknown".
 
 ## Chunk 2a [Opus] — records, drafts, approval API
 **In scope:** tables, `services/assessments.js`, `routes/assessments.js`, `lib/tokenAuth.js`, `lib/faceCard/legacyVerdict.js`, `config/assessments.json`, gate passes `/api/assessments*` to its own token checks, card reads DB first, tests.

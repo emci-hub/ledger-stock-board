@@ -30,6 +30,7 @@ RAW_ALIASES = {
     "implied_volatility": "iv", "impliedvolatility": "iv",
     "option_type": "type", "call_put": "type", "right": "type",
     "openinterest": "open_interest", "oi": "open_interest",
+    "act_symbol": "ticker",
     "strike_price": "strike",
 }
 NEEDED = ("date", "expiry", "strike", "type", "bid", "ask")
@@ -68,10 +69,10 @@ def clean_batch(raw: pd.DataFrame, ticker: str, source: str, closes: pd.Series |
     return clean
 
 
-def clean_file(raw_path: Path, ticker: str, source: str, store_root: Path, cfg: dict,
-               underlying: pd.DataFrame | None = None) -> dict:
-    """Clean one raw options file into per-year store files. Returns {year: rows}."""
-    closes = underlying_closes(underlying) if underlying is not None else None
+def write_clean(raw_batches, ticker: str, source: str, store_root: Path, cfg: dict,
+                closes: pd.Series | None = None) -> dict:
+    """Clean raw DataFrame batches into per-year store files, replacing the previous build
+    only once the new one is complete. Returns {year: rows}."""
     out_dir = store_root / "options" / source / ticker.upper()
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp_dir = out_dir / ".building"
@@ -79,9 +80,8 @@ def clean_file(raw_path: Path, ticker: str, source: str, store_root: Path, cfg: 
     writers: dict[int, pq.ParquetWriter] = {}
     counts: dict[int, int] = {}
     try:
-        pf = pq.ParquetFile(raw_path)
-        for batch in pf.iter_batches(batch_size=cfg["clean_batch_rows"]):
-            clean = clean_batch(batch.to_pandas(), ticker.upper(), source, closes, cfg["options_store_start"])
+        for raw in raw_batches:
+            clean = clean_batch(raw, ticker.upper(), source, closes, cfg["options_store_start"])
             for year, part in clean.groupby(clean["date"].dt.year):
                 if year not in writers:
                     writers[year] = pq.ParquetWriter(tmp_dir / f"{year}.parquet", ARROW_SCHEMA)
@@ -90,12 +90,21 @@ def clean_file(raw_path: Path, ticker: str, source: str, store_root: Path, cfg: 
     finally:
         for w in writers.values():
             w.close()
-    for old in out_dir.glob("*.parquet"):          # replace the previous build only once the new one is complete
+    for old in out_dir.glob("*.parquet"):
         old.unlink()
     for f in tmp_dir.glob("*.parquet"):
         f.replace(out_dir / f.name)
     tmp_dir.rmdir()
     return {int(y): n for y, n in sorted(counts.items())}
+
+
+def clean_file(raw_path: Path, ticker: str, source: str, store_root: Path, cfg: dict,
+               underlying: pd.DataFrame | None = None) -> dict:
+    """Clean one raw options Parquet file (read in batches to keep memory low)."""
+    closes = underlying_closes(underlying) if underlying is not None else None
+    pf = pq.ParquetFile(raw_path)
+    batches = (b.to_pandas() for b in pf.iter_batches(batch_size=cfg["clean_batch_rows"]))
+    return write_clean(batches, ticker, source, store_root, cfg, closes)
 
 
 def read_options(store_root: Path, ticker: str, cfg: dict, years: list[int] | None = None) -> pd.DataFrame:

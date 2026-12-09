@@ -103,9 +103,19 @@ class Dolt:
         return rows
 
     def small_table(self, table: str, symbols: list[str]) -> list[dict]:
-        """Whole rows for these symbols from a small table (split, dividend)."""
+        """Whole rows for these symbols from a symbol-keyed table (split, dividend, earnings).
+        Halves the symbol list whenever a result is too big."""
         rows: list[dict] = []
         n = self.cfg["tickers_per_request"]
         for i in range(0, len(symbols), n):
-            rows += self.query(f"SELECT * FROM `{table}` WHERE act_symbol IN ({_quote_list(symbols[i:i + n])})")
+            rows += self._symbols(table, symbols[i:i + n])
         return rows
+
+    def _symbols(self, table: str, symbols: list[str]) -> list[dict]:
+        try:
+            return self.query(f"SELECT * FROM `{table}` WHERE act_symbol IN ({_quote_list(symbols)})")
+        except QueryTooBig:
+            if len(symbols) == 1:
+                raise
+            half = len(symbols) // 2
+            return self._symbols(table, symbols[:half]) + self._symbols(table, symbols[half:])

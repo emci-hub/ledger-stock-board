@@ -19,7 +19,7 @@ tiers:
 
 options_schema_source_priority:  # when two sources cover the same contract and day, models read the first
   - lambdaclass
-  - dolthub
+  - dolthub_options
 
 tickers:
   # Stock-Desk-Watch-List-v3 (2026-12-03), US-listed only. Layer is the watch-list layer.
@@ -64,6 +64,14 @@ dolthub:
   api: "https://www.dolthub.com/api/v1alpha1"
   branch: master
   stocks_repo: "post-no-preference/stocks"   # tables: ohlcv, split, dividend, symbol (checked 2026-12-09)
+  options_repo: "post-no-preference/options" # option_chain keyed (date, act_symbol, expiration, strike, call_put)
+  earnings_repo: "post-no-preference/earnings" # earnings_calendar (act_symbol, date, when); eps_history (act_symbol, period_end_date, reported, estimate)
+  options_start: "2019-01-01"
+  options_api_window_days: 1   # option chains are ~100s of rows per ticker per day: one day per request, ticker list halved as needed
+  # Local clone (recommended for options): `dolt clone post-no-preference/options` once, then `dolt pull` to update.
+  # Path of the cloned folder; null = use the SQL API (slow: many hours for the whole list).
+  options_clone_dir: null
+  dolt_exe: dolt
   # ohlcv's primary key is (date, act_symbol): queries filter by a date window plus a ticker list,
   # never by ticker alone (that scans the whole table and times out, as emci's first run showed).
   window_days: 7          # calendar days per request; halved automatically if a window is too big
@@ -78,3 +86,6 @@ crosscheck:
   max_gap_pct: 1.0        # adjusted-close gaps above this are logged
   random_seed: 20261209   # fixed so a re-run checks the same dates
   # Reference: lambdaclass underlying (SPY/QQQ/IWM) where present, else yfinance as a check-only read.
+
+earnings:
+  max_days_period_to_report: 120   # a report date is matched to the latest fiscal period that ended within this many days before it

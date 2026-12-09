@@ -26,3 +26,20 @@ python crowd-data\fetch.py stocks --tickers NVDA
 python crowd-data\fetch.py stocks
 ```
 DoltHub raw daily OHLCV plus split and dividend tables, 2017 onward, about one request a second. Writes `<data_root>\store\stocks\<TICKER>.parquet` with raw and adjusted columns (raw stays because option strikes are unadjusted). Then cross-checks 5 random adjusted closes per ticker against lambdaclass (SPY/QQQ/IWM) or yfinance, check-only, and writes `<data_root>\reports\crosscheck_stocks.csv`. Gaps over 1% are printed.
+
+## Earnings dates (chunk 1d)
+```
+python crowd-data\fetch.py earnings
+```
+DoltHub report dates plus EPS reported vs estimate, joined to the matching fiscal period. A few requests. Writes `<data_root>\store\earnings\<TICKER>.parquet`.
+
+## Single-stock options (chunk 1d)
+DoltHub's option table holds hundreds of rows per ticker per day, so the SQL API would take most of a day. A local copy is much faster:
+```
+winget install --id DoltHub.Dolt --exact
+cd C:\Users\<you>\Desktop\stock
+dolt clone --depth 1 post-no-preference/options dolt-options
+cd crowd-work
+python crowd-data\fetch.py options --clone-dir C:\Users\<you>\Desktop\stock\dolt-options
+```
+Open a new PowerShell after installing Dolt. The clone can be tens of GB: check free disk space first. `--depth 1` skips the database's change history. Run `stocks` first so the underlying close can be joined. Without `--clone-dir` it falls back to the SQL API (slow, but it resumes by year). Later, `cd dolt-options` then `dolt pull` updates the copy.

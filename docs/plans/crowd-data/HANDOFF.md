@@ -7,7 +7,7 @@
 | 1a Scaffold, config, schema, tiers | done — fast check 17 passed (3.11) |
 | 1b Options (lambdaclass) | done — fast check 23 passed (3.11); philippdubach dropped (host gone) |
 | 1c Stocks S4 | done — fast check 31 passed (3.11); fixed after first real run (API timeout) |
-| 1d DoltHub options + earnings | not started |
+| 1d DoltHub options + earnings | done — fast check 37 passed (3.11) |
 | 1e Checks, report, run_all | not started |
 | 1f Training scaffold | blocked: needs strategies a–g (not in any earlier chat or project file) |
 
@@ -31,6 +31,19 @@
 - 1c decisions: a dividend on the same day as a split is skipped with a note (units are ambiguous); implausible dividends (factor outside 0–1) are skipped with a note. yfinance added to requirements as a check-only reference (never stored).
 
 - 1c fix after emci's first real run: the API timed out ("context deadline exceeded") on a ticker-only query. `ohlcv` is keyed (date, act_symbol) (confirmed with SHOW CREATE TABLE), so a ticker filter scans the whole table. Reads are now a 7-day date window plus a list of up to 100 tickers (about 500 rows max); a window that is too big or times out is halved automatically; connection errors retry with back-off. All tickers download together, and finished past years are saved raw per year and skipped on a re-run.
+
+- 1d: `crowd_data/sources/dolthub_options.py` (local `dolt` clone reader, recommended; or SQL API reader at one day per request; both date-first; raw kept per year, finished years skipped; `vol` renamed `iv`; open interest and volume stay null; underlying joined from the stocks store on raw close), `crowd_data/sources/dolthub_earnings.py` (earnings_calendar + eps_history joined by latest fiscal period within 120 days; surprise and surprise %), `write_clean` shared cleaner, symbol-list halving on RowLimit for small tables, `fetch.py earnings|options --clone-dir`, 6 tests. Table layouts confirmed live 2026-12-09: option_chain keyed (date, act_symbol, expiration, strike, call_put); earnings_calendar (act_symbol, date, when); eps_history (act_symbol, period_end_date, reported, estimate).
+- 1d decision: options default to a local `dolt clone --depth 1` because the SQL API would need tens of thousands of requests (hundreds of rows per ticker per day). The API path stays as a resumable fallback. Source name in the store is `dolthub_options`.
+
+## emci checks (chunk 1d)
+After `fetch.py stocks` finishes, in `crowd-work` (venv active):
+```
+git fetch origin
+git checkout origin/claude/crowd-data-plan
+python crowd-data\fetch.py earnings
+winget install --id DoltHub.Dolt --exact
+```
+Then open a new PowerShell, check free disk space, and follow "Single-stock options" in crowd-data/README.md.
 
 ## emci checks (chunk 1c)
 In `crowd-work`, PowerShell, one per line (first time only: the venv + setx lines from crowd-data/README.md):
@@ -66,7 +79,7 @@ python crowd-data\check.py
 Set `data_root` to a folder outside the repo, then expect `17 passed`.
 
 ## Next
-- Chunk 1d (DoltHub options + earnings).
+- Chunk 1e (checks, data_report.md, tiers from data, run_all.py).
 
 ## Later (ideas, not in scope)
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

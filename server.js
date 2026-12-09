@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
 const { createSiteGate } = require("./lib/siteGate");
+const crowdSignals = require("./services/crowdSignals");
 const cron = require("node-cron");
 
 const { initSchema, dbGet, dbAll, dbRun } = require("./db/schema");
@@ -302,8 +303,13 @@ app.get("/healthz", (req, res) => {
 
 /** Timing-safe bearer check. Unset PAPER_SYNC_TOKEN = the endpoint is closed. */
 function paperSyncAuth(req) {
-  const expected = process.env.PAPER_SYNC_TOKEN || "";
-  if (!expected) return { ok: false, status: 503, error: "PAPER_SYNC_TOKEN is not configured." };
+  return bearerAuth(req, "PAPER_SYNC_TOKEN");
+}
+
+/** Timing-safe bearer check against the token in env var `envName`. Unset = closed (503). */
+function bearerAuth(req, envName) {
+  const expected = process.env[envName] || "";
+  if (!expected) return { ok: false, status: 503, error: `${envName} is not configured.` };
 
   const header = String(req.headers.authorization || "");
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
@@ -888,6 +894,47 @@ app.get("/account", (req, res) => {
 });
 
 /** Crowd Signal home — owner-only (site gate ownerPathPrefixes). Placeholder until that build lands. */
+/* ---------------------------------------------------------------------------
+ * Crowd Signal (paper only) — see services/crowdSignals.js.
+ * POST /api/signals/sync     push from emci's PC (bearer CROWD_SIGNAL_SYNC_TOKEN);
+ *                            the site gate lets it through, this check closes it
+ * GET  /api/signals          owner-only (site gate): latest run + tickets
+ * GET  /api/signals/summary  owner-only: track record from stored outcomes
+ * ------------------------------------------------------------------------- */
+app.post("/api/signals/sync", async (req, res) => {
+  const auth = bearerAuth(req, "CROWD_SIGNAL_SYNC_TOKEN");
+  if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+  try {
+    return res.status(201).json(await crowdSignals.saveRun(req.body));
+  } catch (err) {
+    if (err instanceof crowdSignals.CrowdSignalError) {
+      return res.status(400).json({ ok: false, error: err.message, fields: err.errors });
+    }
+    console.error("[POST /api/signals/sync]", err.message);
+    return res.status(500).json({ ok: false, error: "Failed to store the signal run." });
+  }
+});
+
+app.get("/api/signals", async (req, res) => {
+  try {
+    const [run, tickets] = await Promise.all([crowdSignals.latestRun(), crowdSignals.listTickets({ limit: req.query.limit })]);
+    return res.json({ paperOnly: true, desk: "Crowd Signal", run, tickets });
+  } catch (err) {
+    console.error("[GET /api/signals]", err.message);
+    return res.status(500).json({ error: "Signals are unavailable right now." });
+  }
+});
+
+app.get("/api/signals/summary", async (req, res) => {
+  try {
+    const tickets = await crowdSignals.listTickets({ limit: 2000 });
+    return res.json({ paperOnly: true, groups: crowdSignals.trackRecord(tickets) });
+  } catch (err) {
+    console.error("[GET /api/signals/summary]", err.message);
+    return res.status(500).json({ error: "Track record is unavailable right now." });
+  }
+});
+
 app.get("/signals", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "signals.html"));
 });

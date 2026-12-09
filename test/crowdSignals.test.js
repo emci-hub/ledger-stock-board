@@ -1,0 +1,160 @@
+/**
+ * Crowd Signal sync + results ledger. Runs server.js on a random port against a
+ * throwaway local SQLite file (never Turso). The example document is SYNTHETIC.
+ */
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const DB_FILE = path.join(os.tmpdir(), `crowd-signals-${process.pid}-${Date.now()}.db`);
+process.env.TURSO_DATABASE_URL = `file:${DB_FILE}`;
+process.env.TURSO_AUTH_TOKEN = "";
+
+const { hashPassword } = require("../lib/siteGate");
+const crowd = require("../services/crowdSignals");
+const example = require("../data/crowd-signal-example.json");
+
+const OWNER_PW = crypto.randomBytes(12).toString("hex");
+const FAMILY_PW = crypto.randomBytes(12).toString("hex");
+const TOKEN = crypto.randomBytes(16).toString("hex");
+let server;
+let base;
+
+/** The example is marked synthetic so it can never be pushed for real; tests unmark a copy. */
+function real(doc) {
+  const d = structuredClone(doc);
+  delete d.synthetic;
+  delete d.note;
+  return d;
+}
+
+async function login(pw) {
+  const res = await fetch(base + "/login", {
+    method: "POST", redirect: "manual",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ password: pw, next: "/signals" }).toString(),
+  });
+  return (res.headers.get("set-cookie") || "").split(";")[0];
+}
+
+function push(doc, token = TOKEN) {
+  return fetch(base + "/api/signals/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(doc),
+  });
+}
+
+before(async () => {
+  process.env.STOCKS_SESSION_SECRET = "s".repeat(48);
+  process.env.STOCKS_GATE_PASSWORD_HASH = hashPassword(FAMILY_PW);
+  process.env.STOCKS_OWNER_PASSWORD_HASH = hashPassword(OWNER_PW);
+  process.env.CROWD_SIGNAL_SYNC_TOKEN = TOKEN;
+  const { app } = require("../server");
+  await new Promise((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(DB_FILE, { force: true });
+});
+
+test("validation: synthetic docs, missing paper_only and non-open new tickets are refused", () => {
+  assert.throws(() => crowd.validateRun(example.run), /synthetic/);
+  const d = real(example.open_run);
+  d.paper_only = false;
+  d.tickets[0].status = "closed";
+  d.tickets[1].call = "BUY";
+  try {
+    crowd.validateRun(d);
+    assert.fail("should throw");
+  } catch (err) {
+    assert.ok(err instanceof crowd.CrowdSignalError);
+    assert.ok(err.errors.includes("paper_only must be true"));
+    assert.ok(err.errors.some((e) => e.includes("tickets[0].status")));
+    assert.ok(err.errors.some((e) => e.includes("tickets[1].call")));
+  }
+});
+
+test("sync: closed without a token env, 401 with a wrong token, 201 with the right one", async () => {
+  process.env.CROWD_SIGNAL_SYNC_TOKEN = "";
+  assert.equal((await push(real(example.open_run))).status, 503);
+  process.env.CROWD_SIGNAL_SYNC_TOKEN = TOKEN;
+  assert.equal((await push(real(example.open_run), "nope")).status, 401);
+  assert.equal((await push(real(example.open_run), null)).status, 401);
+  const bad = await push({ schema: "x" });
+  assert.equal(bad.status, 400);
+  assert.ok(Array.isArray((await bad.json()).fields));
+  const ok = await push(real(example.open_run));
+  assert.equal(ok.status, 201);
+  const body = await ok.json();
+  assert.equal(body.inserted, example.open_run.tickets.length);
+});
+
+test("append-only: a re-sent ticket is ignored, closes apply once, notes only after close", async () => {
+  const again = real(example.open_run);
+  again.tickets[0].call = again.tickets[0].call === "CALL" ? "PUT" : "CALL";   // a rewrite attempt
+  const r1 = await (await push(again)).json();
+  assert.equal(r1.inserted, 0);
+  assert.equal(r1.duplicates, again.tickets.length);
+
+  const firstId = example.open_run.tickets[0].id;
+  const early = real(example.open_run);
+  early.tickets = [];
+  early.updates = [{ id: firstId, status: "reviewed", note: "too early" }];
+  assert.equal((await (await push(early)).json()).reviewed, 0);                // not closed yet: ignored
+
+  const closing = await (await push(real(example.run))).json();
+  assert.equal(closing.closed, example.run.updates.length);
+  assert.equal((await (await push(real(example.run))).json()).closed, 0);      // closes never re-apply
+
+  early.updates = [{ id: firstId, status: "reviewed", note: "spread was wide" }];
+  assert.equal((await (await push(early)).json()).reviewed, 1);
+
+  const tickets = await crowd.listTickets();
+  const first = tickets.find((t) => t.id === firstId);
+  assert.equal(first.call, example.open_run.tickets[0].call);                 // first write kept
+  assert.equal(first.status, "reviewed");
+  assert.equal(first.note, "spread was wide");
+  assert.ok(first.outcome && first.outcome.result);
+});
+
+test("reads are owner-only through the site gate", async () => {
+  assert.equal((await fetch(base + "/api/signals")).status, 401);
+  const family = await login(FAMILY_PW);
+  assert.equal((await fetch(base + "/api/signals", { headers: { Cookie: family } })).status, 403);
+  const owner = await login(OWNER_PW);
+  const res = await fetch(base + "/api/signals", { headers: { Cookie: owner } });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.paperOnly, true);
+  assert.equal(body.run.asOf, example.run.as_of);
+  assert.ok(body.tickets.length >= example.open_run.tickets.length);
+  const sum = await (await fetch(base + "/api/signals/summary", { headers: { Cookie: owner } })).json();
+  const paper = sum.groups.paper;
+  assert.ok(paper, "paper group present");
+  assert.equal(paper.trades + paper.shadow.trades + paper.open + paper.noTrade >= 1, true);
+  const page = await fetch(base + "/signals", { headers: { Cookie: owner, Accept: "text/html" } });
+  assert.equal(page.status, 200);
+});
+
+test("track record keeps paper and backtest apart and counts shadows separately", () => {
+  const t = (origin, picked, ret, result = "timeout") => ({
+    origin, call: "CALL", status: "closed", specialist: "expiry_30_45", judge: { picked },
+    outcome: { return_pct: ret, result },
+  });
+  const g = crowd.trackRecord([t("paper", true, 120, "target"), t("paper", true, -50, "stop"),
+    t("paper", false, 30), t("backtest", true, 10), { origin: "paper", call: "NO TRADE" }]);
+  assert.equal(g.paper.trades, 2);
+  assert.equal(g.paper.wins, 1);
+  assert.equal(g.paper.doubled, 1);
+  assert.equal(g.paper.avgReturnPct, 35);
+  assert.equal(g.paper.worstReturnPct, -50);
+  assert.equal(g.paper.shadow.trades, 1);
+  assert.equal(g.paper.noTrade, 1);
+  assert.equal(g.backtest.trades, 1);
+});

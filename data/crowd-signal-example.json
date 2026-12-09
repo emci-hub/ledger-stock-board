@@ -1,0 +1,737 @@
+{
+ "open_run": {
+  "schema": "crowd-signal-run/1",
+  "desk": "Crowd Signal",
+  "as_of": "2024-03-26",
+  "created_at": "2026-12-09T17:31:53+00:00",
+  "model_version": "counted-history-v1",
+  "origin": "paper",
+  "paper_only": true,
+  "strategies": [
+   "test_both_ways"
+  ],
+  "specialists": [
+   "expiry_7_14",
+   "expiry_30_45"
+  ],
+  "history_cases": 240,
+  "health": {
+   "ok": true,
+   "tickers_checked": 1,
+   "data_problems": {}
+  },
+  "tickets": [
+   {
+    "schema": "crowd-signal-ticket/1",
+    "desk": "Crowd Signal",
+    "origin": "paper",
+    "id": "26d1380a7a8d4ce60fa8",
+    "created_at": "2026-12-09T17:31:53+00:00",
+    "signal_date": "2024-03-26",
+    "ticker": "SPY",
+    "tier": "FULL",
+    "strategy": "cp_volume_breakout",
+    "direction": "C",
+    "specialist": "expiry_7_14",
+    "model_version": "counted-history-v1",
+    "underlying_close": 107.54716981132076,
+    "personality": {
+     "label": "Calm",
+     "daily_range_pct": 2.0,
+     "realized_move_pct": 0.0,
+     "implied_move_pct": 1.26,
+     "move_gap_pct": -1.26,
+     "iv": 0.2,
+     "iv_rank_pct": 100.0
+    },
+    "status": "open",
+    "paper_only": true,
+    "outcome": null,
+    "call": "CALL",
+    "contract": {
+     "expiry": "2024-04-05",
+     "strike": 110.0,
+     "type": "C",
+     "dte": 10,
+     "bid": 0.2,
+     "ask": 0.30000000000000004,
+     "iv": 0.2,
+     "quote_date": "2024-03-26",
+     "source": "lambdaclass"
+    },
+    "checker": {
+     "entry_per_share": 0.3065,
+     "cost_per_contract": 30.65,
+     "max_loss": 30.65,
+     "breakeven_price": 110.3065,
+     "move_needed_pct": 2.57,
+     "spread_pct": 40.0,
+     "intrinsic": 0.0,
+     "tax_per_share": 0.3,
+     "tax_pct_of_premium": 100.0,
+     "tax_per_day": 0.03,
+     "target_value": 0.613,
+     "stop_value": 0.1533
+    },
+    "odds": {
+     "basis": "strategy_direction",
+     "n": 60,
+     "enough": true,
+     "breakeven": 60.0,
+     "double": 0.0,
+     "lose_most": 5.0,
+     "expected_profit_pct": 6.05,
+     "fire": {
+      "n": 60,
+      "x2": 68.3,
+      "x3": 48.3,
+      "x5": 13.3
+     }
+    },
+    "no_trade_reason": null,
+    "judge": {
+     "picked": false,
+     "reason": "another ticket had higher expected profit (shadow trade)",
+     "conflict": true,
+     "conflict_with": [
+      "5fec898aaa763b1cb48e",
+      "f23d3cbea9d65d1d7200"
+     ]
+    }
+   },
+   {
+    "schema": "crowd-signal-ticket/1",
+    "desk": "Crowd Signal",
+    "origin": "paper",
+    "id": "cf25fdb69c327f39825d",
+    "created_at": "2026-12-09T17:31:53+00:00",
+    "signal_date": "2024-03-26",
+    "ticker": "SPY",
+    "tier": "FULL",
+    "strategy": "cp_volume_breakout",
+    "direction": "C",
+    "specialist": "expiry_30_45",
+    "model_version": "counted-history-v1",
+    "underlying_close": 107.54716981132076,
+    "personality": {
+     "label": "Calm",
+     "daily_range_pct": 2.0,
+     "realized_move_pct": 0.0,
+     "implied_move_pct": 1.26,
+     "move_gap_pct": -1.26,
+     "iv": 0.2,
+     "iv_rank_pct": 100.0
+    },
+    "status": "open",
+    "paper_only": true,
+    "outcome": null,
+    "call": "CALL",
+    "contract": {
+     "expiry": "2024-05-03",
+     "strike": 110.0,
+     "type": "C",
+     "dte": 38,
+     "bid": 0.76,
+     "ask": 0.86,
+     "iv": 0.2,
+     "quote_date": "2024-03-26",
+     "source": "lambdaclass"
+    },
+    "checker": {
+     "entry_per_share": 0.8665,
+     "cost_per_contract": 86.65,
+     "max_loss": 86.65,
+     "breakeven_price": 110.8665,
+     "move_needed_pct": 3.09,
+     "spread_pct": 12.35,
+     "intrinsic": 0.0,
+     "tax_per_share": 0.86,
+     "tax_pct_of_premium": 100.0,
+     "tax_per_day": 0.0226,
+     "target_value": 1.733,
+     "stop_value": 0.4332
+    },
+    "odds": {
+     "basis": "strategy_direction",
+     "n": 60,
+     "enough": true,
+     "breakeven": 53.3,
+     "double": 1.7,
+     "lose_most": 8.3,
+     "expected_profit_pct": 2.49,
+     "fire": {
+      "n": 60,
+      "x2": 60.0,
+      "x3": 48.3,
+      "x5": 13.3
+     }
+    },
+    "no_trade_reason": null,
+    "judge": {
+     "picked": false,
+     "reason": "another ticket had higher expected profit (shadow trade)",
+     "conflict": true,
+     "conflict_with": [
+      "5fec898aaa763b1cb48e",
+      "f23d3cbea9d65d1d7200"
+     ]
+    }
+   },
+   {
+    "schema": "crowd-signal-ticket/1",
+    "desk": "Crowd Signal",
+    "origin": "paper",
+    "id": "5fec898aaa763b1cb48e",
+    "created_at": "2026-12-09T17:31:53+00:00",
+    "signal_date": "2024-03-26",
+    "ticker": "SPY",
+    "tier": "FULL",
+    "strategy": "cp_volume_breakout",
+    "direction": "P",
+    "specialist": "expiry_7_14",
+    "model_version": "counted-history-v1",
+    "underlying_close": 107.54716981132076,
+    "personality": {
+     "label": "Calm",
+     "daily_range_pct": 2.0,
+     "realized_move_pct": 0.0,
+     "implied_move_pct": 1.26,
+     "move_gap_pct": -1.26,
+     "iv": 0.2,
+     "iv_rank_pct": 100.0
+    },
+    "status": "open",
+    "paper_only": true,
+    "outcome": null,
+    "call": "PUT",
+    "contract": {
+     "expiry": "2024-04-05",
+     "strike": 110.0,
+     "type": "P",
+     "dte": 10,
+     "bid": 2.65,
+     "ask": 2.75,
+     "iv": 0.2,
+     "quote_date": "2024-03-26",
+     "source": "lambdaclass"
+    },
+    "checker": {
+     "entry_per_share": 2.7565,
+     "cost_per_contract": 275.65,
+     "max_loss": 275.65,
+     "breakeven_price": 107.2435,
+     "move_needed_pct": -0.28,
+     "spread_pct": 3.7,
+     "intrinsic": 2.4528,
+     "tax_per_share": 0.2972,
+     "tax_pct_of_premium": 10.81,
+     "tax_per_day": 0.0297,
+     "target_value": 5.513,
+     "stop_value": 1.3782
+    },
+    "odds": {
+     "basis": "strategy_direction",
+     "n": 60,
+     "enough": true,
+     "breakeven": 53.3,
+     "double": 1.7,
+     "lose_most": 6.7,
+     "expected_profit_pct": 3.34,
+     "fire": {
+      "n": 60,
+      "x2": 63.3,
+      "x3": 51.7,
+      "x5": 16.7
+     }
+    },
+    "no_trade_reason": null,
+    "judge": {
+     "picked": false,
+     "reason": "another ticket had higher expected profit (shadow trade)",
+     "conflict": true,
+     "conflict_with": [
+      "26d1380a7a8d4ce60fa8",
+      "cf25fdb69c327f39825d"
+     ]
+    }
+   },
+   {
+    "schema": "crowd-signal-ticket/1",
+    "desk": "Crowd Signal",
+    "origin": "paper",
+    "id": "f23d3cbea9d65d1d7200",
+    "created_at": "2026-12-09T17:31:53+00:00",
+    "signal_date": "2024-03-26",
+    "ticker": "SPY",
+    "tier": "FULL",
+    "strategy": "cp_volume_breakout",
+    "direction": "P",
+    "specialist": "expiry_30_45",
+    "model_version": "counted-history-v1",
+    "underlying_close": 107.54716981132076,
+    "personality": {
+     "label": "Calm",
+     "daily_range_pct": 2.0,
+     "realized_move_pct": 0.0,
+     "implied_move_pct": 1.26,
+     "move_gap_pct": -1.26,
+     "iv": 0.2,
+     "iv_rank_pct": 100.0
+    },
+    "status": "open",
+    "paper_only": true,
+    "outcome": null,
+    "call": "PUT",
+    "contract": {
+     "expiry": "2024-05-03",
+     "strike": 110.0,
+     "type": "P",
+     "dte": 38,
+     "bid": 3.21,
+     "ask": 3.31,
+     "iv": 0.2,
+     "quote_date": "2024-03-26",
+     "source": "lambdaclass"
+    },
+    "checker": {
+     "entry_per_share": 3.3165,
+     "cost_per_contract": 331.65,
+     "max_loss": 331.65,
+     "breakeven_price": 106.6835,
+     "move_needed_pct": -0.8,
+     "spread_pct": 3.07,
+     "intrinsic": 2.4528,
+     "tax_per_share": 0.8572,
+     "tax_pct_of_premium": 25.9,
+     "tax_per_day": 0.0226,
+     "target_value": 6.633,
+     "stop_value": 1.6583
+    },
+    "odds": {
+     "basis": "strategy_direction",
+     "n": 60,
+     "enough": true,
+     "breakeven": 61.7,
+     "double": 0.0,
+     "lose_most": 6.7,
+     "expected_profit_pct": 9.28,
+     "fire": {
+      "n": 60,
+      "x2": 68.3,
+      "x3": 50.0,
+      "x5": 18.3
+     }
+    },
+    "no_trade_reason": null,
+    "judge": {
+     "picked": true,
+     "reason": "highest expected profit after costs",
+     "conflict": true,
+     "conflict_with": [
+      "26d1380a7a8d4ce60fa8",
+      "cf25fdb69c327f39825d"
+     ]
+    }
+   }
+  ],
+  "updates": [],
+  "synthetic": true,
+  "note": "SYNTHETIC EXAMPLE for tests only: made-up prices, not market data."
+ },
+ "run": {
+  "schema": "crowd-signal-run/1",
+  "desk": "Crowd Signal",
+  "as_of": "2024-05-21",
+  "created_at": "2026-12-09T17:31:53+00:00",
+  "model_version": "counted-history-v1",
+  "origin": "paper",
+  "paper_only": true,
+  "strategies": [
+   "test_both_ways"
+  ],
+  "specialists": [
+   "expiry_7_14",
+   "expiry_30_45"
+  ],
+  "history_cases": 240,
+  "health": {
+   "ok": true,
+   "tickers_checked": 1,
+   "data_problems": {}
+  },
+  "tickets": [
+   {
+    "schema": "crowd-signal-ticket/1",
+    "desk": "Crowd Signal",
+    "origin": "paper",
+    "id": "f4c022571c6cd059c422",
+    "created_at": "2026-12-09T17:31:53+00:00",
+    "signal_date": "2024-05-21",
+    "ticker": "SPY",
+    "tier": "FULL",
+    "strategy": "cp_volume_breakout",
+    "direction": "C",
+    "specialist": "expiry_7_14",
+    "model_version": "counted-history-v1",
+    "underlying_close": 112.57861635220127,
+    "personality": {
+     "label": "Calm",
+     "daily_range_pct": 2.0,
+     "realized_move_pct": 0.0,
+     "implied_move_pct": 1.26,
+     "move_gap_pct": -1.26,
+     "iv": 0.2,
+     "iv_rank_pct": 100.0
+    },
+    "status": "open",
+    "paper_only": true,
+    "outcome": null,
+    "call": "CALL",
+    "contract": {
+     "expiry": "2024-05-31",
+     "strike": 115.0,
+     "type": "C",
+     "dte": 10,
+     "bid": 0.2,
+     "ask": 0.30000000000000004,
+     "iv": 0.2,
+     "quote_date": "2024-05-21",
+     "source": "lambdaclass"
+    },
+    "checker": {
+     "entry_per_share": 0.3065,
+     "cost_per_contract": 30.65,
+     "max_loss": 30.65,
+     "breakeven_price": 115.3065,
+     "move_needed_pct": 2.42,
+     "spread_pct": 40.0,
+     "intrinsic": 0.0,
+     "tax_per_share": 0.3,
+     "tax_pct_of_premium": 100.0,
+     "tax_per_day": 0.03,
+     "target_value": 0.613,
+     "stop_value": 0.1533
+    },
+    "odds": {
+     "basis": "strategy_direction",
+     "n": 60,
+     "enough": true,
+     "breakeven": 60.0,
+     "double": 0.0,
+     "lose_most": 5.0,
+     "expected_profit_pct": 6.05,
+     "fire": {
+      "n": 60,
+      "x2": 68.3,
+      "x3": 48.3,
+      "x5": 13.3
+     }
+    },
+    "no_trade_reason": null,
+    "judge": {
+     "picked": false,
+     "reason": "another ticket had higher expected profit (shadow trade)",
+     "conflict": true,
+     "conflict_with": [
+      "3c094d89df3c56a9e9f7",
+      "dd58d91e3349a05bbbda"
+     ]
+    }
+   },
+   {
+    "schema": "crowd-signal-ticket/1",
+    "desk": "Crowd Signal",
+    "origin": "paper",
+    "id": "6b4e67ee4158c422a428",
+    "created_at": "2026-12-09T17:31:53+00:00",
+    "signal_date": "2024-05-21",
+    "ticker": "SPY",
+    "tier": "FULL",
+    "strategy": "cp_volume_breakout",
+    "direction": "C",
+    "specialist": "expiry_30_45",
+    "model_version": "counted-history-v1",
+    "underlying_close": 112.57861635220127,
+    "personality": {
+     "label": "Calm",
+     "daily_range_pct": 2.0,
+     "realized_move_pct": 0.0,
+     "implied_move_pct": 1.26,
+     "move_gap_pct": -1.26,
+     "iv": 0.2,
+     "iv_rank_pct": 100.0
+    },
+    "status": "open",
+    "paper_only": true,
+    "outcome": null,
+    "call": "CALL",
+    "contract": {
+     "expiry": "2024-06-28",
+     "strike": 115.0,
+     "type": "C",
+     "dte": 38,
+     "bid": 0.76,
+     "ask": 0.86,
+     "iv": 0.2,
+     "quote_date": "2024-05-21",
+     "source": "lambdaclass"
+    },
+    "checker": {
+     "entry_per_share": 0.8665,
+     "cost_per_contract": 86.65,
+     "max_loss": 86.65,
+     "breakeven_price": 115.8665,
+     "move_needed_pct": 2.92,
+     "spread_pct": 12.35,
+     "intrinsic": 0.0,
+     "tax_per_share": 0.86,
+     "tax_pct_of_premium": 100.0,
+     "tax_per_day": 0.0226,
+     "target_value": 1.733,
+     "stop_value": 0.4332
+    },
+    "odds": {
+     "basis": "strategy_direction",
+     "n": 60,
+     "enough": true,
+     "breakeven": 53.3,
+     "double": 1.7,
+     "lose_most": 8.3,
+     "expected_profit_pct": 2.49,
+     "fire": {
+      "n": 60,
+      "x2": 60.0,
+      "x3": 48.3,
+      "x5": 13.3
+     }
+    },
+    "no_trade_reason": null,
+    "judge": {
+     "picked": false,
+     "reason": "another ticket had higher expected profit (shadow trade)",
+     "conflict": true,
+     "conflict_with": [
+      "3c094d89df3c56a9e9f7",
+      "dd58d91e3349a05bbbda"
+     ]
+    }
+   },
+   {
+    "schema": "crowd-signal-ticket/1",
+    "desk": "Crowd Signal",
+    "origin": "paper",
+    "id": "3c094d89df3c56a9e9f7",
+    "created_at": "2026-12-09T17:31:53+00:00",
+    "signal_date": "2024-05-21",
+    "ticker": "SPY",
+    "tier": "FULL",
+    "strategy": "cp_volume_breakout",
+    "direction": "P",
+    "specialist": "expiry_7_14",
+    "model_version": "counted-history-v1",
+    "underlying_close": 112.57861635220127,
+    "personality": {
+     "label": "Calm",
+     "daily_range_pct": 2.0,
+     "realized_move_pct": 0.0,
+     "implied_move_pct": 1.26,
+     "move_gap_pct": -1.26,
+     "iv": 0.2,
+     "iv_rank_pct": 100.0
+    },
+    "status": "open",
+    "paper_only": true,
+    "outcome": null,
+    "call": "PUT",
+    "contract": {
+     "expiry": "2024-05-31",
+     "strike": 115.0,
+     "type": "P",
+     "dte": 10,
+     "bid": 2.62,
+     "ask": 2.72,
+     "iv": 0.2,
+     "quote_date": "2024-05-21",
+     "source": "lambdaclass"
+    },
+    "checker": {
+     "entry_per_share": 2.7265,
+     "cost_per_contract": 272.65,
+     "max_loss": 272.65,
+     "breakeven_price": 112.2735,
+     "move_needed_pct": -0.27,
+     "spread_pct": 3.75,
+     "intrinsic": 2.4214,
+     "tax_per_share": 0.2986,
+     "tax_pct_of_premium": 10.98,
+     "tax_per_day": 0.0299,
+     "target_value": 5.453,
+     "stop_value": 1.3633
+    },
+    "odds": {
+     "basis": "strategy_direction",
+     "n": 60,
+     "enough": true,
+     "breakeven": 53.3,
+     "double": 1.7,
+     "lose_most": 6.7,
+     "expected_profit_pct": 3.34,
+     "fire": {
+      "n": 60,
+      "x2": 63.3,
+      "x3": 51.7,
+      "x5": 16.7
+     }
+    },
+    "no_trade_reason": null,
+    "judge": {
+     "picked": false,
+     "reason": "another ticket had higher expected profit (shadow trade)",
+     "conflict": true,
+     "conflict_with": [
+      "f4c022571c6cd059c422",
+      "6b4e67ee4158c422a428"
+     ]
+    }
+   },
+   {
+    "schema": "crowd-signal-ticket/1",
+    "desk": "Crowd Signal",
+    "origin": "paper",
+    "id": "dd58d91e3349a05bbbda",
+    "created_at": "2026-12-09T17:31:53+00:00",
+    "signal_date": "2024-05-21",
+    "ticker": "SPY",
+    "tier": "FULL",
+    "strategy": "cp_volume_breakout",
+    "direction": "P",
+    "specialist": "expiry_30_45",
+    "model_version": "counted-history-v1",
+    "underlying_close": 112.57861635220127,
+    "personality": {
+     "label": "Calm",
+     "daily_range_pct": 2.0,
+     "realized_move_pct": 0.0,
+     "implied_move_pct": 1.26,
+     "move_gap_pct": -1.26,
+     "iv": 0.2,
+     "iv_rank_pct": 100.0
+    },
+    "status": "open",
+    "paper_only": true,
+    "outcome": null,
+    "call": "PUT",
+    "contract": {
+     "expiry": "2024-06-28",
+     "strike": 115.0,
+     "type": "P",
+     "dte": 38,
+     "bid": 3.18,
+     "ask": 3.2800000000000002,
+     "iv": 0.2,
+     "quote_date": "2024-05-21",
+     "source": "lambdaclass"
+    },
+    "checker": {
+     "entry_per_share": 3.2865,
+     "cost_per_contract": 328.65,
+     "max_loss": 328.65,
+     "breakeven_price": 111.7135,
+     "move_needed_pct": -0.77,
+     "spread_pct": 3.1,
+     "intrinsic": 2.4214,
+     "tax_per_share": 0.8586,
+     "tax_pct_of_premium": 26.18,
+     "tax_per_day": 0.0226,
+     "target_value": 6.573,
+     "stop_value": 1.6433
+    },
+    "odds": {
+     "basis": "strategy_direction",
+     "n": 60,
+     "enough": true,
+     "breakeven": 61.7,
+     "double": 0.0,
+     "lose_most": 6.7,
+     "expected_profit_pct": 9.28,
+     "fire": {
+      "n": 60,
+      "x2": 68.3,
+      "x3": 50.0,
+      "x5": 18.3
+     }
+    },
+    "no_trade_reason": null,
+    "judge": {
+     "picked": true,
+     "reason": "highest expected profit after costs",
+     "conflict": true,
+     "conflict_with": [
+      "f4c022571c6cd059c422",
+      "6b4e67ee4158c422a428"
+     ]
+    }
+   }
+  ],
+  "updates": [
+   {
+    "id": "26d1380a7a8d4ce60fa8",
+    "status": "closed",
+    "closed_at": "2026-12-09T17:31:53+00:00",
+    "outcome": {
+     "result": "stop",
+     "entry_date": "2024-03-27",
+     "entry_cost": 0.2865,
+     "exit_date": "2024-03-29",
+     "exit_value": 0.1335,
+     "return_pct": -53.4,
+     "max_multiple_so_far": 0.536
+    }
+   },
+   {
+    "id": "cf25fdb69c327f39825d",
+    "status": "closed",
+    "closed_at": "2026-12-09T17:31:53+00:00",
+    "outcome": {
+     "result": "stop",
+     "entry_date": "2024-03-27",
+     "entry_cost": 0.8465,
+     "exit_date": "2024-04-12",
+     "exit_value": 0.4135,
+     "return_pct": -51.15,
+     "max_multiple_so_far": 0.843
+    }
+   },
+   {
+    "id": "5fec898aaa763b1cb48e",
+    "status": "closed",
+    "closed_at": "2026-12-09T17:31:53+00:00",
+    "outcome": {
+     "result": "timeout",
+     "entry_date": "2024-03-27",
+     "entry_cost": 2.6165,
+     "exit_date": "2024-03-29",
+     "exit_value": 2.2135,
+     "return_pct": -15.4,
+     "max_multiple_so_far": 0.899
+    }
+   },
+   {
+    "id": "f23d3cbea9d65d1d7200",
+    "status": "closed",
+    "closed_at": "2026-12-09T17:31:53+00:00",
+    "outcome": {
+     "result": "stop",
+     "entry_date": "2024-03-27",
+     "entry_cost": 3.1765,
+     "exit_date": "2024-04-10",
+     "exit_value": 1.5235,
+     "return_pct": -52.04,
+     "max_multiple_so_far": 0.917
+    }
+   }
+  ],
+  "synthetic": true,
+  "note": "SYNTHETIC EXAMPLE for tests only: made-up prices, not market data."
+ }
+}

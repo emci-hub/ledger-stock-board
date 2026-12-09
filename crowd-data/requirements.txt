@@ -1,6 +1,6 @@
 # Python 3.11. Minimum versions only, so this never downgrades packages other tools need.
 # Install inside a venv (see README) to keep it apart from your other Python projects.
-pandas>=2.2.3
+pandas>=2.2.3,<3   # pandas 3 changes date and text types; upgrade in its own chunk
 pyarrow>=18.1.0
 pyyaml>=6.0.2
 pytest>=8.3.4

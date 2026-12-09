@@ -22,6 +22,8 @@
 - 1b decisions: store layout is `store/options/<source>/<TICKER>/<year>.parquet` (a source folder level added so SPY from two sources never overwrites); the read side picks by `options_schema_source_priority`. Underlying is joined on the **raw** close because strikes are unadjusted. S1's underlying file is also saved to `store/underlying/philippdubach/` for the 1c cross-check. Options before `options_store_start` (2017) stay in raw only. VIX skipped (index). Source code lives under `crowd-data/crowd_data/sources/` (the plan said `crowd-data/sources/`; moved so it imports as a package).
 - Not verifiable from Claude's sandbox: the real hosts are blocked there, so column names come from the publisher's README. If a real file has other column names, the cleaner stops with the actual list (no guessing), and that is a one-line alias fix.
 
+- Requirements are minimum versions now (pandas kept below 3), so installing never downgrades other tools. Checked on pandas 2.3.3 / pyarrow 26 / requests 2.34: 24 passed.
+
 ## emci checks (chunk 1b)
 After the 1a setup below, in PowerShell:
 ```

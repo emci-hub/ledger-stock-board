@@ -80,6 +80,28 @@ test("validation: synthetic docs, missing paper_only and non-open new tickets ar
   }
 });
 
+test("scoreboard: validated, stored append-only, newest shown in the summary", async () => {
+  assert.throws(() => crowd.validateScoreboard({ schema: crowd.SCOREBOARD_SCHEMA, specialists: [] }), /paper_only/);
+  const db = new Map();
+  const rows = [];
+  const exec = async (sql, args = []) => {
+    if (/^INSERT INTO crowd_signal_scoreboards/.test(sql.trim())) {
+      rows.push({ id: rows.length + 1, body_json: args[2], received_at: args[3] });
+      return { lastInsertRowid: rows.length, rowsAffected: 1 };
+    }
+    if (/FROM crowd_signal_scoreboards/.test(sql)) return { rows: rows.slice().reverse().slice(0, 1) };
+    return { rows: [], rowsAffected: 0 };
+  };
+  void db;
+  const doc = (id) => ({ schema: crowd.SCOREBOARD_SCHEMA, paper_only: true, settings_id: id, min_trades: 50,
+    specialists: [{ name: "expiry_30_45", job: "x", tickers: ["NVDA"], strategies: [], test: { n: 64, expectancy_pct: 18.6 } }] });
+  await crowd.saveScoreboard(doc("a"), { exec });
+  const out = await crowd.saveScoreboard(doc("b"), { exec });
+  assert.equal(out.kind, "scoreboard");
+  assert.equal(rows.length, 2);
+  assert.equal((await crowd.latestScoreboard({ exec })).settings_id, "b");
+});
+
 test("a failed daily run (no tickets, health.run_failed) is accepted", () => {
   const out = crowd.validateRun({ schema: "crowd-signal-run/1", as_of: "2026-12-09", paper_only: true, origin: "paper",
     tickets: [], updates: [], health: { ok: false, run_failed: { step: "signals", reason: "exit 1", log: "logs/daily_2026-12-09.log" } } });
@@ -99,6 +121,11 @@ test("sync: closed without a token env, 401 with a wrong token, 201 with the rig
   assert.equal(ok.status, 201);
   const body = await ok.json();
   assert.equal(body.inserted, example.open_run.tickets.length);
+  const board = await push({ schema: crowd.SCOREBOARD_SCHEMA, paper_only: true, settings_id: "t1", min_trades: 50,
+    specialists: [{ name: "expiry_30_45", job: "j", tickers: ["SPY"], strategies: [], test: { n: 64 } }] });
+  assert.equal(board.status, 201);
+  assert.equal((await board.json()).kind, "scoreboard");
+  assert.equal((await push({ schema: crowd.SCOREBOARD_SCHEMA, specialists: [] }, "nope")).status, 401);
 });
 
 test("append-only: a re-sent ticket is ignored, closes apply once, notes only after close", async () => {
@@ -144,6 +171,7 @@ test("reads are owner-only through the site gate", async () => {
   const paper = sum.groups.paper;
   assert.ok(paper, "paper group present");
   assert.equal(paper.trades + paper.shadow.trades + paper.open + paper.noTrade >= 1, true);
+  assert.equal(sum.scoreboard.settings_id, "t1");                       // newest pushed scoreboard
   const page = await fetch(base + "/signals", { headers: { Cookie: owner, Accept: "text/html" } });
   assert.equal(page.status, 200);
 });

@@ -176,7 +176,13 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - "no options in DoltHub" is now skipped, not failed (same as earnings). fetch.py prints a ready `--tickers ...` rerun line for real failures.
 - Rerun of only those tickers re-cleans from the saved raw years. Only the current year is read from the clone again.
 
+## Model suite, scoreboard, teacher loop (1t, 2026-12-09)
+- Plan and evidence: MODEL_SUITE.md. Dial `model.suite` (default off): pooled per-specialist engines (counted, counted_shrunk, L2 logistic, regularised boosting, sigmoid-calibrated), yearly purged walk-forward, chosen by Brier with a 1% skill bar. Output: reports/model_suite.md.
+- reports/scoreboard.json is always written; `push_signals.py --scoreboard` sends it through /api/signals/sync (schema crowd-signal-scoreboard/1, same token, new append-only table crowd_signal_scoreboards). /signals shows a 🤖 Model scoreboard. No site-gate change.
+- reports/coach_report.md = facts for the teacher loop (TEACHER_LOOP.md): one change per round, behind a dial.
+
 ## Later (ideas, not in scope)
+- Live tickets use the suite's winning engine (save the fitted model per run; ticket names its engine). Only after the suite picks a model on unseen years.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
 - Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).
 - Alpha Vantage HISTORICAL_OPTIONS as the top paid candidate if the data check says BUY.

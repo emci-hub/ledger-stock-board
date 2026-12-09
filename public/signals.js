@@ -185,10 +185,56 @@
     return shown.map(item).join("") + (rest.length ? `<details class="ui-details"><summary>${rest.length} more</summary><div class="ui-details-body">${rest.map(item).join("")}</div></details>` : "");
   }
 
+  /* Model scoreboard: pushed from the PC (test years) + live paper record from closed tickets. Never mixed. */
+  const ENGINE = { counted: "Counted past cases", counted_shrunk: "Counted, steadied for small samples",
+    logistic: "Logistic model", boosting: "Small boosted trees" };
+  function badge(test, minTrades) {
+    const n = num(test && test.n) || 0;
+    if (n < (num(minTrades) || 0)) return `<span class="ui-pill is-warn" title="Fewer than ${esc(minTrades)} test trades">🌱 Still learning · n ${n}</span>`;
+    return num(test.expectancy_pct) > 0 ? `<span class="ui-pill is-ok">🔥 Earning its keep</span>` : `<span class="ui-pill is-bad">🧊 Not paying yet</span>`;
+  }
+  function testTiles(t) {
+    return `<div class="ui-tiles">
+      <div class="ui-tile"><small>Win rate (test)</small><b>${pct(num(t.win_rate) == null ? null : t.win_rate * 100)}</b><span>${esc(t.n ?? 0)} trades</span></div>
+      <div class="ui-tile is-good"><small>Avg win</small><b>${signed(t.avg_win_pct)}</b><span>after costs</span></div>
+      <div class="ui-tile is-bad"><small>Avg loss</small><b>${signed(t.avg_loss_pct)}</b><span>after costs</span></div>
+      <div class="ui-tile ${num(t.expectancy_pct) > 0 ? "is-good" : num(t.expectancy_pct) < 0 ? "is-bad" : ""}"><small>Per trade</small><b>${signed(t.expectancy_pct)}</b><span>expected, after costs</span></div>
+    </div>`;
+  }
+  function scoreboardHtml(board, live) {
+    if (!board || !Array.isArray(board.specialists)) {
+      return `<div class="ui-empty"><b>No scoreboard yet.</b>It appears after <code>train.py</code> and <code>push_signals.py --scoreboard</code> on the research PC.</div>`;
+    }
+    const min = board.min_trades;
+    return board.specialists.map((sp) => {
+      const t = sp.test || {};
+      const e = sp.odds_engine || {};
+      const sc = e.scores || null;
+      const lv = (live || {})[sp.name];
+      const strategies = sp.strategies || [];
+      return `<div class="ui-card">
+        <div class="ui-row-wrap"><h3>⏱ ${specName(sp.name)}</h3>${badge(t, min)}<span class="ui-pill is-info" title="${esc(e.why || "")}">Odds: ${esc(ENGINE[e.name] || e.name || NA)}</span></div>
+        <p class="ui-muted">${esc(sp.job || "")}</p>
+        ${testTiles(t)}
+        ${sc ? `<div class="ui-row-wrap ui-small"><span class="ui-pill" title="Average gap between the stated chance and what happened, unseen years">Said vs happened gap ${pct(sc.ece_pct, 1)}</span>
+          <span class="ui-pill" title="0.5 = coin flip">Ranking (AUC) ${esc(sc.auc ?? NA)}</span><span class="ui-pill" title="Lower is better">Brier ${esc(sc.brier ?? NA)}</span></div>` : ""}
+        <div class="ui-row-wrap ui-small"><span class="ui-pill is-ok">📝 Live paper: ${lv ? `${pct(lv.trades ? (lv.wins / lv.trades) * 100 : null)} of ${esc(lv.trades)} · avg ${signed(lv.avgReturnPct)}` : "no closed picks yet"}</span>
+          <span class="ui-pill">Covers ${esc((sp.tickers || []).length)} stocks</span></div>
+        <details class="ui-details"><summary>Setups it trades (${strategies.length}) and stocks it covers</summary><div class="ui-details-body">
+          ${strategies.map((x) => `<div class="sig-feed-item"><div><strong>${stratName(x.strategy)}</strong> ${badge(x.test, min)}
+            <div class="ui-muted ui-small">${esc(x.job || "")}</div></div>
+            <span class="ui-mono">${esc((x.test && x.test.n) ?? 0)} test · ${pct(num(x.test && x.test.win_rate) == null ? null : x.test.win_rate * 100)} win · <b class="${tone(x.test && x.test.expectancy_pct)}">${signed(x.test && x.test.expectancy_pct)}</b></span></div>`).join("")}
+          <p class="ui-muted ui-small">${(sp.tickers || []).map(esc).join(" · ") || "No stocks yet."}</p>
+        </div></details>
+      </div>`;
+    }).join("") + `<p class="ui-muted ui-small">Test years ${esc((board.test_period || {}).from || NA)} to ${esc((board.test_period || {}).to || NA)} (the locked holdout is never used). Settings ${esc(board.settings_id || NA)}.</p>`;
+  }
+
   function renderRecord() {
     originSeg(summaryCache.groups);
     $("record").innerHTML = record((summaryCache.groups || {})[origin]);
     $("honesty").innerHTML = honesty((summaryCache.calibration || {})[origin]);
+    $("scoreboard").innerHTML = scoreboardHtml(summaryCache.scoreboard, ((summaryCache.groups || {}).paper || {}).bySpecialist);
     const closed = ticketsCache.filter((t) => (t.origin || "paper") === origin && t.judge && t.judge.picked && t.outcome && num(t.outcome.return_pct) != null)
       .sort((a, b) => String(b.signal_date).localeCompare(String(a.signal_date)));
     $("wins").innerHTML = feed(closed.filter((t) => t.outcome.return_pct > 0));

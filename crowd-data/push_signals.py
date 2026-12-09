@@ -2,6 +2,7 @@
 
     python crowd-data/push_signals.py --date 2024-06-10            (send that day's run)
     python crowd-data/push_signals.py --date 2024-06-10 --dry-run  (check it, send nothing)
+    python crowd-data/push_signals.py --scoreboard                 (send reports/scoreboard.json from train.py)
     python crowd-data/push_signals.py --failed "stock prices" --reason "exit 1"  (daily_run.ps1 on a failure:
         a run with no tickets and health.run_failed, so /signals shows a red banner)
 
@@ -62,8 +63,19 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--failed", metavar="STEP", help="report that the daily run failed at STEP (no tickets sent)")
     ap.add_argument("--reason", default="")
+    ap.add_argument("--scoreboard", action="store_true", help="send the model scoreboard written by train.py")
     a = ap.parse_args()
     cfg = load_config()
+    if a.scoreboard:
+        p = data_root(cfg) / "reports" / "scoreboard.json"
+        if not p.exists():
+            sys.exit("no reports/scoreboard.json yet: run train.py first")
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        print(f"scoreboard {doc.get('settings_id')}: {len(doc.get('specialists', []))} specialists")
+        if a.dry_run:
+            print("dry run: nothing sent")
+            return
+        sys.exit(0 if send(cfg, doc) < 300 else 1)
     if a.failed:
         sys.exit(0 if send(cfg, failure_payload(cfg, a.date, a.failed, a.reason)) < 300 else 1)
     doc = build_payload(data_root(cfg), a.date)

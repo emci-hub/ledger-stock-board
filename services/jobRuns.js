@@ -21,6 +21,21 @@ const JOB_DEFS = [
       "Lightweight retry of tickers/fields that failed the 7am full refresh only — not a second full board pass",
   },
   {
+    id: "price_refresh_0700",
+    name: "7am price-only refresh (AI paused)",
+    schedule: "0 7 * * * UTC, only while AI_ENABLED is off",
+    enabled: true,
+    description:
+      "Twelve Data daily bars for the live board into the cache + price_history_log. No discovery, no AI. With AI on, the 7am board refresh pulls prices instead.",
+  },
+  {
+    id: "price_refresh_1300",
+    name: "1pm price-only retry (AI paused)",
+    schedule: "0 13 * * * UTC, only while AI_ENABLED is off",
+    enabled: true,
+    description: "Re-pulls only prices that are still stale after 7am. No AI.",
+  },
+  {
     id: "daily_discovery",
     name: "Daily hot-stock discovery",
     schedule: "daily with 7am refresh (after board refresh)",

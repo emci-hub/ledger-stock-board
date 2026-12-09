@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node scripts/testPaperAccounts.js && node scripts/testPaperIngest.js"
+    "test": "node scripts/testPaperAccounts.js && node scripts/testPaperIngest.js && node --test \"test/**/*.test.js\""
   },
   "keywords": [],
   "author": "",

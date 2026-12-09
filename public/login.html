@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Ledger — sign in</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+           background: #0b0f17; color: #e6edf6; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+    form { width: min(340px, 90vw); padding: 28px; border-radius: 14px;
+           background: #121a27; border: 1px solid #22304a; box-shadow: 0 10px 40px rgba(0,0,0,.4); }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    p.sub { margin: 0 0 18px; color: #8b9bb4; font-size: 14px; }
+    label { display: block; font-size: 13px; color: #8b9bb4; margin-bottom: 6px; }
+    input[type=password] { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 16px;
+           border-radius: 8px; border: 1px solid #2c3d5c; background: #0b111c; color: inherit; }
+    button { margin-top: 14px; width: 100%; padding: 10px; font-size: 15px; border: 0; border-radius: 8px;
+           background: #3b82f6; color: #fff; cursor: pointer; }
+    .err { margin-top: 12px; color: #f87171; font-size: 14px; min-height: 1em; }
+  </style>
+</head>
+<body>
+  <form method="post" action="/login">
+    <h1>Ledger</h1>
+    <p class="sub">Family stock board. Sign in to continue.</p>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />
+    <input id="next" name="next" type="hidden" value="/" />
+    <button type="submit">Sign in</button>
+    <div class="err" id="err" role="alert"></div>
+  </form>
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var next = q.get("next");
+      if (next && next.charAt(0) === "/" && next.charAt(1) !== "/") document.getElementById("next").value = next;
+      var e = q.get("e");
+      var msg = e === "wrong" ? "That password didn't work."
+        : e === "throttled" ? "Too many tries. Wait a few minutes and try again." : "";
+      document.getElementById("err").textContent = msg;
+    })();
+  </script>
+</body>
+</html>

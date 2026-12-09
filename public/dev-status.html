@@ -76,18 +76,14 @@
   <div class="toolbar">
     <div>
       <h1>Dev status</h1>
-      <p class="sub">Internal diagnostics — not part of the family board. Password-gated separately from search.</p>
+      <p class="sub">Internal diagnostics — not part of the family board. Owner login only.</p>
     </div>
     <nav class="nav"><a href="/board">← Board</a></nav>
   </div>
 
   <div class="card" id="login-panel">
     <h2>Sign in</h2>
-    <label for="pw">Dev password</label>
-    <input id="pw" type="password" autocomplete="current-password" />
-    <div class="row">
-      <button type="button" id="login-btn">Unlock</button>
-    </div>
+    <p>Dev status needs the owner login. <a href="/login?next=/dev-status">Sign in</a></p>
     <div class="err hidden" id="login-err"></div>
   </div>
 
@@ -942,8 +938,8 @@
 
   async function loadStatus() {
     const { res, data } = await api("/api/dev/status");
-    if (res.status === 401) {
-      showLogin();
+    if (res.status === 401 || res.status === 403) {
+      showLogin(res.status === 403 ? "This page needs the owner login, not the family password." : "");
       return false;
     }
     if (!res.ok) {
@@ -955,27 +951,9 @@
     return true;
   }
 
-  document.getElementById("login-btn").addEventListener("click", async () => {
-    const password = document.getElementById("pw").value;
-    const { res, data } = await api("/api/dev/login", {
-      method: "POST",
-      body: JSON.stringify({ password }),
-    });
-    if (!res.ok) {
-      showLogin("Wrong password.");
-      return;
-    }
-    document.getElementById("pw").value = "";
-    await loadStatus();
-  });
-
-  document.getElementById("pw").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") document.getElementById("login-btn").click();
-  });
-
   document.getElementById("logout-btn").addEventListener("click", async () => {
-    await api("/api/dev/logout", { method: "POST", body: "{}" });
-    showLogin();
+    await fetch("/logout", { method: "POST", credentials: "include" });
+    window.location.href = "/login";
   });
 
   document.getElementById("refresh-btn").addEventListener("click", () => loadStatus());

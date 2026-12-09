@@ -60,13 +60,14 @@ def option_check(files: list[Path], cfg: dict, window: tuple[str, str]) -> dict:
     near = cfg["checks"].get("quality_near_money_pct")   # dial: zero bids/crossed quotes counted near the money only
     q_rows = 0
     for f in files:
-        cols = OPT_COLS + (["underlying_close"] if near is not None else [])
+        has_u = "underlying_close" in pq.read_schema(f).names
+        cols = OPT_COLS + (["underlying_close"] if near is not None and has_u else [])
         df = pq.read_table(f, columns=cols).to_pandas()
         if df.empty:
             continue
         rows += len(df)
         q = df
-        if near is not None:
+        if near is not None and has_u:     # no underlying price in the file: every strike counts (old behaviour)
             u = pd.to_numeric(df["underlying_close"], errors="coerce")
             q = df[u.notna() & ((df["strike"] / u - 1).abs() * 100 <= near)]
         q_rows += len(q)

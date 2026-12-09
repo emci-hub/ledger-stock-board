@@ -194,6 +194,11 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 ## Daily options refresh (1w, 2026-12-09)
 - `dolt pull` on a `--depth 1` clone fails on emci's PC ("Ghost commit encountered unexpectedly"). DoltHub's documented way to stay current is a full clone + `dolt pull` (dolthub.com/blog/2024-09-27-dolt-post-no-preference). daily_run.ps1 now tries `dolt pull`; if it fails, it re-clones shallow beside the old clone (`<dir>.new`), swaps it in and deletes the old one. `-OptionsRepo` overrides the repo. Untested on Windows from here. Full clone size unknown (DoltHub doesn't publish it).
 
+## Local dials (1x, 2026-12-09)
+- **Approved protected change (emci, 2026-12-09, "why cant you put all those enabled already?")**: config.yaml now ships ON: data_check.strict.enabled, multiple_testing_alpha 0.05, checks.quality_near_money_pct 10, model.suite.enabled, model.take_rule expected_value, signals.tiers.enabled. Tests now pin the dials they need instead of relying on defaults.
+- Personal overrides go in git-ignored `config.local.yaml` (deep-merged by config.py); `config.local.example.yaml` lists these dials. A test checks every example key exists in config.yaml.
+- Fix: the near-money dial no longer crashes on option files without `underlying_close` (counts all strikes there).
+
 ## Later (ideas, not in scope)
 - Live tickets use the suite's winning engine (save the fitted model per run; ticket names its engine). Only after the suite picks a model on unseen years.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

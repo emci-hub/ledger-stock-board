@@ -18,6 +18,9 @@ import numpy as np
 import pandas as pd
 
 PRICE_COLS = ("open", "high", "low", "close")
+# Library files stamped with an older basis are redone on the next run (raw downloads are reused, so it's cheap).
+# v2 (2026-12-09): spin-offs in a vendor's split series no longer scale volume.
+VENDOR_BASIS = "vendor_factors_v2"
 
 
 def _event_factors(dates: pd.DatetimeIndex, events: pd.DataFrame) -> pd.Series:
@@ -69,8 +72,15 @@ def _snap_steps(r: pd.Series, step_pct: float) -> pd.Series:
     return pd.Series(out, index=r.index)
 
 
+def is_split_ratio(r: float, max_den: int, tol_pct: float) -> bool:
+    """True when r (or 1/r) is a whole-number fraction like 2, 3/2, 10 or 1/10. Twelve Data also folds spin-offs
+    into its split-adjusted series (WDC x1.323 for SanDisk, DELL x1.973 for VMware): those ratios aren't fractions."""
+    x = r if r >= 1 else 1 / r
+    return any(abs(round(x * m) / m / x - 1) * 100 <= tol_pct for m in range(1, max_den + 1))
+
+
 def factors_from_adjusted(raw: pd.DataFrame, by_splits: pd.DataFrame, by_all: pd.DataFrame,
-                          step_pct: float) -> tuple[pd.DataFrame, list[str]]:
+                          step_pct: float, max_den: int = 10, tol_pct: float = 0.05) -> tuple[pd.DataFrame, list[str]]:
     """Vendor's own adjusted closes -> per-date split_factor and div_factor (adj = raw * factor).
     raw / by_splits / by_all: frames with date + close (raw, split-adjusted, split+dividend-adjusted)."""
     notes: list[str] = []
@@ -87,14 +97,21 @@ def factors_from_adjusted(raw: pd.DataFrame, by_splits: pd.DataFrame, by_all: pd
 
     split_f = _snap_steps(ratio(by_splits), step_pct)
     total = ratio(by_all)
-    div_f = (total / split_f).clip(upper=1.0)
-    steps = split_f[split_f.ne(split_f.shift())].iloc[1:]
-    for d, f in steps.items():
-        prev = split_f[split_f.index < d].iloc[-1]
-        notes.append(f"split x{f / prev:.4g} on {d.date()} (from Twelve Data)")
     if abs(split_f.iloc[-1] - 1) > step_pct / 100:
         notes.append(f"latest split factor is {split_f.iloc[-1]:.4g}, not 1: check by hand")
-    return pd.DataFrame({"split_factor": split_f.values, "div_factor": div_f.values}, index=idx), notes
+    # Keep only real splits (whole-number ratios) in split_factor, which also scales volume. Anything else in
+    # the vendor's split series is a spin-off or similar: it stays in the price adjustment (div_factor), never volume.
+    true_split = pd.Series(1.0, index=idx)
+    steps = split_f[split_f.ne(split_f.shift())].iloc[1:]
+    for d, f in steps.items():
+        r = f / split_f[split_f.index < d].iloc[-1]
+        if is_split_ratio(r, max_den, tol_pct):
+            true_split[idx < d] /= r
+            notes.append(f"split x{r:.4g} on {d.date()} (from Twelve Data)")
+        else:
+            notes.append(f"spin-off or other event x{r:.4g} on {d.date()} (from Twelve Data): prices adjusted, volume not")
+    div_f = (total / true_split).clip(upper=1.0)
+    return pd.DataFrame({"split_factor": true_split.values, "div_factor": div_f.values}, index=idx), notes
 
 
 def adjust(ohlcv: pd.DataFrame, splits: pd.DataFrame, dividends: pd.DataFrame,
@@ -190,7 +207,7 @@ def spinoff_factors(parent: pd.DataFrame, child: pd.DataFrame | None, event: dic
         return None, f"spin-off {event['child']} near {ex.date()}: no usable prices, not adjusted"
     _, ex, f = best
     if "div_factor" in parent.columns:                      # vendor's own adjusted series already took it out?
-        dv = pd.Series(parent["div_factor"].values, index=dates)
+        dv = pd.Series((parent["div_factor"] * parent.get("split_factor", 1.0)).values, index=dates)
         before, on = dv[dv.index < ex].iloc[-1], dv[dv.index >= ex].iloc[0]
         if before / on < 1 - (1 - f) / 2:
             return None, f"spin-off {event['child']} on {ex.date()}: already in the vendor's adjustment"

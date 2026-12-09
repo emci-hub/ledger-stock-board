@@ -132,7 +132,8 @@ def test_library_written_before_the_split_fix_is_redone_and_saved_raw_costs_noth
     calls.clear()
     out = td.run(CFG, tmp_path, series, **kw)
     assert out["results"]["AAA"]["ok"] and calls == ["splits", "all"]        # raw reused: 2 credits, not 3
-    assert set(pd.read_parquet(p)["adjust_basis"]) == {"vendor_factors"}
+    from crowd_data.adjust import VENDOR_BASIS
+    assert set(pd.read_parquet(p)["adjust_basis"]) == {VENDOR_BASIS}
 
 
 def test_403_is_not_retried(monkeypatch):

@@ -29,7 +29,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from ..adjust import apply_spinoffs, factors_from_adjusted
+from ..adjust import VENDOR_BASIS, apply_spinoffs, factors_from_adjusted
 from ..tickers import build_ticker_table
 from .dolthub_stocks import write_ticker
 
@@ -121,7 +121,7 @@ def _stored(out_dir: Path, t: str) -> dict | None:
     if not p.exists():
         return None
     df = pd.read_parquet(p, columns=None)
-    if "adjust_basis" not in df.columns or not (df["adjust_basis"] == "vendor_factors").all():
+    if "adjust_basis" not in df.columns or not (df["adjust_basis"] == VENDOR_BASIS).all():
         return None                                   # written before the 2026-12-09 split fix: redo in full
     return {"source": str(df["source"].iloc[-1]), "last": pd.Timestamp(df["date"].max())}
 
@@ -226,7 +226,9 @@ def run(cfg: dict, data_root: Path, series, only: list[str] | None = None, log=p
             if got["none"].empty:
                 res = {"ok": False, "error": f"no rows from {v.name}"}
                 continue
-            factors, notes = factors_from_adjusted(got["none"], got["splits"], got["all"], cfg["adjust"]["factor_step_pct"])
+            a = cfg["adjust"]
+            factors, notes = factors_from_adjusted(got["none"], got["splits"], got["all"], a["factor_step_pct"],
+                                                   a["split_ratio_max_denominator"], a["split_ratio_tolerance_pct"])
             log(f"[{i}/{len(todo)}] {time.strftime('%H:%M:%S')} {v.name}")
             res = write_ticker(t, got["none"], None, None, out_dir, v.name, log, cfg=cfg, factors=factors,
                                factor_notes=notes)

@@ -79,7 +79,7 @@
   "fixturesDir": "test/fixtures",
   "delayedBadge": "Delayed 15 min",
   "flagshipPDoubleModel": {
-    "_note": "Dial, default OFF. Rule-defined flagship <1yr contract and a computed P(double before expiry). Not built yet: needs real option chains (crowd-data pipeline / Phase 6). While off, P(double) comes only from the assessment record.",
+    "_note": "Dial, default OFF. Future live cards only, never the locked NVDA fixture (F2 stays an owner input). Rule-defined flagship <1yr contract and a computed P(double before expiry). Not built yet: needs real option chains (crowd-data pipeline / Phase 6).",
     "enabled": false,
     "flagship": {
       "type": "call",

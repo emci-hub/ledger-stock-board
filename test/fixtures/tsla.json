@@ -7,5 +7,6 @@
   "state": "FOUND",
   "boardRank": 2,
   "signal": { "headline": "TSLA × SpaceX", "date": "2026-12-01", "sourceQuality": "wire" },
-  "gates": []
+  "gates": [],
+  "expect": { "boardRank": 2, "boardChips": [] }
 }

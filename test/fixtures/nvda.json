@@ -27,6 +27,13 @@
       "confirmed": true
     }
   ],
+  "materialNews": [
+    {
+      "date": "2026-12-01",
+      "headline": "House interview statement out: affair admitted, spy claim denied, no defensive briefing ever received",
+      "basis": "REAL"
+    }
+  ],
   "assessment": {
     "casePct": 80,
     "anchor": 239.24,
@@ -62,6 +69,8 @@
     }
   },
   "expect": {
+    "boardRank": 1,
+    "boardChips": ["gate in 3 days", "material news today", "in story zone"],
     "totalLetter": "A−",
     "score": 83,
     "band": "GOOD",

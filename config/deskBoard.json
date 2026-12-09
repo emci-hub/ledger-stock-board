@@ -1,0 +1,16 @@
+{
+  "_note": "Stock Desk board (Phase 4, spec §6 / §9 / Part 2 §5 board line). Windows and the hot-row cap are Desk design (spec: 'no weighting formula is evidence-backed'). Decisions P4-1..P4-6 in docs/plans/phase-4/PLAN.md. Change only on an owner ruling.",
+  "hotRowMax": 6,
+  "windowsDays": {
+    "stateChange": 7,
+    "gate": 7,
+    "materialNews": 3
+  },
+  "storyZoneName": "story zone",
+  "storyZoneDerivation": "trough → pre-event close (anchor)",
+  "protectedStates": ["WATCHING", "RESOLVED"],
+  "drivers": ["state change", "days to next gate", "material-news recency", "price entering a zone"],
+  "sortRule": "Ranked by how many of the four drivers are lit (each counts once, no weights). Ties: soonest gate, then freshest material news, then newest state change. WATCHING and RESOLVED hold their place unless their state changes, a new owner-approved record lands, price enters a zone, or a gate passes.",
+  "liveRankDialEnv": "DESK_BOARD_RANK",
+  "sortLogKeep": 500
+}

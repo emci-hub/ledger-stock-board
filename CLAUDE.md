@@ -123,6 +123,11 @@ Before any work, re-read docs/stock-desk-handoff.md. It is the source of truth; 
 - EOD closes are pushed from emci's PC (`scripts/push_desk_prices.py`, yfinance) to `POST /api/desk/prices` (`DESK_PRICE_TOKEN`). The server never runs yfinance. Own table `desk_price_closes` with a `source` column.
 - Dial `DESK_LIVE_PRICES` (default off) lets a pushed close price the card. The chart draws only numeric bands the record gives.
 
+### Board (Phase 4) — `lib/faceCard/board.js`, `routes/deskBoard.js`, `public/desk.*`
+- `/desk` + `GET /api/desk-board` (site login). Rank = lit-driver count over the four published drivers only; ties and windows in `config/deskBoard.json`. Decisions P4-1..P4-6: `docs/plans/phase-4/PLAN.md`.
+- WATCHING/RESOLVED hold position unless state change, new owner record, zone entry or gate passed. Every order change appends a stamped row to `desk_board_sorts`.
+- Dial `DESK_BOARD_RANK` (default off) puts the board rank in the face-card header.
+
 ## Rules that don't change
 1. Real data or a clear "unavailable" label — never an AI-guessed number presented as real.
 2. Plain-English first; jargon behind tap-to-reveal, one shared glossary file.

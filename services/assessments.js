@@ -197,8 +197,44 @@ async function history(ticker) {
   );
 }
 
+/** Tickers that have at least one live record (the board's universe from the store). */
+async function listLiveTickers() {
+  await ensureAssessmentTables();
+  const rows = await dbAll(`SELECT DISTINCT ticker FROM assessment_records WHERE status = 'live' ORDER BY ticker`);
+  return rows.map((r) => r.ticker);
+}
+
+/**
+ * When the ticker's current state began: the assessedAt (else recorded time) of the
+ * oldest live version in the newest unbroken run of that state. Fact, not judgment.
+ */
+async function stateSince(ticker) {
+  await ensureAssessmentTables();
+  const rows = await dbAll(
+    `SELECT record_json, assessed_at, recorded_at FROM assessment_records
+      WHERE ticker = ? AND status = 'live' ORDER BY version DESC LIMIT ?`,
+    [ticker, RULES.historyLimit]
+  );
+  let since = null;
+  let state = null;
+  for (const row of rows) {
+    let s;
+    try {
+      s = JSON.parse(row.record_json).state;
+    } catch {
+      break;
+    }
+    if (state === null) state = s;
+    if (s !== state) break;
+    since = row.assessed_at || row.recorded_at;
+  }
+  return since;
+}
+
 module.exports = {
   AssessmentError,
+  listLiveTickers,
+  stateSince,
   ensureAssessmentTables,
   submitRecord,
   approveDraft,

@@ -163,6 +163,7 @@ app.use(express.static(path.join(__dirname, "public")));
 app.use(require("./routes/faceCard")); // Stock Desk face card (behind the gate above)
 app.use(require("./routes/assessments")); // Stock Desk Phase 2: token-auth records, drafts, approval
 app.use(require("./routes/deskPrices")); // Stock Desk Phase 3: EOD closes pushed from the owner's PC
+app.use(require("./routes/deskBoard")); // Stock Desk Phase 4: the board (/desk)
 
 function parseJsonSafe(text) {
   try {
@@ -1372,6 +1373,7 @@ async function start() {
   try {
     await require("./services/assessments").ensureAssessmentTables();
     await require("./services/deskPrices").ensureDeskPriceTable();
+    await require("./services/deskBoard").ensureDeskBoardTable();
   } catch (err) {
     console.warn("[startup] assessment tables:", err.message);
   }

@@ -274,3 +274,22 @@ def test_evaluate_uses_tiers(tmp_path):
     log = pd.read_csv(tmp_path / "trial_log.csv")
     assert len(log) == 2 and (log["settings_id"] == key).all()
     assert "not a claim" in to_markdown(res, fire, key, CFG)
+
+
+def test_recency_weighting_is_off_by_default_and_reports_both_when_on():
+    import copy
+
+    from crowd_data.train_baseline import recency_weights
+    rw = CFG["model"]["recency_weighting"]
+    assert rw["enabled"] is False                                          # dial ships off
+    df = labelled(n=400)
+    tiers = pd.DataFrame({"ticker": ["A", "B"], "tier": ["FULL", "PARTIAL"]})
+    assert not any(m.endswith("+recency") for m in evaluate(df, tiers, CFG)["model"])
+    on = copy.deepcopy(CFG)
+    on["model"]["recency_weighting"]["enabled"] = True
+    models_seen = set(evaluate(df, tiers, on)["model"])
+    assert {"logistic", "logistic+recency", "gradient_boosting", "gradient_boosting+recency"} <= models_seen
+    hl = rw["half_life_years"]
+    d = pd.Series(pd.to_datetime(["2020-01-01", "2022-01-01"]))
+    w = recency_weights(pd.Series([d[1] - pd.Timedelta(days=round(hl * 365.25)), d[1]]), hl)
+    assert w[0] == pytest.approx(0.5, abs=0.01) and w[1] == 1.0            # half_life back counts half

@@ -62,8 +62,6 @@ if __name__ == "__main__":
     ap.add_argument("--tickers", nargs="*", help="just these tickers (default: whole watch list)")
     ap.add_argument("--clone-dir", help="stocks, earnings or options: folder of your local `dolt clone` of that DoltHub "
                                         "database (post-no-preference/stocks, /earnings or /options)")
-    ap.add_argument("--splits-clone-dir", help="stocks (Twelve Data): read splits/dividends from a local "
-                                               "`dolt clone post-no-preference/stocks` instead of the DoltHub API")
     ap.add_argument("--force", action="store_true", help="re-download files already in raw/")
     a = ap.parse_args()
     cfg = load_config()
@@ -73,8 +71,7 @@ if __name__ == "__main__":
     if a.source == "lambdaclass":
         out = lambdaclass.run(cfg, root, http_fetcher(cfg), a.force)
     elif a.source == "stocks" and not a.clone_dir:
-        actions = local_json(cfg, a.splits_clone_dir) if a.splits_clone_dir else http_json(cfg)
-        out = twelvedata_stocks.run(cfg, root, twelvedata_stocks.http_series(cfg), actions, a.tickers, force=a.force)
+        out = twelvedata_stocks.run(cfg, root, twelvedata_stocks.http_series(cfg), a.tickers, force=a.force)
         crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"] and not v.get("skipped")])
     elif a.source in ("stocks", "stocks-dolthub"):
         clone = cfg["dolthub"].get("stocks_clone_dir")

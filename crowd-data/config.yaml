@@ -53,6 +53,8 @@ download:
 
 options_store_start: "2017-01-01"   # clean store keeps options quotes from this date; raw files keep everything
 clean_batch_rows: 1000000           # rows per batch when cleaning big files (keeps memory low)
+options_bad_row_max_pct: 1          # DoltHub options: rows with expiry before the quote date are dropped and
+                                    # counted; above this % of a ticker's rows the ticker fails (source suspect)
 
 sources:
   # philippdubach/options-data (104 symbols) went offline in 2026; only its SPY/QQQ/IWM files survive,

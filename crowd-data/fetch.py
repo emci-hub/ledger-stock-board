@@ -110,4 +110,8 @@ if __name__ == "__main__":
             print("reading options from the DoltHub SQL API (slow; set dolthub.options_clone_dir to use a local clone)")
         out = dolthub_options.run(cfg, root, reader, a.tickers)
     failed = [k for k, v in out["results"].items() if not v["ok"]]
-    print(f"done: {len(out['results']) - len(failed)} ok, {len(failed)} failed {failed}")
+    skipped = [k for k, v in out["results"].items() if v["ok"] and v.get("skipped")]
+    print(f"done: {len(out['results']) - len(failed) - len(skipped)} ok, {len(skipped)} skipped (no data there), "
+          f"{len(failed)} failed {failed}")
+    if failed:
+        print("rerun just those: add  --tickers " + " ".join(failed))

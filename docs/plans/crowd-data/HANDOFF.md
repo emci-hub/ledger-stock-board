@@ -182,6 +182,13 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - Crash fix: on the 57-ticker data, gradient boosting crashed on an all-missing feature column (open interest exists only for SPY/QQQ/IWM). Boosting now drops columns that are empty in its training rows (`DropEmptyColumns`) in the baseline, model suite and data-check learning curve.
 - reports/coach_report.md = facts for the teacher loop (TEACHER_LOOP.md): one change per round, behind a dial.
 
+## Coach round 1 + go live (1u, 2026-12-09)
+- Write-up: coach/round1.md. Verdict NOT YET (best row borderline after the luck check). Paper only.
+- New dials (default off): `model.take_rule: expected_value`, `data_check.strict.multiple_testing_alpha`, `checks.quality_near_money_pct`.
+- /signals bug: the scoreboard was hidden while samples showed. The summary now always returns the latest scoreboard.
+- `signal_run.py --date latest` and `push_signals.py --date latest` use the newest quote day in the store. daily_run.ps1 uses them, and with -Push also pushes reports/scoreboard.json.
+- setup_schedule.ps1 `-OptionsCloneDir` passes the dolt clone to the daily run (checks for a .dolt folder). Untested on Windows from here. `dolt pull` on a `--depth 1` clone is unverified: test by hand first.
+
 ## Later (ideas, not in scope)
 - Live tickets use the suite's winning engine (save the fitted model per run; ticket names its engine). Only after the suite picks a model on unseen years.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

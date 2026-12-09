@@ -76,3 +76,17 @@ def test_run_all_report_end_to_end(tmp_path):
 
     run_all.check_and_report(cfg, tmp_path, date(2026, 12, 10))
     assert len(pd.read_parquet(store / "tier_log.parquet")) == 2     # unchanged tiers: nothing new logged
+
+
+def test_near_money_dial_ignores_far_strikes_with_no_bid(tmp_path):
+    import copy
+    f = tmp_path / "2024.parquet"
+    d = pd.DataFrame({"date": pd.to_datetime(["2024-06-03"] * 4), "expiry": pd.to_datetime(["2024-07-19"] * 4),
+                      "strike": [100.0, 102.0, 300.0, 20.0], "type": ["C", "C", "C", "P"],
+                      "bid": [1.0, 0.8, 0.0, 0.0], "ask": [1.1, 0.9, 0.05, 0.05], "underlying_close": 100.0})
+    d.to_parquet(f)
+    assert checks.option_check([f], CFG, ("2019-01-01", "2025-12-01"))["bid0_pct"] == 50.0   # dial off: all strikes
+    cfg = copy.deepcopy(CFG)
+    cfg["checks"]["quality_near_money_pct"] = 10
+    o = checks.option_check([f], cfg, ("2019-01-01", "2025-12-01"))
+    assert o["bid0_pct"] == 0.0 and o["quality_rows"] == 2 and o["rows"] == 4

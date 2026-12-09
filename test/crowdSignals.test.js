@@ -172,6 +172,11 @@ test("reads are owner-only through the site gate", async () => {
   assert.ok(paper, "paper group present");
   assert.equal(paper.trades + paper.shadow.trades + paper.open + paper.noTrade >= 1, true);
   assert.equal(sum.scoreboard.settings_id, "t1");                       // newest pushed scoreboard
+  process.env.CROWD_SIGNAL_SHOW_SAMPLES = "1";
+  const prev = await (await fetch(base + "/api/signals/summary?sample=1", { headers: { Cookie: owner } })).json();
+  delete process.env.CROWD_SIGNAL_SHOW_SAMPLES;
+  assert.equal(prev.sample, true);
+  assert.equal(prev.scoreboard.settings_id, "t1");                      // real scoreboard shows beside samples
   const page = await fetch(base + "/signals", { headers: { Cookie: owner, Accept: "text/html" } });
   assert.equal(page.status, 200);
 });

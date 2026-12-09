@@ -57,13 +57,21 @@ def option_check(files: list[Path], cfg: dict, window: tuple[str, str]) -> dict:
     exp_per_day = []
     first = last = None
     lo, hi = pd.Timestamp(window[0]), pd.Timestamp(window[1])
+    near = cfg["checks"].get("quality_near_money_pct")   # dial: zero bids/crossed quotes counted near the money only
+    q_rows = 0
     for f in files:
-        df = pq.read_table(f, columns=OPT_COLS).to_pandas()
+        cols = OPT_COLS + (["underlying_close"] if near is not None else [])
+        df = pq.read_table(f, columns=cols).to_pandas()
         if df.empty:
             continue
         rows += len(df)
-        bid0 += int((df["bid"] == 0).sum())
-        crossed += int((df["ask"] < df["bid"]).sum())
+        q = df
+        if near is not None:
+            u = pd.to_numeric(df["underlying_close"], errors="coerce")
+            q = df[u.notna() & ((df["strike"] / u - 1).abs() * 100 <= near)]
+        q_rows += len(q)
+        bid0 += int((q["bid"] == 0).sum())
+        crossed += int((q["ask"] < q["bid"]).sum())
         stale += _stale_rows(df, cfg["checks"]["stale_quote_days"])
         d = pd.to_datetime(df["date"])
         days |= set(d.unique())
@@ -75,9 +83,11 @@ def option_check(files: list[Path], cfg: dict, window: tuple[str, str]) -> dict:
         return {"rows": 0}
     epd = pd.concat(exp_per_day)
     pct = lambda x: round(100 * x / rows, 2)
+    qpct = lambda x: round(100 * x / q_rows, 2) if q_rows else 0.0
     return {"rows": rows, "first": first.date(), "last": last.date(), "days": len(days),
             "days_in_training_window": len(window_days), "expiries_per_day_median": float(epd.median()),
-            "bid0_pct": pct(bid0), "crossed_pct": pct(crossed), "stale_pct": pct(stale)}
+            "bid0_pct": qpct(bid0), "crossed_pct": qpct(crossed), "stale_pct": pct(stale),
+            "quality_rows": q_rows, "quality_near_money_pct": near}
 
 
 def ticker_stats(ticker: str, stock: dict, options: dict[str, dict]) -> TickerStats:

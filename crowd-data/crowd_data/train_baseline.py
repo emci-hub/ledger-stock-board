@@ -53,12 +53,32 @@ def models(seed: int) -> dict:
 def metrics(returns: pd.Series) -> dict:
     r = returns.dropna()
     if r.empty:
-        return {"n": 0, "win_rate": None, "avg_win_pct": None, "avg_loss_pct": None, "expectancy_pct": None}
+        return {"n": 0, "win_rate": None, "avg_win_pct": None, "avg_loss_pct": None, "expectancy_pct": None,
+                "std_pct": None}
     wins, losses = r[r > 0], r[r <= 0]
     return {"n": int(len(r)), "win_rate": round(float((r > 0).mean()), 3),
             "avg_win_pct": round(float(wins.mean()), 2) if len(wins) else None,
             "avg_loss_pct": round(float(losses.mean()), 2) if len(losses) else None,
-            "expectancy_pct": round(float(r.mean()), 2)}
+            "expectancy_pct": round(float(r.mean()), 2),
+            "std_pct": round(float(r.std(ddof=1)), 2) if len(r) > 1 else None}
+
+
+def win_loss(returns: pd.Series) -> tuple[float, float] | None:
+    """Average win and average loss (both after costs) from training rows; None when either side is missing."""
+    r = returns.dropna()
+    w, l = r[r > 0], r[r <= 0]
+    return (float(w.mean()), float(l.mean())) if len(w) and len(l) else None
+
+
+def take_mask(p: np.ndarray, cfg: dict, wl: tuple[float, float] | None) -> np.ndarray:
+    """Which signals the model would take. Rule from config model.take_rule (see config)."""
+    m = cfg["model"]
+    if m.get("take_rule", "probability") == "expected_value":
+        if wl is None:
+            return np.zeros(len(p), dtype=bool)
+        w, l = wl
+        return p * w + (1 - p) * l > m["take_min_expected_pct"]
+    return p >= m["take_threshold"]
 
 
 def recency_weights(signal_dates: pd.Series, half_life_years: float) -> np.ndarray:
@@ -105,7 +125,7 @@ def evaluate(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> pd.DataFra
                 for name, part in (("train_FULL", tr), ("test_FULL", te), ("test_PARTIAL", pt)):
                     if part.empty:
                         continue
-                    take = model.predict_proba(part[FEATURES])[:, 1] >= m["take_threshold"]
+                    take = take_mask(model.predict_proba(part[FEATURES])[:, 1], cfg, win_loss(tr["return_pct"]))
                     rows.append({**base, "model": mname + suffix, "set": name, **metrics(part.loc[take, "return_pct"])})
     return pd.DataFrame(rows)
 

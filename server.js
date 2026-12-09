@@ -960,7 +960,8 @@ app.get("/api/signals/summary", async (req, res) => {
     const tickets = sample
       ? crowdSignalSamples.sampleData(String(req.query.look || "")).tickets
       : await crowdSignals.listTickets({ limit: 2000 });
-    const scoreboard = sample ? null : await crowdSignals.latestScoreboard().catch(() => null);
+    // The scoreboard is real pushed data, shown even while the sample tickets preview is on.
+    const scoreboard = await crowdSignals.latestScoreboard().catch(() => null);
     return res.json({ paperOnly: true, sample, groups: crowdSignals.trackRecord(tickets),
       calibration: crowdSignals.calibration(tickets), scoreboard });
   } catch (err) {

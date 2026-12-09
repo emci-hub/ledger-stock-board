@@ -54,11 +54,15 @@ try {
         Step "options clone update" @("dolt", "pull") $OptionsCloneDir
         Step "options" @($Python, "crowd-data\fetch.py", "options", "--clone-dir", $OptionsCloneDir)
     }
-    Step "signals" @($Python, "crowd-data\signal_run.py", "--date", $day)
+    # Signals on the newest day that has option quotes (DoltHub posts a day's chains after that day).
+    Step "signals" @($Python, "crowd-data\signal_run.py", "--date", "latest")
     if ($Push) {
-        Step "push to /signals" @($Python, "crowd-data\push_signals.py", "--date", $day)
+        Step "push to /signals" @($Python, "crowd-data\push_signals.py", "--date", "latest")
+        if (Test-Path (Join-Path $env:CROWD_DATA_ROOT "reports\scoreboard.json")) {
+            Step "push scoreboard" @($Python, "crowd-data\push_signals.py", "--scoreboard")
+        }
     } else {
-        Step "push dry run" @($Python, "crowd-data\push_signals.py", "--date", $day, "--dry-run")
+        Step "push dry run" @($Python, "crowd-data\push_signals.py", "--date", "latest", "--dry-run")
     }
     "== done $day" | Tee-Object -FilePath $log -Append
     if (Test-Path $alert) { Remove-Item $alert -Force }

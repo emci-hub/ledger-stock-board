@@ -38,14 +38,34 @@ def close_open(cfg, root, as_of, log=print) -> list[dict]:
     return updates
 
 
+def latest_quote_day(root, today: date) -> pd.Timestamp | None:
+    """Newest day (not after today) with option quotes in the store, any source. DoltHub posts a day's chains
+    after that day, so at 6 PM 'today' usually has none yet: the run uses the newest day that does."""
+    best = None
+    for f in (root / "store" / "options").glob(f"*/*/{today.year}.parquet"):
+        d = pd.to_datetime(pd.read_parquet(f, columns=["date"])["date"])
+        d = d[d <= pd.Timestamp(today)]
+        if len(d) and (best is None or d.max() > best):
+            best = d.max()
+    return best
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--date", default=str(date.today()))
+    ap.add_argument("--date", default=str(date.today()),
+                    help="YYYY-MM-DD, or 'latest' = newest day with option quotes in the store")
     ap.add_argument("--close-only", action="store_true")
     a = ap.parse_args()
     cfg = load_config()
     root = data_root(cfg)
-    as_of = pd.Timestamp(a.date)
+    if a.date == "latest":
+        found = latest_quote_day(root, date.today())
+        if found is None:
+            sys.exit("no option quotes this year in the store: load options first (fetch.py options --clone-dir ...)")
+        print(f"using {found.date()}: the newest day with option quotes in the store")
+        as_of = found
+    else:
+        as_of = pd.Timestamp(a.date)
     updates = close_open(cfg, root, as_of)
     if updates:
         d = root / "signals" / "updates"

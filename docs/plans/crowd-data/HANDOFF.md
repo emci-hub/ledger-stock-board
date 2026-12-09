@@ -191,6 +191,8 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 
 ## Risk tiers (1v, 2026-12-09)
 - RISK_TIERS.md. Dial `signals.tiers.enabled` (default off). Tickets get `risk_tier` (Low/Medium/High from config levels); every tiered ticket is a paper bet. train.py writes reports/tier_backtest.md and scoreboard tiers with a luck bar. /signals shows tiers per specialist + ticket icon (not visually checked).
+## Daily options refresh (1w, 2026-12-09)
+- `dolt pull` on a `--depth 1` clone fails on emci's PC ("Ghost commit encountered unexpectedly"). DoltHub's documented way to stay current is a full clone + `dolt pull` (dolthub.com/blog/2024-09-27-dolt-post-no-preference). daily_run.ps1 now tries `dolt pull`; if it fails, it re-clones shallow beside the old clone (`<dir>.new`), swaps it in and deletes the old one. `-OptionsRepo` overrides the repo. Untested on Windows from here. Full clone size unknown (DoltHub doesn't publish it).
 
 ## Later (ideas, not in scope)
 - Live tickets use the suite's winning engine (save the fitted model per run; ticket names its engine). Only after the suite picks a model on unseen years.

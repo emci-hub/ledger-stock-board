@@ -1,0 +1,11 @@
+{
+  "_fixture": "Counter-fixture — Part 2 §5: TSLA × SpaceX in FOUND renders no grades and no bands.",
+  "_now": "2026-12-01T17:00:00Z",
+  "ticker": "TSLA",
+  "company": "Tesla",
+  "story": "TSLA × SpaceX",
+  "state": "FOUND",
+  "boardRank": 2,
+  "signal": { "headline": "TSLA × SpaceX", "date": "2026-12-01", "sourceQuality": "wire" },
+  "gates": []
+}

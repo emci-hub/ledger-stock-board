@@ -1,0 +1,239 @@
+{
+  "_fixture": "Locked golden test — docs/stock-desk-handoff.md Part 2 §5 (sample inputs, not current views). F1 price 159.00; F10 now pinned to Dec 1, 2026.",
+  "_now": "2026-12-01T17:00:00Z",
+  "ticker": "NVDA",
+  "company": "NVIDIA",
+  "story": "the Jensen person-story",
+  "state": "WATCHING",
+  "tier": "YELLOW",
+  "boardRank": 1,
+  "author": "owner",
+  "assessedAt": "2026-12-01T17:00:00Z",
+  "price": {
+    "value": 159.0,
+    "asOf": "2026-12-01T17:00:00Z",
+    "delayed": true
+  },
+  "gates": [
+    {
+      "name": "House interview",
+      "date": "2026-12-01",
+      "passed": true,
+      "confirmed": true
+    },
+    {
+      "name": "10-Q",
+      "date": "2026-12-04",
+      "confirmed": true
+    }
+  ],
+  "assessment": {
+    "casePct": 80,
+    "anchor": 239.24,
+    "trough": 125.53,
+    "earningsPowerVerified": true,
+    "longTermBands": {
+      "GREAT": {
+        "low": 125,
+        "high": 140
+      },
+      "GOOD": {
+        "low": 150,
+        "high": 165
+      },
+      "NO-GO": {
+        "low": 190
+      }
+    },
+    "optionsUnder1yr": {
+      "pDoublePct": null,
+      "_pDoubleNote": "F2 OPEN — owner supplies the flagship contract's P(double before expiry); never invented.",
+      "priced": true,
+      "locked": true,
+      "quoteAsOf": "2026-11-25T20:00:00Z",
+      "iv": {
+        "ivPercentile": null,
+        "goodNewsCatalyst": true,
+        "evPositive": null
+      }
+    },
+    "optionsOver1yr": {
+      "priced": false
+    }
+  },
+  "expect": {
+    "totalLetter": "A−",
+    "score": 83,
+    "band": "GOOD",
+    "pricePct": -34,
+    "snapbackGapPct": 50,
+    "longTermLetter": "A−",
+    "under1yrLetter": "B+",
+    "over1yrLetter": "B",
+    "over1yrFlags": [
+      "grade set at quote"
+    ],
+    "breakevenGoodMaxDollars": 287,
+    "rentGreatMaxDollars": 6,
+    "rentNoGoAboveDollars": 13,
+    "nextGate": "10-Q",
+    "daysToGate": 3
+  },
+  "reason": "Locked golden fixture (Part 2 §5).",
+  "display": {
+    "opposition": [
+      {
+        "stamp": "PLAINTIFF",
+        "layer": "disclosure",
+        "text": "Securities class action Kistenmacher v. NVIDIA, N.D. Cal. Case No. 5:26-cv-13448, filed Nov 9, 2026",
+        "basis": "REAL"
+      },
+      {
+        "stamp": "NO PLAINTIFF",
+        "layer": "espionage",
+        "text": "No charge, no accuser, no agency case on the spy claim",
+        "basis": "REAL"
+      },
+      {
+        "stamp": "UNVERIFIED",
+        "layer": "SEC accounting inquiry",
+        "text": "Reported by WSJ and Reuters (Nov 2026); not confirmed by the SEC",
+        "basis": "PROJECTED"
+      }
+    ],
+    "modifiers": [
+      {
+        "sign": "+",
+        "name": "GOVT SHIELD",
+        "event": {
+          "basis": "REAL",
+          "text": "White House intervention Nov 21–23; reinstatement executed"
+        },
+        "effect": {
+          "basis": "PROJECTED",
+          "ifHolds": "the board cannot re-run the removal and a policy floor sits under the story",
+          "chance": "~85% (judgment)"
+        }
+      },
+      {
+        "sign": "−",
+        "name": "CONGRESSIONAL HEAT",
+        "event": {
+          "basis": "REAL",
+          "text": "hearings Dec 1–3, adversarial"
+        }
+      },
+      {
+        "sign": "−",
+        "name": "SEC INQUIRY",
+        "event": {
+          "basis": "REPORTED, UNVERIFIED",
+          "text": "WSJ / Reuters"
+        },
+        "effect": {
+          "basis": "PROJECTED",
+          "ifHolds": "accounting overhang until a clean 10-Q",
+          "chance": null
+        }
+      }
+    ],
+    "chart": {
+      "dates": [
+        {
+          "date": "2026-10-06",
+          "label": "Oct 6"
+        },
+        {
+          "date": "2026-11-12",
+          "label": "resigned"
+        },
+        {
+          "date": "2026-11-23",
+          "label": "reinstated"
+        },
+        {
+          "date": "2026-12-01",
+          "label": "now"
+        },
+        {
+          "date": "2026-12-04",
+          "label": "10-Q"
+        },
+        {
+          "date": null,
+          "label": "Feb Q4 print"
+        }
+      ],
+      "troughDate": "2026-11-20",
+      "branches": [
+        {
+          "name": "all good",
+          "priceBand": "$200–239",
+          "chance": "~50–55%",
+          "leg": "$175–190"
+        },
+        {
+          "name": "messy",
+          "priceBand": "$150–165",
+          "chance": "~30%"
+        },
+        {
+          "name": "all bad",
+          "priceBand": "$125–140",
+          "chance": "~15–20%"
+        }
+      ]
+    },
+    "reversionFullPath": "~35–40% by Q1 (judgment)",
+    "pros": [
+      {
+        "text": "earnings power verified — revenue +103%, guidance raised Nov 17",
+        "chance": null,
+        "basis": "REAL"
+      },
+      {
+        "text": "hearings pass, nothing new",
+        "chance": "85–90%",
+        "basis": "PROJECTED"
+      },
+      {
+        "text": "10-Q clean by Dec 4/9",
+        "chance": "~85–90%",
+        "basis": "PROJECTED"
+      },
+      {
+        "text": "criminal layer stays dead",
+        "chance": "90%+",
+        "basis": "PROJECTED"
+      }
+    ],
+    "cons": [
+      {
+        "text": "10-Q genuinely bad",
+        "chance": "10–15%",
+        "dip": "−30 to −40%",
+        "thesisWord": "thesis breaks"
+      },
+      {
+        "text": "ugly hearing-clip day",
+        "chance": "30–40%",
+        "dip": "−3 to −5%"
+      },
+      {
+        "text": "SEC civil bites",
+        "chance": "5–10%",
+        "dip": "−5 to −10%"
+      }
+    ],
+    "timing": {
+      "shares": "IN ZONE now",
+      "options": "ladder built Nov 25, hold/exits only, no new premium into Dec 4"
+    },
+    "under1yrRows": {
+      "GREAT": "$140–155, premium ≤5%, breakeven ≤ $190",
+      "GOOD": "$155–170",
+      "NO-GO": "$185+ or post-gate, breakeven > $215"
+    },
+    "ivGateNote": "Dec 4 qualifies as good-news-capable"
+  }
+}

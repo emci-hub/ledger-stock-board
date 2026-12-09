@@ -160,6 +160,7 @@ app.post("/logout", siteGate.handleLogout);
 
 app.use(siteGate.gate);
 app.use(express.static(path.join(__dirname, "public")));
+app.use(require("./routes/faceCard")); // Stock Desk face card (behind the gate above)
 
 function parseJsonSafe(text) {
   try {

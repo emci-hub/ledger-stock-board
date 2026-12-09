@@ -1,123 +1,263 @@
 /* Crowd Signal page (owner-only, paper only). Renders only what the API returns: a missing number
-   shows "unavailable", never a guess (CLAUDE.md rule 1). */
+   shows "unavailable", never a guess (CLAUDE.md rule 1). Layout pieces come from /ui-kit.css.
+   Preview: with CROWD_SIGNAL_SHOW_SAMPLES on, the API may answer with sample: true; the page then shows
+   a SAMPLE banner and marks every card. ?look=paused previews the auto-paused day, ?sample=1 forces samples. */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const NA = "unavailable";
-  const pct = (v, d = 0) => (v == null || !Number.isFinite(Number(v)) ? NA : `${Number(v).toFixed(d)}%`);
-  const money = (v) => (v == null || !Number.isFinite(Number(v)) ? NA : `$${Number(v).toFixed(2)}`);
-  const signed = (v) => (v == null || !Number.isFinite(Number(v)) ? NA : `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}%`);
+  const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  const pct = (v, d = 0) => (num(v) == null ? NA : `${num(v).toFixed(d)}%`);
+  const money = (v) => (num(v) == null ? NA : `$${num(v).toFixed(2)}`);
+  const signed = (v, d = 1) => (num(v) == null ? NA : `${num(v) > 0 ? "+" : ""}${num(v).toFixed(d)}%`);
+  const tone = (v) => (num(v) == null ? "" : num(v) > 0 ? "ui-gain" : "ui-loss");
   const STRATEGY = {
     cp_volume_breakout: "Volume breakout", cp_near_52w_high: "Near 52-week high", cp_capitulation: "Capitulation bounce",
     cp_post_earnings_drift: "Post-earnings drift", cp_pre_earnings_runup: "Pre-earnings run-up",
     cp_iv_spread: "Call-vs-put IV spread", cp_put_call_extreme: "Put/call fear extreme",
   };
   const SPECIALIST = { expiry_7_14: "7–14 days", expiry_30_45: "30–45 days" };
-  const stratName = (s) => (STRATEGY[s] ? `${STRATEGY[s]} <span class="badge tag" title="Claude-proposed strategy">Claude-proposed</span>` : esc(s || NA));
-  const callBadge = (c) => `<span class="badge ${c === "CALL" ? "call" : c === "PUT" ? "put" : "none"}">${esc(c)}</span>`;
+  const RESULT = { target: "Doubled 🎯", stop: "Stopped out", timeout: "Timed out", no_trade: "No trade", no_entry_quote: "No entry quote" };
+  const stratName = (s) => esc(STRATEGY[s] || s || NA);
+  const claudeTag = (s) => (STRATEGY[s] ? `<span class="ui-pill is-purple" title="A strategy Claude picked from published research">Claude-proposed</span>` : "");
+  const specName = (s) => esc(SPECIALIST[s] || s || NA);
+  const callPill = (c) => `<span class="ui-pill is-lg ${c === "CALL" ? "is-call" : c === "PUT" ? "is-put" : ""}">${c === "CALL" ? "▲ " : c === "PUT" ? "▼ " : ""}${esc(c)}</span>`;
+  const day = (d) => {
+    if (!d) return NA;
+    const t = new Date(`${d}T12:00:00Z`);
+    return Number.isNaN(t.getTime()) ? esc(d) : t.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  };
+  const resultText = (o) => {
+    if (!o) return "";
+    if (o.result === "no_trade") return `stock ${signed(o.underlying_move_pct)}`;
+    return `${esc(RESULT[o.result] || o.result)} <b class="${tone(o.return_pct)}">${signed(o.return_pct)}</b>`;
+  };
 
-  function oddsLine(o) {
-    if (!o || !o.n) return `<div class="odds muted">No past cases yet: odds unavailable.</div>`;
-    const basis = o.basis === "strategy_direction" ? "this setup, same direction" : o.basis === "strategy" ? "this setup, both directions" : "all setups in this expiry";
-    const thin = o.enough ? "" : ` <strong class="loss">Too few cases to pick.</strong>`;
-    const f = o.fire || {};
-    return `<div class="odds">Clears breakeven <b>${pct(o.breakeven)}</b> · Doubles <b>${pct(o.double)}</b> · Loses most <b>${pct(o.lose_most)}</b><br>
-      <span class="muted">Expected after costs ${signed(o.expected_profit_pct)} · from ${o.n} past cases (${esc(basis)})${thin}</span><br>
-      <span class="fire">🔥 If you'd held: 2x ${pct(f.x2)} · 3x ${pct(f.x3)} · 5x ${pct(f.x5)} (from ${f.n ?? 0} past cases)</span></div>`;
+  /* query pass-through so ?sample=1 / ?look=paused reach the API */
+  const params = new URLSearchParams(location.search);
+  const apiQs = ["sample", "look"].filter((k) => params.has(k)).map((k) => `${k}=${encodeURIComponent(params.get(k))}`).join("&");
+  const withQs = (u) => (apiQs ? `${u}?${apiQs}` : u);
+
+  function meter(label, v, cls) {
+    const n = num(v);
+    return `<div class="ui-meter ${cls}${n == null ? " is-na" : ""}"><div class="ui-meter-top"><span>${esc(label)}</span><b>${pct(n)}</b></div>
+      <div class="ui-bar"><i style="--v:${n == null ? 0 : Math.max(0, Math.min(100, n))}"></i></div></div>`;
   }
 
-  function card(t) {
+  function ring(v, label, sub) {
+    const n = num(v);
+    return `<div class="ui-score"><div class="ui-ring${n == null ? " is-na" : ""}" style="--v:${n == null ? 0 : Math.max(0, Math.min(100, n))}"><span>${n == null ? NA : `${Math.round(n)}%`}</span></div>
+      <div class="ui-score-text"><span class="ui-score-label">${esc(label)}</span><span class="ui-score-value">${sub}</span></div></div>`;
+  }
+
+  function heat(f) {
+    f = f || {};
+    const step = (m) => {
+      const n = num(f[`x${m}`]);
+      return `<div class="ui-heat-step" style="--h:${n == null ? 0 : n}"><small>${m}x 🔥</small><b>${pct(n)}</b></div>`;
+    };
+    return `<div class="ui-stack" style="gap:6px"><span class="ui-score-label">🔥 If you'd held (display only, from ${num(f.n) ?? 0} cases)</span>
+      <div class="ui-heat">${step(2)}${step(3)}${step(5)}</div></div>`;
+  }
+
+  function basisText(o) {
+    return o.basis === "strategy_direction" ? "this setup, same direction" : o.basis === "strategy" ? "this setup, both directions" : o.basis === "bucket" ? "all setups in this expiry" : "no history";
+  }
+
+  function card(t, sample) {
     const c = t.contract || {};
     const k = t.checker || {};
     const p = t.personality || {};
-    return `<article class="sig-card">
-      <h3>${esc(t.ticker)} ${callBadge(t.call)} ${p.label ? `<span class="badge tag" title="How much it usually moves">${esc(p.label)}</span>` : ""}
-        ${t.judge && t.judge.conflict ? `<span class="badge put" title="Another specialist pointed the other way">conflict</span>` : ""}</h3>
-      <div class="muted">${esc(t.desk)} desk · ${esc(SPECIALIST[t.specialist] || t.specialist)} · ${stratName(t.strategy)} · signal ${esc(t.signal_date)}</div>
-      ${oddsLine(t.odds)}
-      <dl class="kv">
-        <dt>Contract</dt><dd>${c.strike != null ? `$${esc(c.strike)} ${c.type === "C" ? "call" : "put"}, expires ${esc(c.expiry)} (${esc(c.dte)} days)` : NA}</dd>
+    const o = t.odds || {};
+    const exp = num(o.expected_profit_pct);
+    const odds = !o.n
+      ? `<div class="ui-banner is-warn"><span class="ui-ico">🫥</span><div class="ui-banner-body">No past cases yet: odds unavailable.</div></div>`
+      : `${ring(o.double, "Chance it doubles", `Expected after costs <span class="${tone(exp)}">${signed(exp)}</span>`)}
+        <div class="ui-meters">${meter("Clears breakeven", o.breakeven, "is-good")}${meter("Doubles (+100%)", o.double, "")}${meter("Loses most", o.lose_most, "is-bad")}</div>
+        <div class="ui-meta">From <b>${esc(o.n)}</b> past cases (${esc(basisText(o))})${o.enough ? "" : ` · <strong class="ui-loss">too few cases to pick</strong>`}</div>
+        ${heat(o.fire)}`;
+    return `<article class="ui-card is-hot${sample ? " is-sample" : ""}">
+      <div class="ui-card-head">
+        <div class="ui-stack" style="gap:6px">
+          <div class="ui-ticker">${esc(t.ticker)} ${callPill(t.call)}</div>
+          <div class="ui-row-wrap">
+            <span class="ui-pill is-info">⏱ ${specName(t.specialist)}</span>
+            ${p.label ? `<span class="ui-pill" title="How much it usually moves">${p.label === "Mover" ? "⚡" : "🌊"} ${esc(p.label)}</span>` : ""}
+            ${t.judge && t.judge.conflict ? `<span class="ui-pill is-warn" title="Another specialist pointed the other way">⚠ conflict</span>` : ""}
+          </div>
+        </div>
+      </div>
+      <div class="ui-meta">${stratName(t.strategy)} ${claudeTag(t.strategy)} · signal ${esc(t.signal_date)}</div>
+      ${odds}
+      <hr class="ui-divider">
+      <div class="sig-contract">${c.strike != null
+        ? `<b>$${esc(c.strike)} ${c.type === "C" ? "call" : "put"}</b><span class="ui-muted">expires ${esc(c.expiry)} · ${esc(c.dte)} days</span>`
+        : `<span class="ui-muted">Contract ${NA}</span>`}</div>
+      <div class="ui-tiles is-compact">
+        <div class="ui-tile"><small>Cost · 1 contract</small><b>${money(k.cost_per_contract)}</b><span>the most it can lose</span></div>
+        <div class="ui-tile"><small>Breakeven</small><b>${money(k.breakeven_price)}</b><span>${signed(k.move_needed_pct)} from ${money(t.underlying_close)}</span></div>
+        <div class="ui-tile is-good"><small>Sell at (2x)</small><b>${money(k.target_value)}</b><span>a share</span></div>
+        <div class="ui-tile is-bad"><small>Stop</small><b>${money(k.stop_value)}</b><span>a share</span></div>
+      </div>
+      <details class="ui-details"><summary>Quote and fine print</summary><div class="ui-details-body"><dl class="ui-kv">
         <dt>Quote</dt><dd>bid ${money(c.bid)} / ask ${money(c.ask)} on ${esc(c.quote_date || NA)}</dd>
-        <dt>Cost (1 contract)</dt><dd>${money(k.cost_per_contract)} — the most it can lose</dd>
-        <dt>Breakeven</dt><dd>${money(k.breakeven_price)} (${signed(k.move_needed_pct)} from ${money(t.underlying_close)})</dd>
-        <dt>Sell at</dt><dd>${money(k.target_value)} a share (double) · stop ${money(k.stop_value)}</dd>
-        <dt>Premium above intrinsic</dt><dd>${money(k.tax_per_share)} a share (${pct(k.tax_pct_of_premium)} of the price), about ${money(k.tax_per_day)} a day</dd>
         <dt>Spread</dt><dd>${pct(k.spread_pct, 1)}</dd>
-      </dl>
-      ${t.status !== "open" ? `<p class="muted">Status: ${esc(t.status)}${t.outcome ? ` · ${esc(t.outcome.result)} ${signed(t.outcome.return_pct)}` : ""}</p>` : ""}
+        <dt>Premium above intrinsic</dt><dd>${money(k.tax_per_share)} a share (${pct(k.tax_pct_of_premium)} of the price), about ${money(k.tax_per_day)} a day</dd>
+        <dt>Stock moves</dt><dd>${p.label ? `${esc(p.label)} · daily range ${pct(p.daily_range_pct, 1)} · IV rank ${pct(p.iv_rank_pct)}` : NA}</dd>
+        <dt>Desk</dt><dd>${esc(t.desk || NA)} · model ${esc(t.model_version || NA)}</dd>
+      </dl></div></details>
+      ${t.status !== "open" ? `<div class="ui-meta">Status: ${esc(t.status)} ${resultText(t.outcome)}</div>` : ""}
     </article>`;
   }
 
-  function shadowTable(rows) {
-    if (!rows.length) return `<p class="muted">None.</p>`;
-    return `<table class="sig"><thead><tr><th>Date</th><th>Ticker</th><th>Call</th><th>Expiry</th><th>Setup</th><th>Why not picked</th><th>Result</th></tr></thead><tbody>${rows
-      .map((t) => `<tr><td>${esc(t.signal_date)}</td><td>${esc(t.ticker)}</td><td>${callBadge(t.call)}${t.judge && t.judge.conflict ? " ⚠" : ""}</td>
-        <td>${esc(SPECIALIST[t.specialist] || t.specialist)}</td><td>${stratName(t.strategy)}</td><td>${esc((t.judge && t.judge.reason) || t.no_trade_reason || "")}</td>
-        <td>${t.outcome ? (t.outcome.result === "no_trade" ? `stock ${signed(t.outcome.underlying_move_pct)}` : `${esc(t.outcome.result)} ${signed(t.outcome.return_pct)}`) : esc(t.status)}</td></tr>`)
-      .join("")}</tbody></table>`;
+  function othersRows(rows) {
+    if (!rows.length) return `<div class="ui-empty"><b>Nothing else today.</b>Every signal made the cut, or none fired.</div>`;
+    const cols = "--cols:minmax(70px,.6fr) minmax(90px,.7fr) minmax(90px,.7fr) minmax(150px,1.2fr) minmax(90px,.6fr) minmax(200px,2fr)";
+    return `<div class="ui-rows" style="${cols}">
+      <div class="ui-rows-head"><span>Ticker</span><span>Call</span><span>Expiry</span><span>Setup</span><span>Odds</span><span>Why not picked</span></div>
+      ${rows.map((t) => `<div class="ui-rows-row">
+        <strong data-label="Ticker" style="font-size:var(--ui-fs-md)">${esc(t.ticker)}</strong>
+        <span data-label="Call">${callPill(t.call)}${t.judge && t.judge.conflict ? ` <span title="conflict">⚠</span>` : ""}</span>
+        <span data-label="Expiry">${specName(t.specialist)}</span>
+        <span data-label="Setup">${stratName(t.strategy)}</span>
+        <span data-label="Doubles" class="ui-mono">${pct(t.odds && t.odds.double)}<span class="ui-muted"> · n ${esc((t.odds && t.odds.n) ?? 0)}</span></span>
+        <span data-label="Why not picked" class="is-wide sig-why">${esc((t.judge && t.judge.reason) || t.no_trade_reason || "")}</span>
+      </div>`).join("")}</div>`;
   }
 
-  function record(groups) {
+  let origin = null;
+  let summaryCache = { groups: {}, calibration: {} };
+  let ticketsCache = [];
+
+  function originSeg(groups) {
     const names = Object.keys(groups || {});
-    if (!names.length) return `<p class="muted">No closed tickets yet.</p>`;
-    return names.map((g) => {
-      const r = groups[g];
-      const rate = r.trades ? (r.wins / r.trades) * 100 : null;
-      const spec = Object.entries(r.bySpecialist || {}).map(([k, v]) => `<tr><td>${esc(SPECIALIST[k] || k)}</td><td>${v.trades}</td><td>${pct(v.trades ? (v.wins / v.trades) * 100 : null)}</td><td>${signed(v.avgReturnPct)}</td></tr>`).join("");
-      return `<h3>${g === "backtest" ? "Backtest" : "Live paper"}</h3>
-        <dl class="kv"><dt>Picked trades closed</dt><dd>${r.trades} (${r.open} still open)</dd>
-        <dt>Win rate</dt><dd>${pct(rate)}</dd><dt>Doubled</dt><dd>${r.doubled}</dd>
-        <dt>Average after costs</dt><dd>${signed(r.avgReturnPct)}</dd><dt>Worst</dt><dd>${signed(r.worstReturnPct)}</dd>
-        <dt>Shadow trades</dt><dd>${r.shadow.trades} closed, average ${signed(r.shadow.avgReturnPct)}</dd>
-        <dt>NO TRADE calls</dt><dd>${r.noTrade}</dd></dl>
-        ${spec ? `<table class="sig"><thead><tr><th>Specialist</th><th>Trades</th><th>Win rate</th><th>Average</th></tr></thead><tbody>${spec}</tbody></table>` : ""}`;
-    }).join("");
+    const seg = $("origin-seg");
+    if (!names.length) { seg.hidden = true; return; }
+    seg.hidden = false;
+    if (!origin || !names.includes(origin)) origin = names.includes("paper") ? "paper" : names[0];
+    seg.innerHTML = names.map((g) => `<button type="button" data-origin="${esc(g)}" aria-pressed="${g === origin}">${g === "backtest" ? "📚 Backtest" : "📝 Live paper"}</button>`).join("");
+    seg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { origin = b.dataset.origin; renderRecord(); }));
   }
 
-  function calTable(cal) {
-    const groups = Object.entries(cal || {});
-    if (!groups.length) return "";
+  function record(r) {
+    if (!r) return `<div class="ui-empty"><b>No closed tickets yet.</b>The record fills in as tickets close.</div>`;
+    const rate = r.trades ? (r.wins / r.trades) * 100 : null;
+    const spec = Object.entries(r.bySpecialist || {});
+    return `<div class="ui-card">
+      <div class="ui-tiles">
+        <div class="ui-tile"><small>Win rate</small><b>${pct(rate)}</b><span>${r.wins} of ${r.trades} picks</span></div>
+        <div class="ui-tile ${num(r.avgReturnPct) > 0 ? "is-good" : num(r.avgReturnPct) < 0 ? "is-bad" : ""}"><small>Average after costs</small><b>${signed(r.avgReturnPct)}</b><span>per closed pick</span></div>
+        <div class="ui-tile is-good"><small>Doubled 🎯</small><b>${r.doubled}</b><span>hit the 2x target</span></div>
+        <div class="ui-tile"><small>Best</small><b class="ui-gain">${signed(r.bestReturnPct)}</b><span>single pick</span></div>
+        <div class="ui-tile is-bad"><small>Worst</small><b>${signed(r.worstReturnPct)}</b><span>single pick</span></div>
+        <div class="ui-tile"><small>Still open</small><b>${r.open}</b><span>${r.noTrade} NO TRADE calls</span></div>
+        <div class="ui-tile"><small>Shadow trades</small><b>${r.shadow.trades}</b><span>avg ${signed(r.shadow.avgReturnPct)}</span></div>
+      </div>
+      ${meter("Win rate", rate, "is-good")}
+      ${spec.length ? `<div class="sig-spec">${spec.map(([k, v]) => `<div class="ui-tile"><small>⏱ ${specName(k)}</small>
+        <b>${pct(v.trades ? (v.wins / v.trades) * 100 : null)}</b><span>${v.trades} trades · avg <span class="${tone(v.avgReturnPct)}">${signed(v.avgReturnPct)}</span></span></div>`).join("")}</div>` : ""}
+    </div>`;
+  }
+
+  function honesty(lines) {
     const NAMES = { breakeven: "Clears breakeven", double: "Doubles" };
-    return `<h3>Honesty check</h3><p class="muted">When a ticket says X%, it should happen about X% of the time.</p>` +
-      groups.map(([g, lines]) => Object.entries(lines).map(([line, rows]) => `<h4>${g === "backtest" ? "Backtest" : "Live paper"} · ${esc(NAMES[line] || line)}</h4>
-        <table class="sig"><thead><tr><th>Said</th><th>Cases</th><th>Said on average</th><th>Happened</th></tr></thead><tbody>${rows
-          .map((r) => `<tr><td>${esc(r.bin)}%</td><td>${r.n}</td><td>${pct(r.statedAvg, 1)}</td><td>${pct(r.actual, 1)}</td></tr>`).join("")}</tbody></table>`).join("")).join("");
+    const entries = Object.entries(lines || {});
+    if (!entries.length) return `<div class="ui-empty"><b>Not enough closed tickets yet.</b>This fills in once stated chances can be checked.</div>`;
+    return entries.map(([line, rows]) => `<div class="ui-card">
+      <h3>${esc(NAMES[line] || line)}</h3>
+      <div class="ui-compare-legend"><span><i style="background:rgba(197,208,224,.55)"></i>Said</span><span><i style="background:var(--accent)"></i>Happened</span></div>
+      <div class="ui-compare">${rows.map((r) => `<div class="ui-compare-row">
+        <span class="ui-mono ui-muted">${esc(r.bin)}%<br><small>n ${esc(r.n)}</small></span>
+        <div class="ui-compare-bars">
+          <div class="ui-meter-top ui-small"><span>said ${pct(r.statedAvg, 1)}</span><b>happened ${pct(r.actual, 1)}</b></div>
+          <div class="ui-bar is-said"><i style="--v:${num(r.statedAvg) ?? 0}"></i></div>
+          <div class="ui-bar"><i style="--v:${num(r.actual) ?? 0}"></i></div>
+        </div></div>`).join("")}</div></div>`).join("");
   }
 
-  function list(rows) {
-    if (!rows.length) return `<p class="muted">None yet.</p>`;
-    return rows.map((t) => `<div class="muted">${esc(t.signal_date)} ${esc(t.ticker)} ${esc(t.call)} · ${esc(t.outcome.result)} <b class="${t.outcome.return_pct > 0 ? "gain" : "loss"}">${signed(t.outcome.return_pct)}</b>${t.note ? ` · “${esc(t.note)}”` : ""}</div>`).join("");
+  function feed(rows) {
+    if (!rows.length) return `<div class="ui-empty">None yet.</div>`;
+    const shown = rows.slice(0, 6);
+    const rest = rows.slice(6, 30);
+    const item = (t) => `<div class="sig-feed-item"><div><strong>${esc(t.ticker)}</strong> ${callPill(t.call)} <span class="ui-muted">· ${esc(t.signal_date)} · ${specName(t.specialist)}</span>
+      ${t.note ? `<q>${esc(t.note)}</q>` : ""}</div><span class="sig-result">${resultText(t.outcome)}</span></div>`;
+    return shown.map(item).join("") + (rest.length ? `<details class="ui-details"><summary>${rest.length} more</summary><div class="ui-details-body">${rest.map(item).join("")}</div></details>` : "");
+  }
+
+  function renderRecord() {
+    originSeg(summaryCache.groups);
+    $("record").innerHTML = record((summaryCache.groups || {})[origin]);
+    $("honesty").innerHTML = honesty((summaryCache.calibration || {})[origin]);
+    const closed = ticketsCache.filter((t) => (t.origin || "paper") === origin && t.judge && t.judge.picked && t.outcome && num(t.outcome.return_pct) != null)
+      .sort((a, b) => String(b.signal_date).localeCompare(String(a.signal_date)));
+    $("wins").innerHTML = feed(closed.filter((t) => t.outcome.return_pct > 0));
+    $("losses").innerHTML = feed(closed.filter((t) => t.outcome.return_pct <= 0));
+  }
+
+  function banners(data, run) {
+    const out = [];
+    if (data.sample) {
+      const look = data.look || "normal";
+      const link = (l, label) => {
+        const q = new URLSearchParams(location.search);
+        q.set("look", l);
+        return `<a href="?${esc(q.toString())}" aria-current="${l === look}">${label}</a>`;
+      };
+      const back = data.hasRealRun ? ` <a href="/signals">Back to real data</a>.` : "";
+      out.push(`<div class="ui-banner is-sample"><span class="ui-ico">🧪</span><div class="ui-banner-body">
+        <div><strong>SAMPLE PREVIEW.</strong> These tickets are made up to show the layout. They are not real data, not advice, and never stored.${back}</div>
+        <div class="ui-seg" role="group" aria-label="Preview look">${link("normal", "Normal day")}${link("paused", "Auto-paused day")}</div></div></div>`);
+    } else if (data.samplesAvailable) {
+      out.push(`<div class="ui-banner"><span class="ui-ico">🧪</span><div class="ui-banner-body">Want to see the layout with sample tickets? <a href="?sample=1">Open the preview</a>.</div></div>`);
+    }
+    if (!run) {
+      out.push(`<div class="ui-banner"><span class="ui-ico">📭</span><div class="ui-banner-body"><b>No signal runs yet.</b> They appear here after the first push from the research PC.</div></div>`);
+      return out.join("");
+    }
+    const h = run.health || {};
+    const pause = h.pause || null;
+    if (pause && pause.paused) {
+      out.push(`<div class="ui-banner is-bad"><span class="ui-ico">⏸️</span><div class="ui-banner-body"><b>Auto-paused: ${esc((pause.reasons || []).join("; "))}.</b>
+        No picks until you review. Tickets are still logged as shadow trades.${pause.resume_after ? ` Resume after ${esc(pause.resume_after)}.` : ""}</div></div>`);
+    } else if (pause && num(pause.losing_streak) > 0) {
+      out.push(`<div class="ui-banner is-ok"><span class="ui-ico">🟢</span><div class="ui-banner-body">Picks are live. Losing streak: <b>${esc(pause.losing_streak)}</b> (auto-pause kicks in at the configured limit).</div></div>`);
+    }
+    const probs = Object.entries(h.data_problems || {});
+    if (probs.length) {
+      out.push(`<div class="ui-banner is-warn"><span class="ui-ico">🧩</span><div class="ui-banner-body"><b>Data problem</b>: no signals for these, never a guess.
+        <div>${probs.map(([k, v]) => `<span class="ui-pill is-warn">${esc(k)}</span> ${esc([].concat(v).join("; "))}`).join("<br>")}</div></div></div>`);
+    }
+    return out.join("");
   }
 
   async function load() {
-    const [res, sum] = await Promise.all([fetch("/api/signals", { headers: { Accept: "application/json" } }),
-      fetch("/api/signals/summary", { headers: { Accept: "application/json" } })]);
+    const [res, sum] = await Promise.all([fetch(withQs("/api/signals"), { headers: { Accept: "application/json" } }),
+      fetch(withQs("/api/signals/summary"), { headers: { Accept: "application/json" } })]);
     if (!res.ok) throw new Error(`signals ${res.status}`);
     const data = await res.json();
-    const summary = sum.ok ? await sum.json() : { groups: {} };
+    summaryCache = sum.ok ? await sum.json() : { groups: {}, calibration: {} };
     const run = data.run;
-    const banner = $("banner");
-    if (!run) {
-      banner.textContent = "No signal runs yet. They appear here after the first push from the research PC.";
-    } else {
-      const probs = Object.entries((run.health && run.health.data_problems) || {});
-      const pause = (run.health && run.health.pause) || null;
-      banner.className = `sig-banner${probs.length || (pause && pause.paused) ? " bad" : ""}`;
-      banner.innerHTML = `Last run <b>${esc(run.asOf)}</b> · model ${esc(run.modelVersion || NA)} · received ${esc(run.receivedAt)}` +
-        (pause && pause.paused ? `<br><b>Auto-paused</b>: ${esc(pause.reasons.join("; "))}. No picks until you review (tickets are still logged as shadow trades).` : "") +
-        (probs.length ? `<br><b>Data problem</b> (no signals for these, never a guess): ${probs.map(([k, v]) => `${esc(k)}: ${esc(v.join("; "))}`).join(" · ")}` : "");
-    }
+    $("banners").innerHTML = banners(data, run);
+    $("run-pills").innerHTML = run
+      ? `<span class="ui-pill is-ok">📝 Paper only</span><span class="ui-pill is-info">📅 ${day(run.asOf)}</span>
+         <span class="ui-pill">model ${esc(run.modelVersion || NA)}</span>${run.health && num(run.health.tickers_checked) != null ? `<span class="ui-pill">${esc(run.health.tickers_checked)} tickers checked</span>` : ""}
+         ${data.sample ? `<span class="ui-pill is-warn">🧪 SAMPLE</span>` : ""}`
+      : `<span class="ui-pill is-ok">📝 Paper only</span>`;
     const tickets = data.tickets || [];
-    const latest = run ? tickets.filter((t) => t.signal_date === run.asOf) : [];
+    ticketsCache = tickets;
+    const latest = run ? tickets.filter((t) => t.signal_date === run.asOf && (t.origin || "paper") === (run.origin || "paper")) : [];
     const picks = latest.filter((t) => t.judge && t.judge.picked);
-    $("picks").innerHTML = picks.length ? picks.map(card).join("") : `<p class="muted">NO TRADE today.</p>`;
-    $("shadows").innerHTML = shadowTable(tickets.filter((t) => !(t.judge && t.judge.picked)).slice(0, 100));
-    $("record").innerHTML = record(summary.groups) + calTable(summary.calibration);
-    const closed = tickets.filter((t) => t.judge && t.judge.picked && t.outcome && Number.isFinite(t.outcome.return_pct));
-    $("wins").innerHTML = list(closed.filter((t) => t.outcome.return_pct > 0).slice(0, 30));
-    $("losses").innerHTML = list(closed.filter((t) => t.outcome.return_pct <= 0).slice(0, 30));
+    const others = latest.filter((t) => !(t.judge && t.judge.picked));
+    $("picks-count").textContent = run ? picks.length : "";
+    $("others-count").textContent = run ? others.length : "";
+    $("picks").innerHTML = picks.length ? picks.map((t) => card(t, data.sample)).join("")
+      : `<div class="ui-empty"><b>NO TRADE ${run ? "today" : "yet"}.</b>${run && run.health && run.health.pause && run.health.pause.paused ? "Picks are paused; see the banner above." : "Nothing cleared the bar."}</div>`;
+    $("others").innerHTML = othersRows(others);
+    renderRecord();
   }
 
-  load().catch((err) => { $("banner").className = "sig-banner bad"; $("banner").textContent = `Signals are unavailable right now (${err.message}).`; });
+  load().catch((err) => {
+    $("banners").innerHTML = `<div class="ui-banner is-bad"><span class="ui-ico">⚠️</span><div class="ui-banner-body">Signals are unavailable right now (${esc(err.message)}).</div></div>`;
+  });
 })();

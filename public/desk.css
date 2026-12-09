@@ -1,7 +1,7 @@
 /* Stock Desk board (spec §6 / §9 Level 1). */
 .desk { display: grid; gap: 16px; margin: 16px 0 40px; }
-.desk h1 { margin: 0; font-size: 24px; }
-.desk h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 8px; color: var(--muted, #8b9bb4); }
+.desk h1:not(.ui-title) { margin: 0; font-size: 24px; }
+.desk :not(.ui-section-head) > h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 8px; color: var(--muted, #8b9bb4); }
 .desk .stamp { font-size: 13px; color: var(--muted, #8b9bb4); }
 .desk .stamp strong { color: inherit; }
 .hot { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
@@ -33,3 +33,15 @@
 .q button:disabled { opacity: .5; cursor: default; }
 .q .done { font-weight: 600; }
 .q pre { white-space: pre-wrap; margin: 0; font: inherit; }
+/* Board on the shared UI kit (ui-kit.css). */
+.desk .d-line { display: grid; grid-template-columns: 92px 1fr; gap: 10px; font-size: var(--ui-fs-sm, 14px); }
+.desk .d-label { color: var(--muted-dim); font-weight: 600; }
+.desk .d-tag { margin-left: 6px; padding: 3px 7px; }
+.desk .d-held { font-size: var(--ui-fs-xs, 12px); color: var(--ui-amber, #fbbf24); }
+.desk .d-rows { --cols: 56px 90px 1fr; }
+.desk .d-states { display: grid; gap: 0 var(--ui-gap, 16px); grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); }
+.desk a.ui-card { color: inherit; }
+@media (max-width: 720px) { .desk .d-rows .ui-rows-row { grid-template-columns: 56px 1fr; } }
+.advice.ui-banner { display: block; }
+.desk .ui-section { margin-top: 6px; }
+@media (max-width: 720px) { .desk .d-rows [data-label]::before { display: none; } }

@@ -12,73 +12,83 @@
 <link rel="stylesheet" href="/practice.css">
 <link rel="stylesheet" href="/site-nav.css">
 <link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/ui-kit.css">
 <script src="/site-nav.js" defer></script>
 <script src="/signals.js" defer></script>
 <style>
-  .sig-banner{border:1px solid var(--line);border-radius:10px;padding:.8rem 1rem;margin:1rem 0;background:var(--surface)}
-  .sig-banner.bad{border-color:var(--loss);background:var(--rust-bg)}
-  .sig-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem}
-  .sig-card{border:1px solid var(--line);border-radius:12px;padding:1rem;background:var(--surface)}
-  .sig-card h3{margin:0 0 .3rem;font-size:1.25rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
-  .badge{font:600 .75rem/1 "IBM Plex Mono",monospace;padding:.3rem .5rem;border-radius:6px;border:1px solid var(--line)}
-  .badge.call{color:var(--gain);border-color:var(--gain)} .badge.put{color:var(--loss);border-color:var(--loss)}
-  .badge.none{color:var(--muted)} .badge.tag{color:var(--accent-2)}
-  .odds{font-family:"IBM Plex Mono",monospace;margin:.6rem 0;line-height:1.6}
-  .fire{color:var(--warn);font-size:.92rem}
-  .muted{color:var(--muted-dim);font-size:.88rem}
-  .kv{display:grid;grid-template-columns:auto 1fr;gap:.15rem .8rem;font-size:.92rem}
-  .kv dt{color:var(--muted-dim)} .kv dd{margin:0}
-  table.sig{width:100%;border-collapse:collapse;font-size:.9rem}
-  table.sig th,table.sig td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid var(--line-soft)}
-  .two{display:grid;grid-template-columns:1fr 1fr;gap:1rem} @media(max-width:700px){.two{grid-template-columns:1fr}}
-  .gain{color:var(--gain)} .loss{color:var(--loss)}
-  details.gloss summary{cursor:pointer;color:var(--accent)}
+  .sig-cols{display:grid;gap:var(--ui-gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));}
+  .sig-contract{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;font-size:var(--ui-fs-sm);}
+  .sig-contract b{font-family:var(--ui-mono);font-size:var(--ui-fs-md);color:var(--ink-bright);}
+  .sig-why{font-size:var(--ui-fs-sm);color:var(--muted);}
+  .sig-result{font-family:var(--ui-mono);font-weight:700;}
+  .sig-feed{display:grid;gap:8px;}
+  .sig-feed-item{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line-soft);border-radius:var(--ui-radius-sm);background:rgba(255,255,255,.02);font-size:var(--ui-fs-sm);}
+  .sig-feed-item q{display:block;color:var(--muted);font-style:italic;margin-top:4px;}
+  .sig-spec{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));}
+  .sig-foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin-top:28px;}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap ui-page">
   <nav class="site-nav" aria-label="Ledger">
     <span class="nav-brand">Ledger</span>
     <a href="/">Overview</a>
     <a href="/watchlist">GOD-Tier watchlist</a>
+    <a href="/beta">Beta</a>
     <a href="/lab">Strategy Lab</a>
     <a href="/accounts">Accounts</a>
+    <a href="/desk">Stock Desk</a>
     <a href="/signals" aria-current="page">Signals</a>
   </nav>
 
-  <header class="page-head">
-    <p class="kicker">Crowd Signal desk · owner only</p>
-    <h1>Signals</h1>
-    <p class="muted"><strong>Paper only.</strong> Nothing on this page places a trade. Every number comes from stored quotes and counted past cases; anything missing says "unavailable".</p>
+  <header class="ui-hero">
+    <span class="ui-kicker">Crowd Signal desk · owner only</span>
+    <h1 class="ui-title">Signals</h1>
+    <p class="ui-sub"><strong>Paper only.</strong> Nothing here places a trade. Every number comes from stored quotes and counted past cases; anything missing says "unavailable".</p>
+    <div id="run-pills" class="ui-row-wrap"></div>
   </header>
 
-  <div id="banner" class="sig-banner">Loading…</div>
+  <div id="banners" aria-live="polite"><div class="ui-banner"><span class="ui-ico">⏳</span><div class="ui-banner-body">Loading…</div></div></div>
 
-  <section>
-    <h2>Today's picks</h2>
-    <p class="muted">One per ticker at most: the ticket with the best expected profit after costs. No pick means NO TRADE.</p>
-    <div id="picks" class="sig-grid"></div>
+  <section class="ui-section" aria-labelledby="h-picks">
+    <div class="ui-section-head"><h2 id="h-picks">🎯 Today's picks <span id="picks-count" class="ui-count"></span></h2></div>
+    <p class="ui-section-sub">One per ticker at most: the ticket with the best expected profit after costs. No pick means NO TRADE.</p>
+    <div id="picks" class="ui-grid"></div>
   </section>
 
-  <section>
-    <h2>Not picked (shadow trades) and NO TRADE</h2>
-    <p class="muted">Every signal is kept. These are graded too, so we can see whether the judge was right to skip them.</p>
-    <div id="shadows"></div>
+  <section class="ui-section" aria-labelledby="h-others">
+    <div class="ui-section-head"><h2 id="h-others">👀 Not picked today <span id="others-count" class="ui-count"></span></h2></div>
+    <p class="ui-section-sub">Every signal is kept and graded as a shadow trade, so we can see whether the judge was right to skip it.</p>
+    <div id="others"></div>
   </section>
 
-  <section>
-    <h2>Track record</h2>
-    <p class="muted">Closed tickets only, after costs. Paper and backtest are never mixed.</p>
-    <div id="record"></div>
-    <div class="two">
-      <div><h3 class="gain">Wins</h3><div id="wins"></div></div>
-      <div><h3 class="loss">Losses</h3><div id="losses"></div></div>
+  <section class="ui-section" aria-labelledby="h-record">
+    <div class="ui-section-head">
+      <h2 id="h-record">🏆 Track record</h2>
+      <div id="origin-seg" class="ui-seg" role="group" aria-label="Which record"></div>
+    </div>
+    <p class="ui-section-sub">Closed tickets only, after costs. Live paper and backtest are never mixed.</p>
+    <div id="record" class="ui-stack"></div>
+  </section>
+
+  <section class="ui-section" aria-labelledby="h-honest">
+    <div class="ui-section-head"><h2 id="h-honest">🧭 Honesty check</h2></div>
+    <p class="ui-section-sub">When a ticket says X%, it should happen about X% of the time. Bars that line up = honest odds.</p>
+    <div id="honesty" class="sig-cols"></div>
+  </section>
+
+  <section class="ui-section" aria-labelledby="h-results">
+    <div class="ui-section-head"><h2 id="h-results">📜 Recent results</h2></div>
+    <div class="sig-cols">
+      <div class="ui-stack"><h3 class="ui-gain">Wins</h3><div id="wins" class="sig-feed"></div></div>
+      <div class="ui-stack"><h3 class="ui-loss">Losses</h3><div id="losses" class="sig-feed"></div></div>
     </div>
   </section>
 
-  <section>
-    <details class="gloss"><summary>What the words mean</summary>
-      <dl class="kv">
+  <section class="ui-section">
+    <details class="ui-details"><summary>What the words mean</summary>
+      <div class="ui-details-body">
+      <dl class="ui-kv">
         <dt>Breakeven</dt><dd>Stock price at expiry where the option is worth what you paid (ask plus fee).</dd>
         <dt>Doubles (+100%)</dt><dd>The target and the exit: sell when the option is worth 2x what it cost (sell-on-double).</dd>
         <dt>Loses most</dt><dd>The option ends up worth half or less of what it cost.</dd>
@@ -87,11 +97,16 @@
         <dt>Calm / Mover</dt><dd>How much the stock usually moves in a day. Describes the stock; never decides a trade.</dd>
         <dt>Shadow trade</dt><dd>A signal the judge did not pick, still graded as if taken.</dd>
         <dt>Claude-proposed</dt><dd>A strategy Claude picked from published research, standing in until emci's own setups replace it.</dd>
+        <dt>Specialist</dt><dd>One expiry window (7–14 days or 30–45 days). Each specialist shows its own odds; the judge picks one per ticker.</dd>
       </dl>
+      </div>
     </details>
   </section>
 
-  <form method="post" action="/logout"><button type="submit">Sign out</button></form>
+  <div class="sig-foot">
+    <span class="ui-muted ui-small">Paper only · Ledger never places trades.</span>
+    <form method="post" action="/logout"><button class="ui-btn" type="submit">Sign out</button></form>
+  </div>
 </div>
 </body>
 </html>

@@ -27,7 +27,7 @@ $env:TWELVE_DATA_API_KEY = "<the site's Twelve Data key>"
 python crowd-data\fetch.py stocks --tickers NVDA
 python crowd-data\fetch.py stocks
 ```
-Raw prices (strikes are unadjusted) plus split and dividend adjustment from DoltHub's small tables. A daily research budget (`twelvedata.daily_budget`) leaves the site's quota alone; a rerun skips tickers already up to date.
+Raw prices (strikes are unadjusted) plus Twelve Data's own split-adjusted and fully adjusted series; the split and dividend factors are read off those (3 credits per ticker, cached in raw/twelvedata/). DoltHub's split table is only used by the DoltHub backup, and only for splits the prices confirm. A daily research budget (`twelvedata.daily_budget`) leaves the site's quota alone; a rerun skips tickers already up to date.
 
 Backup and cross-check: DoltHub. It can run at the same time in a second window. Twelve Data stays the main copy (`stocks_primary` in config); DoltHub keeps its own copy in `store\stocks_backup\dolthub_stocks\`, fills in only tickers Twelve Data doesn't have, and when it finishes it writes `reports\crosscheck_stocks.csv` comparing the two vendors day by day. (Slow over the internet; fast from a local clone.)
 ```
@@ -48,7 +48,6 @@ python crowd-data\fetch.py earnings-av
 ```
 The first uses DoltHub's website (can be refused when busy), the second a small local copy, the third Alpha Vantage (10 tickers a day so the site keeps its quota; run it again each day until done). Report time missing means unknown, never guessed.
 
-If DoltHub refuses the splits/dividends lookup during `fetch.py stocks`, add `--splits-clone-dir <your dolt-stocks folder>`.
 
 ## Single-stock options (chunk 1d)
 DoltHub's option table holds hundreds of rows per ticker per day, so the SQL API would take most of a day. A local copy is much faster:

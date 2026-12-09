@@ -43,6 +43,22 @@ def metrics(returns: pd.Series) -> dict:
             "expectancy_pct": round(float(r.mean()), 2)}
 
 
+def recency_weights(signal_dates: pd.Series, half_life_years: float) -> np.ndarray:
+    """1.0 for the newest training signal, halving every half_life_years back. The test set and the holdout
+    are never weighted: only how much each training row counts changes."""
+    d = pd.to_datetime(signal_dates)
+    age_years = (d.max() - d).dt.days / 365.25
+    return np.power(0.5, age_years.to_numpy() / half_life_years)
+
+
+def _fit(model, X, y, weights):
+    if weights is None:
+        return model.fit(X, y)
+    if hasattr(model, "steps"):                                    # pipeline: weight goes to the final step
+        return model.fit(X, y, **{f"{model.steps[-1][0]}__sample_weight": weights})
+    return model.fit(X, y, sample_weight=weights)
+
+
 def evaluate(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     tier_of = dict(zip(tiers["ticker"], tiers["tier"]))
     df = labels.assign(tier=labels["ticker"].map(tier_of))
@@ -52,6 +68,8 @@ def evaluate(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> pd.DataFra
     full_train, full_test = time_split(df[df["tier"] == "FULL"], cfg)
     _, partial_test = time_split(df[df["tier"] == "PARTIAL"], cfg)
     m = cfg["model"]
+    rw = m.get("recency_weighting") or {}
+    variants = [("", False)] + ([("+recency", True)] if rw.get("enabled") else [])
     rows = []
     for (strategy, bucket), _ in df.groupby(["strategy", "bucket"]):
         sel = lambda d: d[(d["strategy"] == strategy) & (d["bucket"] == bucket)]
@@ -62,13 +80,15 @@ def evaluate(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> pd.DataFra
         if len(tr) < m["min_rows"] or tr["win"].nunique() < 2:
             rows.append({**base, "model": "too_thin_to_train", "set": "train_FULL", "n": len(tr)})
             continue
-        for mname, model in models(m["random_seed"]).items():
-            model.fit(tr[FEATURES], tr["win"])
-            for name, part in (("train_FULL", tr), ("test_FULL", te), ("test_PARTIAL", pt)):
-                if part.empty:
-                    continue
-                take = model.predict_proba(part[FEATURES])[:, 1] >= m["take_threshold"]
-                rows.append({**base, "model": mname, "set": name, **metrics(part.loc[take, "return_pct"])})
+        for suffix, weighted in variants:
+            w = recency_weights(tr["signal_date"], rw["half_life_years"]) if weighted else None
+            for mname, model in models(m["random_seed"]).items():
+                _fit(model, tr[FEATURES], tr["win"], w)
+                for name, part in (("train_FULL", tr), ("test_FULL", te), ("test_PARTIAL", pt)):
+                    if part.empty:
+                        continue
+                    take = model.predict_proba(part[FEATURES])[:, 1] >= m["take_threshold"]
+                    rows.append({**base, "model": mname + suffix, "set": name, **metrics(part.loc[take, "return_pct"])})
     return pd.DataFrame(rows)
 
 

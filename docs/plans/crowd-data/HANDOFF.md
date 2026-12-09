@@ -127,7 +127,17 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - Optional: emci's original a–g, if they exist, go in beside or instead of the cp_ set.
 - emci runs: full stocks fetch, earnings, dolt clone + options, then run_all --skip-download and train.py. Read the three reports for the Phase 1 gate.
 
+## Split fix (1k, 2026-12-09)
+- Cross-check flagged 55/381: DoltHub's split table double-listed AMZN/GOOGL/APH splits, stored TSLA's 5-for-1 wrong, and missed POET's 1-for-10.
+- `fetch.py stocks` now asks Twelve Data for raw + split-adjusted + fully adjusted series (3 credits per ticker, cached) and reads the factors off them. No split table.
+- DoltHub backup uses its table only for splits that the raw prices confirm (`adjust.split_gap_tolerance_pct`).
+- `adjust.history_start_overrides`: DELL starts 2018-12-28.
+- Library files written before the fix are redone automatically (missing `adjust_basis`).
+- Recency weighting dial `model.recency_weighting` (default off) adds `<model>+recency` rows beside the unweighted ones.
+- Known gap: spin-offs (WDC/SanDisk 2025, HPE 2017) are not split-adjusted by any free source here. Cross-check keeps flagging them.
+
 ## Later (ideas, not in scope)
+- Spin-off adjustment (WDC, HPE): a hand-kept factor list in config, or mark spin-off days so labels skip them.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
 - Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).
 - Alpha Vantage HISTORICAL_OPTIONS as the top paid candidate if the data check says BUY.

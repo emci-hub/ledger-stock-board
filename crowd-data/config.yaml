@@ -94,6 +94,13 @@ dolthub:
   retries: 3              # on HTTP 429/5xx, with doubling back-off
   backoff_seconds: 5
 
+adjust:                  # how split/dividend adjustment is built (crowd_data/adjust.py)
+  split_gap_tolerance_pct: 15   # DoltHub split table: a listed split is used only if raw prices jump by its ratio
+                                # within this % on the ex-date (catches duplicates and wrong ratios)
+  factor_step_pct: 3            # Twelve Data: adjusted/raw ratio moving more than this % in a day = a split
+  history_start_overrides:      # ticker: first date that belongs to today's company (earlier rows dropped)
+    DELL: "2018-12-28"          # Dell Technologies relisted on NYSE 2018-12-28; earlier "DELL" prices are another listing
+
 crosscheck:
   dates_per_ticker: 5     # random dates compared per ticker
   max_gap_pct: 1.0        # adjusted-close gaps above this are logged
@@ -148,6 +155,10 @@ model:
   random_seed: 7
   take_threshold: 0.5           # meta-label: take a rule signal only when the model's win chance >= this
   min_rows: 30                  # fewer labelled rows than this in a group: no model, reported as too thin
+  recency_weighting:            # emci 2026-12-09: recent years should count more. Dial, default off.
+    enabled: false              # true = also train each model with recent signals weighted up; the unweighted
+                                #   models are still reported beside them ("<model>+recency" rows), so you can compare
+    half_life_years: 2.0        # a signal this many years older than the newest training signal counts half
   oi_feature_tickers: [SPY, QQQ, IWM]   # the only free data with real open interest
 
 # ---- Adding data later: no code needed ----

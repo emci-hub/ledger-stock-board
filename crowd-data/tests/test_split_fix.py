@@ -1,0 +1,135 @@
+"""Split adjustment fixes from the 2026-12-09 cross-check (55 of 381 flagged).
+
+Prices are real raw closes (rounded); yfinance's adjusted close for the first date is the target.
+AMZN/GOOGL: DoltHub listed the 20:1 split twice (announcement and ex-date), so ours came out 20x too low.
+POET: reverse split (1-for-10) missing from the table, so ours stayed 10x too low.
+TSLA: ours was 1.25x too high (15 vs 12): the 2020 "5-for-1" came through as 4.
+"""
+import pandas as pd
+import pytest
+
+from crowd_data.adjust import adjust, clean_splits, factors_from_adjusted
+from crowd_data.config import load_config
+from crowd_data.sources import dolthub_stocks
+
+CFG = load_config()
+TOL = CFG["adjust"]["split_gap_tolerance_pct"]
+STEP = CFG["adjust"]["factor_step_pct"]
+GAP = CFG["crosscheck"]["max_gap_pct"]
+
+
+def ohlcv(ticker, closes):
+    return pd.DataFrame([{"date": d, "act_symbol": ticker, "open": c, "high": c, "low": c, "close": c, "volume": 1000}
+                         for d, c in closes])
+
+
+def table(ticker, rows):
+    return pd.DataFrame([{"act_symbol": ticker, "ex_date": d, "to_factor": to, "for_factor": fr} for d, to, fr in rows],
+                        columns=["act_symbol", "ex_date", "to_factor", "for_factor"])
+
+
+NO_DIVS = pd.DataFrame(columns=["act_symbol", "ex_date", "amount"])
+
+AMZN = [("2017-03-07", 846.0), ("2022-03-09", 2785.58), ("2022-03-10", 2936.35),
+        ("2022-06-03", 2447.0), ("2022-06-06", 124.79), ("2024-01-02", 149.93)]
+GOOGL = [("2017-03-07", 842.47), ("2022-02-01", 2757.57), ("2022-02-02", 2960.0),
+         ("2022-07-15", 2235.55), ("2022-07-18", 109.03), ("2024-01-02", 138.17)]
+
+
+def close_on(df, day):
+    return df.set_index("date").loc[day, "adj_close"]
+
+
+def off_pct(ours, ref):
+    return abs(ours / ref - 1) * 100
+
+
+@pytest.mark.parametrize("ticker,prices,announced,ex,yf_2017", [
+    ("AMZN", AMZN, "2022-03-10", "2022-06-06", 42.301),
+    ("GOOGL", GOOGL, "2022-02-02", "2022-07-18", 42.124),
+])
+def test_split_listed_twice_is_applied_once(ticker, prices, announced, ex, yf_2017):
+    splits = table(ticker, [(announced, 20, 1), (ex, 20, 1)])          # the duplicate that made us 20x too low
+    df, notes = adjust(ohlcv(ticker, prices), splits, NO_DIVS, tolerance_pct=TOL)
+    assert off_pct(close_on(df, "2017-03-07"), yf_2017) < GAP
+    assert any("not seen in prices" in n and announced in n for n in notes)
+
+
+def test_same_split_on_the_same_trading_day_counts_once():
+    splits = table("AMZN", [("2022-06-04", 20, 1), ("2022-06-06", 20, 1)])     # Saturday + Monday = one day
+    df, notes = adjust(ohlcv("AMZN", AMZN), splits, NO_DIVS, tolerance_pct=TOL)
+    assert off_pct(close_on(df, "2017-03-07"), 42.301) < GAP
+    assert any("listed twice" in n for n in notes)
+
+
+def test_without_checking_the_old_double_count_is_reproduced():
+    splits = table("AMZN", [("2022-03-10", 20, 1), ("2022-06-06", 20, 1)])
+    df, _ = adjust(ohlcv("AMZN", AMZN), splits, NO_DIVS)                       # tolerance None = old behaviour
+    assert close_on(df, "2017-03-07") == pytest.approx(846.0 / 400)            # the 2.115 in emci's log
+
+
+POET = [("2017-03-07", 0.27), ("2022-11-30", 0.30), ("2022-12-01", 2.95), ("2024-01-02", 1.10)]
+
+
+def test_reverse_split_from_the_table_scales_old_prices_up():
+    splits = table("POET", [("2022-12-01", 1, 10)])                             # 1-for-10
+    df, notes = adjust(ohlcv("POET", POET), splits, NO_DIVS, tolerance_pct=TOL)
+    assert off_pct(close_on(df, "2017-03-07"), 2.70) < GAP and notes == []
+
+
+def td_frames(prices, divisors):
+    """Raw closes -> (raw, split-adjusted, all-adjusted) frames the way Twelve Data returns them (5 decimals)."""
+    raw = pd.DataFrame([{"date": d, "close": c} for d, c in prices])
+    adj = pd.DataFrame([{"date": d, "close": round(c / k, 5)} for (d, c), k in zip(prices, divisors)])
+    return raw, adj, adj.copy()
+
+
+def test_reverse_split_missing_from_the_table_comes_from_twelve_data():
+    raw, by_splits, by_all = td_frames(POET, [0.1, 0.1, 1, 1])
+    factors, notes = factors_from_adjusted(raw, by_splits, by_all, STEP)
+    df, _ = adjust(ohlcv("POET", POET), None, None, factors=factors)
+    assert off_pct(close_on(df, "2017-03-07"), 2.70) < GAP
+    assert notes == ["split x0.1 on 2022-12-01 (from Twelve Data)"]
+
+
+TSLA = [("2017-03-07", 247.37), ("2020-08-28", 2213.40), ("2020-08-31", 498.32),
+        ("2022-08-24", 891.29), ("2022-08-25", 296.07), ("2024-01-02", 248.42)]
+
+
+def test_tsla_both_splits_from_twelve_data():
+    raw, by_splits, by_all = td_frames(TSLA, [15, 15, 3, 3, 1, 1])
+    factors, notes = factors_from_adjusted(raw, by_splits, by_all, STEP)
+    df, _ = adjust(ohlcv("TSLA", TSLA), None, None, factors=factors)
+    assert off_pct(close_on(df, "2017-03-07"), 16.491) < GAP                   # was 1.25x too high
+    assert df.set_index("date").loc["2017-03-07", "adj_volume"] == pytest.approx(1000 * 15)
+    assert len(notes) == 2 and "2020-08-31" in notes[0] and "2022-08-25" in notes[1]
+
+
+def test_amzn_from_twelve_data_needs_no_table():
+    raw, by_splits, by_all = td_frames(AMZN, [20, 20, 20, 20, 1, 1])
+    factors, _ = factors_from_adjusted(raw, by_splits, by_all, STEP)
+    df, _ = adjust(ohlcv("AMZN", AMZN), None, None, factors=factors)
+    assert off_pct(close_on(df, "2017-03-07"), 42.301) < GAP
+
+
+def test_dividends_come_from_the_all_adjusted_series():
+    raw, by_splits, _ = td_frames(TSLA, [15, 15, 3, 3, 1, 1])
+    by_all = by_splits.assign(close=by_splits["close"] * [0.98, 0.98, 0.99, 0.99, 1, 1])
+    factors, _ = factors_from_adjusted(raw, by_splits, by_all, STEP)
+    assert factors["div_factor"].iloc[0] == pytest.approx(0.98, rel=1e-4)
+    assert factors["split_factor"].iloc[0] == pytest.approx(1 / 15, rel=1e-4)  # dividends never look like splits
+
+
+def test_history_start_override_drops_another_listings_rows(tmp_path):
+    first = CFG["adjust"]["history_start_overrides"]["DELL"]
+    rows = ohlcv("DELL", [("2017-03-07", 57.2), (first, 34.0), ("2024-01-02", 76.0)])
+    res = dolthub_stocks.write_ticker("DELL", rows, table("DELL", []), NO_DIVS, tmp_path, "test",
+                                      lambda *_: None, cfg=CFG)
+    assert res["ok"] and res["first"] == first
+
+
+def test_clean_splits_keeps_events_outside_the_price_history():
+    dates = pd.DatetimeIndex(pd.to_datetime(["2020-01-02", "2020-01-03"]))
+    s = pd.DataFrame({"ex_date": pd.to_datetime(["2015-01-02"]), "factor": [0.5]})
+    kept, notes = clean_splits(dates, pd.Series([10.0, 10.0], index=dates), s, TOL)
+    assert len(kept) == 1 and notes == []

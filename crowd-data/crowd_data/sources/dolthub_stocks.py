@@ -108,15 +108,30 @@ def main_is_primary(out_dir: Path, t: str, primary: str) -> bool:
 
 
 def write_ticker(t: str, rows: pd.DataFrame, splits: pd.DataFrame, divs: pd.DataFrame, out_dir: Path, source: str,
-                 log, extra_paths: list[Path] = (), main: bool = True) -> dict:
+                 log, extra_paths: list[Path] = (), main: bool = True, cfg: dict | None = None,
+                 factors: pd.DataFrame | None = None, factor_notes: list[str] = ()) -> dict:
     """Raw daily rows (date, act_symbol, open, high, low, close, volume) -> store/stocks/<t>.parquet with adj_* columns.
-    main=False writes only extra_paths (a backup copy that never replaces the primary source)."""
+    main=False writes only extra_paths (a backup copy that never replaces the primary source).
+    cfg: turns on split checking against prices and the per-ticker history start (config `adjust`).
+    factors: the vendor's own split/dividend factors (Twelve Data); then the tables are not used."""
     try:
         if rows.empty:
             log(f"{t}: no stock data from {source}")
             return {"ok": False, "error": f"no rows from {source}"}
         rows = rows.assign(date=pd.to_datetime(rows["date"])).drop_duplicates("date", keep="last").sort_values("date")
-        df, notes = adjust(rows, splits[splits["act_symbol"] == t], divs[divs["act_symbol"] == t])   # one row per day
+        a = (cfg or {}).get("adjust", {})
+        first = a.get("history_start_overrides", {}).get(t)
+        if first:                                   # earlier rows are a different company under this ticker
+            rows = rows[rows["date"] >= pd.Timestamp(first)]
+            if rows.empty:
+                return {"ok": False, "error": f"no rows after {first}"}
+        if factors is not None:
+            df, notes = adjust(rows, None, None, factors=factors)
+            notes = list(factor_notes) + notes
+        else:
+            df, notes = adjust(rows, splits[splits["act_symbol"] == t], divs[divs["act_symbol"] == t],
+                               tolerance_pct=a.get("split_gap_tolerance_pct"))    # one row per day
+        df["adjust_basis"] = "vendor_factors" if factors is not None else "tables_checked"
         df = df.drop(columns=["act_symbol"], errors="ignore")
         df.insert(1, "ticker", t)
         df["source"] = source
@@ -161,6 +176,6 @@ def run(cfg: dict, data_root: Path, get: JsonGetter, only: list[str] | None = No
     primary = cfg.get("stocks_primary", SOURCE)
     results = {t: write_ticker(t, ohlcv[ohlcv["act_symbol"] == t], splits, divs, out_dir, SOURCE, log,
                                extra_paths=[backup_path(data_root, SOURCE, t)],
-                               main=primary == SOURCE or not main_is_primary(out_dir, t, primary))
+                               main=primary == SOURCE or not main_is_primary(out_dir, t, primary), cfg=cfg)
                for t in tickers}
     return {"results": results, "api_calls": dolt.calls}

@@ -132,6 +132,10 @@ Before any work, re-read docs/stock-desk-handoff.md. It is the source of truth; 
 - `POST /api/assessments/proposals` (owner/agent token). Append-only `card_proposals` + `proposal_events`; status = newest event.
 - `/desk/approve` (owner login only) lists drafts and open proposals; each tap needs a reason, is logged, and needs header `X-Desk-Approve: 1` same-origin. A proposal approval never edits a card or the method by itself. Decisions P5-1..P5-4: `docs/plans/phase-5/PLAN.md`.
 
+### Options data (Phase 6) — `services/deskOptions.js`, `lib/faceCard/ivSeries.js`
+- `POST /api/desk/options` (`DESK_PRICE_TOKEN`) takes crowd-data option columns; `scripts/push_desk_options.py` (yfinance or `--from-store`). `options_quotes` keeps 10 sessions; `iv_series` (30-day ATM IV, one printed definition) is kept forever.
+- Dial `DESK_OPTIONS_DATA` (default off): a record's named `contract` gets its newest quote (priced box, rent arithmetic, OI labelled prior session); the Desk IV percentile feeds the IV gate once 60+ prior days exist. Decisions O1–O7: `docs/plans/phase-6/PLAN.md`.
+
 ## Rules that don't change
 1. Real data or a clear "unavailable" label — never an AI-guessed number presented as real.
 2. Plain-English first; jargon behind tap-to-reveal, one shared glossary file.

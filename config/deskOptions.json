@@ -1,0 +1,25 @@
+{
+  "_note": "Stock Desk Phase 6: option quotes pushed from the owner's PC (same token as prices) and the Desk-owned IV series. Column names match crowd-data/crowd_data/schema.py so the crowd-data store feeds the same push. Decisions O1-O7 in docs/plans/phase-6/PLAN.md.",
+  "sources": [
+    "yfinance",
+    "crowd_store"
+  ],
+  "sourceLabels": {
+    "yfinance": "Yahoo Finance via yfinance (personal use, delayed)",
+    "crowd_store": "crowd-data options store"
+  },
+  "maxRowsPerPush": 5000,
+  "chainRetentionSessions": 10,
+  "ivSeries": {
+    "name": "30-day ATM IV",
+    "targetDays": 30,
+    "definition": "Each quote date: for each expiry, ATM IV = the mean of the call and put IV at the strike nearest the underlying close (one side if only one has an IV). The 30-day value interpolates total variance (IV² × days) between the two expiries that bracket 30 calendar days. No bracketing pair = no value that day (never extrapolated).",
+    "percentileLookbackObs": 252,
+    "minHistoryObs": 60,
+    "percentileDefinition": "IV percentile = share of the previous observations (up to 252) whose 30-day ATM IV is below today's, × 100."
+  },
+  "openInterestLabel": "open interest (prior session)",
+  "liveOptionsDialEnv": "DESK_OPTIONS_DATA",
+  "quoteStampUtcTime": "20:00:00Z",
+  "_quoteStampNote": "An EOD option quote is stamped at its session's close. 16:00 ET is 20:00 or 21:00 UTC; 20:00 keeps the same market date in both seasons."
+}

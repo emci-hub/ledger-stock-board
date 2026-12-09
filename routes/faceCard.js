@@ -21,6 +21,83 @@ const deskPrices = require("../services/deskPrices");
 const PRICE_RULES = require("../config/deskPrices.json");
 const BOARD = require("../config/deskBoard.json");
 const deskBoard = require("../services/deskBoard");
+const deskOptions = require("../services/deskOptions");
+const OPT = require("../config/deskOptions.json");
+const { rentPerYear } = require("../lib/faceCard/options");
+
+function optionsDialOn() {
+  return ON.has(String(process.env[OPT.liveOptionsDialEnv] || "").trim().toLowerCase());
+}
+
+const DAYS_PER_YEAR = 365.25;
+const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+
+/** An EOD option quote is stamped at its session's close (config deskOptions quoteStampUtcTime). */
+const quoteStamp = (ymd) => `${ymd}T${OPT.quoteStampUtcTime}`;
+
+/** The printed facts of one quoted contract (no judgment). */
+function quoteFacts(q, price) {
+  const spreadPct = isNum(q.bid) && isNum(q.ask) && isNum(q.mid) && q.mid > 0 ? ((q.ask - q.bid) / q.mid) * 100 : null;
+  const breakeven = isNum(q.mid) ? (q.type === "C" ? q.strike + q.mid : q.strike - q.mid) : null;
+  return {
+    contract: { expiry: q.expiry, strike: q.strike, type: q.type },
+    quoteDate: q.date,
+    source: q.sourceLabel,
+    bid: q.bid, ask: q.ask, mid: q.mid,
+    premiumPctOfPrice: isNum(q.mid) && isNum(price) && price > 0 ? roundWhole((q.mid / price) * 100 * 10) / 10 : null,
+    breakeven,
+    spreadPctOfPremium: spreadPct === null ? null : roundWhole(spreadPct * 10) / 10,
+    volume: q.volume,
+    openInterest: q.openInterest,
+    openInterestLabel: OPT.openInterestLabel,
+    iv: q.iv,
+  };
+}
+
+/**
+ * Dial DESK_OPTIONS_DATA (default off). A record that names a contract
+ * (assessment.optionsUnder1yr.contract / optionsOver1yr.contract = {expiry, strike, type})
+ * gets that contract's newest pushed quote: the box becomes priced at the quote's date,
+ * and the >1yr premium / years feed the spec's rent arithmetic. The record's IV
+ * percentile is replaced by the Desk series percentile when it has enough history.
+ * Locked records (fixtures) are never touched. Which contract, P(double), bands and
+ * odds stay the record's judgment.
+ */
+async function applyOptionsData(record, now) {
+  const a = record.assessment;
+  if (!optionsDialOn() || !a) return { record, live: null };
+  const live = { under1yr: null, over1yr: null, iv: null };
+  const next = { ...a };
+  const price = record.price?.value;
+  const today = marketDate(now);
+
+  const under = a.optionsUnder1yr;
+  if (under && !under.locked && under.contract) {
+    const q = await deskOptions.getContractQuote(record.ticker, under.contract);
+    if (q && isNum(q.mid)) {
+      next.optionsUnder1yr = { ...under, priced: true, quoteAsOf: quoteStamp(q.date) };
+      live.under1yr = quoteFacts(q, price);
+    }
+  }
+  const over = a.optionsOver1yr;
+  if (over && !over.locked && over.contract) {
+    const q = await deskOptions.getContractQuote(record.ticker, over.contract);
+    if (q && isNum(q.mid)) {
+      const years = (Date.parse(`${q.expiry}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000 / DAYS_PER_YEAR;
+      next.optionsOver1yr = { ...over, priced: true, quoteAsOf: quoteStamp(q.date), premium: q.mid, strike: q.strike, yearsToExpiry: years };
+      live.over1yr = { ...quoteFacts(q, price), yearsToExpiry: roundWhole(years * 100) / 100, rentPerYear: rentPerYear({ premium: q.mid, price, strike: q.strike, yearsToExpiry: years }) };
+    }
+  }
+  const iv = await deskOptions.getIvView(record.ticker);
+  if (iv) {
+    live.iv = iv;
+    if (under && !under.locked && isNum(iv.percentile)) {
+      const base = next.optionsUnder1yr || under;
+      next.optionsUnder1yr = { ...base, iv: { ...(base.iv || {}), ivPercentile: iv.percentile } };
+    }
+  }
+  return { record: { ...record, assessment: next }, live };
+}
 
 function boardRankDialOn() {
   return ON.has(String(process.env[BOARD.liveRankDialEnv] || "").trim().toLowerCase());
@@ -223,8 +300,25 @@ router.get("/api/card/:ticker", async (req, res) => {
         console.warn("[GET /api/card] price history:", err.message);
       }
     }
-    const { record, pushed } = applyPushedClose(found.record, history, now);
+    const priced = applyPushedClose(found.record, history, now);
+    let record = priced.record;
+    const pushed = priced.pushed;
+    let liveOptions = null;
+    if (!found.sample) {
+      try {
+        ({ record, live: liveOptions } = await applyOptionsData(record, now));
+      } catch (err) {
+        console.warn("[GET /api/card] options data:", err.message);
+      }
+    }
     const card = buildView(record, { sample: found.sample, now });
+    if (liveOptions && !card.found) {
+      card.boxes.under1yr.live = liveOptions.under1yr;
+      card.boxes.under1yr.ivSeries = liveOptions.iv;
+      card.boxes.over1yr.live = liveOptions.over1yr
+        ? { ...liveOptions.over1yr, rentPerYear: liveOptions.over1yr.rentPerYear === null ? null : roundWhole(liveOptions.over1yr.rentPerYear * 100) / 100 }
+        : null;
+    }
     card.recordMeta = found.meta;
     if (boardRankDialOn() && !found.sample) {
       // Dial (default off): the header rank comes from the live board, not the record.
@@ -256,3 +350,4 @@ module.exports.loadRecord = loadRecord;
 module.exports.listRecordTickers = listRecordTickers;
 module.exports.applyPushedClose = applyPushedClose;
 module.exports.priceView = priceView;
+module.exports.applyOptionsData = applyOptionsData;

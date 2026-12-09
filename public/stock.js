@@ -108,6 +108,26 @@
     return el("div", { cls: "box" }, [el("h3", null, [el("span", { text: title }), el("span", { text: grade.letter })]), table].concat(flags(grade.flags)).concat(extra || []));
   }
 
+  /** Live quote facts for a box (Phase 6 dial). Every figure carries its quote date and source. */
+  function liveQuote(q, extraLines) {
+    if (!q) return [];
+    var k = q.contract;
+    var lines = [
+      "Contract: " + (k.type === "C" ? "call" : "put") + " $" + k.strike + " exp " + k.expiry + " · quote " + q.quoteDate + " close (" + q.source + ")",
+      "Bid/ask " + money(q.bid) + " / " + money(q.ask) + " · mid " + money(q.mid) + (q.spreadPctOfPremium === null ? "" : " · spread " + q.spreadPctOfPremium + "% of premium"),
+      "Premium " + val(q.premiumPctOfPrice) + "% of price · breakeven " + money(q.breakeven === null ? null : Math.round(q.breakeven * 100) / 100),
+      "Volume " + val(q.volume) + " · " + q.openInterestLabel + " " + val(q.openInterest),
+    ].concat(extraLines || []);
+    return lines.map(function (t) { return el("div", { cls: "muted", text: t }); });
+  }
+  function ivLine(iv) {
+    if (!iv) return [];
+    var t = iv.percentile === null
+      ? "IV percentile: unknown — " + iv.reason
+      : "IV percentile " + Math.round(iv.percentile) + " (" + iv.seriesName + " " + (Math.round(iv.iv30 * 1000) / 10) + "%, " + iv.observations + " prior days, as of " + iv.date + ")";
+    return [el("div", { cls: "muted", text: t, title: iv.definition + " " + iv.percentileDefinition })];
+  }
+
   function boxes(c) {
     var b = c.boxes;
     var lt = b.longTerm.bands || {};
@@ -126,8 +146,8 @@
     };
     return section("Play boxes", [el("div", { cls: "boxes" }, [
       box("LONG-TERM STOCK", b.longTerm, ltRows, b.longTerm.band, [el("div", { cls: "muted", text: "now " + money(b.longTerm.price) })]),
-      box("OPTIONS < 1 YR", b.under1yr, b.under1yr.rows, null, [el("div", { cls: "muted", text: "IV gate: " + b.under1yr.ivGate + (b.under1yr.ivGateNote ? " — " + b.under1yr.ivGateNote : "") })]),
-      box("OPTIONS > 1 YR", b.over1yr, olRows, null),
+      box("OPTIONS < 1 YR", b.under1yr, b.under1yr.rows, null, [el("div", { cls: "muted", text: "IV gate: " + b.under1yr.ivGate + (b.under1yr.ivGateNote ? " — " + b.under1yr.ivGateNote : "") })].concat(ivLine(b.under1yr.ivSeries)).concat(liveQuote(b.under1yr.live))),
+      box("OPTIONS > 1 YR", b.over1yr, olRows, null, liveQuote(b.over1yr.live, b.over1yr.live ? ["Rent " + money(b.over1yr.live.rentPerYear) + "/yr over " + b.over1yr.live.yearsToExpiry + " yrs"] : [])),
     ])]);
   }
 

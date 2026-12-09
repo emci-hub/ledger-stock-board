@@ -5,7 +5,7 @@ from crowd_data.clean_options import read_options, rename_raw
 from crowd_data.config import load_config
 from crowd_data.download import load_manifest
 from crowd_data.schema import validate
-from crowd_data.sources import lambdaclass, philippdubach
+from crowd_data.sources import lambdaclass
 
 from fixtures import FakeWeb, parquet_bytes, raw_options, raw_underlying, release_json
 
@@ -17,92 +17,80 @@ def cfg():
     return c
 
 
-def pd_web(cfg, tmp_path, symbols):
-    base = cfg["sources"]["philippdubach"]["base_url"]
-    files = {}
-    for s in symbols:
-        files[f"{base}/{s}/options.parquet"] = parquet_bytes(raw_options(s), tmp_path, f"{s}o.parquet")
-        files[f"{base}/{s}/underlying.parquet"] = parquet_bytes(raw_underlying(s), tmp_path, f"{s}u.parquet")
-    return FakeWeb(files)
+def lc_web(cfg, tmp_path, tickers=("SPY",), with_underlying=True, extra=None):
+    assets, files = {}, {}
+    for t in tickers:
+        assets[f"{t}_options.parquet"] = f"u/{t}_options.parquet"
+        files[f"u/{t}_options.parquet"] = parquet_bytes(raw_options(t.lower()), tmp_path, f"{t}o.parquet")
+        if with_underlying:
+            assets[f"{t}_underlying.parquet"] = f"u/{t}_underlying.parquet"
+            files[f"u/{t}_underlying.parquet"] = parquet_bytes(raw_underlying(t.lower()), tmp_path, f"{t}u.parquet")
+    for name, body in (extra or {}).items():
+        assets[name] = f"u/{name}"
+        files[f"u/{name}"] = body
+    return FakeWeb({cfg["sources"]["lambdaclass"]["release_api"]: release_json(assets), **files})
 
 
-def test_philippdubach_end_to_end(cfg, tmp_path):
+def test_lambdaclass_end_to_end(cfg, tmp_path):
     root = tmp_path / "data"
-    web = pd_web(cfg, tmp_path, ["nvda"])
-    out = philippdubach.run(cfg, root, web, only=["NVDA", "CRWV"], log=lambda *_: None)
-    assert out["results"]["nvda"]["ok"]
-    assert "CRWV: not in philippdubach" in out["missing"]       # missing tickers are logged, not fatal
+    web = lc_web(cfg, tmp_path, extra={"README.txt": b"notes"})
+    out = lambdaclass.run(cfg, root, web, log=lambda *_: None)
+    assert out["results"]["SPY"]["ok"]
 
-    # raw kept untouched + manifest
-    raw = root / "raw" / "philippdubach" / "nvda" / "options.parquet"
-    assert raw.read_bytes() == web.files[f"{cfg['sources']['philippdubach']['base_url']}/nvda/options.parquet"]
-    assert "philippdubach/nvda/options.parquet" in load_manifest(root / "raw")
+    # every raw asset kept untouched, with a manifest entry
+    raw = root / "raw" / "lambdaclass" / "SPY_options.parquet"
+    assert raw.read_bytes() == web.files["u/SPY_options.parquet"]
+    assert (root / "raw" / "lambdaclass" / "README.txt").exists()
+    assert "lambdaclass/SPY_options.parquet" in load_manifest(root / "raw")
 
-    df = read_options(root / "store", "NVDA", cfg)
+    df = read_options(root / "store", "SPY", cfg)
     assert validate(df) == []
-    assert df["date"].min() >= pd.Timestamp(cfg["options_store_start"])   # 2016 rows dropped from the store
-    assert set(df["source"]) == {"philippdubach"}
-    # underlying joined by date from the RAW close (strikes are unadjusted)
-    on_0607 = df[df["date"] == "2024-06-07"]["underlying_close"].unique()
-    assert list(on_0607) == [1208.88]
-    # open interest and greeks carried through, crossed/zero quotes get no mid
+    assert df["date"].min() >= pd.Timestamp(cfg["options_store_start"])   # 2016 rows stay raw-only
+    assert set(df["source"]) == {"lambdaclass"}
+    # underlying joined by date on the RAW close (strikes are unadjusted)
+    assert list(df[df["date"] == "2024-06-07"]["underlying_close"].unique()) == [1208.88]
+    assert df[df["date"] == "2024-06-10"]["underlying_close"].iloc[0] == 121.79
     assert df["open_interest"].notna().all()
-    assert df[(df["strike"] == 125.0)]["mid"].isna().all()
-    # one file per year
-    years = sorted(p.stem for p in (root / "store" / "options" / "philippdubach" / "NVDA").glob("*.parquet"))
+    assert df[df["strike"] == 125.0]["mid"].isna().all()                  # crossed quote: no mid
+    years = sorted(p.stem for p in (root / "store" / "options" / "lambdaclass" / "SPY").glob("*.parquet"))
     assert years == ["2024", "2025"]
 
 
 def test_rerun_skips_downloads(cfg, tmp_path):
     root = tmp_path / "data"
-    web = pd_web(cfg, tmp_path, ["nvda"])
-    philippdubach.run(cfg, root, web, only=["NVDA"], log=lambda *_: None)
-    n = len(web.calls)
-    philippdubach.run(cfg, root, web, only=["NVDA"], log=lambda *_: None)
-    assert len(web.calls) == n
+    web = lc_web(cfg, tmp_path)
+    lambdaclass.run(cfg, root, web, log=lambda *_: None)
+    downloads = [c for c in web.calls if c.startswith("u/")]
+    lambdaclass.run(cfg, root, web, log=lambda *_: None)
+    assert [c for c in web.calls if c.startswith("u/")] == downloads
 
 
-def test_failed_ticker_does_not_stop_run(cfg, tmp_path):
+def test_bad_file_does_not_stop_run(cfg, tmp_path):
     root = tmp_path / "data"
-    web = pd_web(cfg, tmp_path, ["nvda"])          # amd has no files on the fake host
-    out = philippdubach.run(cfg, root, web, only=["AMD", "NVDA"], log=lambda *_: None)
-    assert not out["results"]["amd"]["ok"] and out["results"]["nvda"]["ok"]
-
-
-def test_default_plan_includes_ours_and_control(cfg):
-    symbols, missing = philippdubach.plan_symbols(cfg)
-    assert "nvda" in symbols and "jpm" in symbols          # map name + control candidate
-    assert "vix" not in symbols                            # index, skipped
-    assert any(m.startswith("CRWV") for m in missing)
-
-
-def test_lambdaclass_joins_underlying_and_keeps_all_assets(cfg, tmp_path):
-    root = tmp_path / "data"
-    files = {
-        "u/SPY_options.parquet": parquet_bytes(raw_options("spy"), tmp_path, "so.parquet"),
-        "u/SPY_underlying.parquet": parquet_bytes(raw_underlying("spy"), tmp_path, "su.parquet"),
-        "u/README.txt": b"notes",
-    }
-    web = FakeWeb({cfg["sources"]["lambdaclass"]["release_api"]: release_json(
-        {"SPY_options.parquet": "u/SPY_options.parquet", "SPY_underlying.parquet": "u/SPY_underlying.parquet",
-         "README.txt": "u/README.txt"}), **files})
+    web = lc_web(cfg, tmp_path, tickers=("QQQ", "SPY"))
+    web.files["u/QQQ_options.parquet"] = parquet_bytes(pd.DataFrame({"foo": [1]}), tmp_path, "bad.parquet")
     out = lambdaclass.run(cfg, root, web, log=lambda *_: None)
-    assert out["results"]["SPY"]["ok"]
-    assert (root / "raw" / "lambdaclass" / "README.txt").exists()
-    df = read_options(root / "store", "SPY", cfg)
-    assert df[df["date"] == "2024-06-10"]["underlying_close"].iloc[0] == 121.79
+    assert not out["results"]["QQQ"]["ok"] and out["results"]["SPY"]["ok"]
+
+
+def test_missing_underlying_leaves_null(cfg, tmp_path):
+    root = tmp_path / "data"
+    lambdaclass.run(cfg, root, lc_web(cfg, tmp_path, with_underlying=False), log=lambda *_: None)
+    assert read_options(root / "store", "SPY", cfg)["underlying_close"].isna().all()
 
 
 def test_source_priority(cfg, tmp_path):
     root = tmp_path / "data"
-    philippdubach.run(cfg, root, pd_web(cfg, tmp_path, ["spy"]), only=["SPY"], log=lambda *_: None)
-    files = {"u/SPY_options.parquet": parquet_bytes(raw_options("spy"), tmp_path, "so.parquet")}
-    web = FakeWeb({cfg["sources"]["lambdaclass"]["release_api"]: release_json(
-        {"SPY_options.parquet": "u/SPY_options.parquet"}), **files})
-    lambdaclass.run(cfg, root, web, log=lambda *_: None)
+    lambdaclass.run(cfg, root, lc_web(cfg, tmp_path), log=lambda *_: None)
+    low = cfg["options_schema_source_priority"][-1]
+    other = read_options(root / "store", "SPY", cfg)
+    other["source"] = low
+    other["bid"] = 99.0
+    d = root / "store" / "options" / low / "SPY"
+    d.mkdir(parents=True)
+    other.to_parquet(d / "2024.parquet", index=False)
     df = read_options(root / "store", "SPY", cfg)
-    first = cfg["options_schema_source_priority"][0]
-    assert set(df["source"]) == {first}
+    assert set(df["source"]) == {cfg["options_schema_source_priority"][0]}
     assert not df.duplicated(["date", "expiry", "strike", "type"]).any()
 
 

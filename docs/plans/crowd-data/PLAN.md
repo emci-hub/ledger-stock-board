@@ -20,18 +20,18 @@ A local Python pipeline in `/crowd-data` that downloads FREE historical data, ch
 ## Sources (free only)
 | # | Source | What | Gaps / notes |
 |---|---|---|---|
-| S1 | **philippdubach/options-data** (`https://static.philippdubach.com/data/options/<ticker>/options.parquet` and `underlying.parquet`) | 104 US symbols, 2008-01-02 to 2025-12-16. Options: bid, ask, sizes, volume, open interest, IV, greeks. Underlying: OHLCV, adjusted close, dividends, splits | Found while checking lambdaclass: lambdaclass's SPY/QQQ/IWM files come from here. Covers map names AMD, AMZN, AVGO, GOOGL, META, MSFT, NVDA, ORCL, QCOM, TSLA, PLTR plus many non-map names for the control group. Licence not named ("educational and research purposes"); original vendor not named. Raw copies kept |
-| S2 | **lambdaclass/options_portfolio_backtester release data-v1** | SPY, QQQ, IWM options + underlying (Parquet) | Mirror/backup of S1 for the three ETFs (source MIT per release notes). Underlying is NOT in the options file: join by date |
-| S3 | **DoltHub post-no-preference/options** | Bid, ask, IV (column `vol`, renamed `iv`), greeks, ~3 expiries 2–7 weeks out, about 2019 onward | No open interest, no underlying. Pull only our tickers via SQL API if the DB is large |
+| S1 | ~~philippdubach/options-data~~ | **Gone.** Its host and repo went offline in 2026 (lambdaclass `data/DATA_NOTICE.md`); a 404 on emci's first run confirmed it. The 104-symbol single-stock set is lost | Found 2026-12-09 on emci's first real run |
+| S2 | **lambdaclass/options_portfolio_backtester release data-v1** (primary for ETFs) | SPY, QQQ, IWM options + underlying, 2008–2025: bid, ask, volume, open interest, IV, greeks | The surviving copy of philippdubach's ETF files; research and educational use only. Underlying is NOT in the options file: join by date on the raw close. Second mirror if this one vanishes: anahatsingh-ui/options-dataset-hist (same data, MIT, yearly files) |
+| S3 | **DoltHub post-no-preference/options** (primary for single stocks) | Bid, ask, IV (column `vol`, renamed `iv`), greeks, ~3 expiries 2–7 weeks out, about 2019 onward | No open interest, no option volume, no underlying. Pull only our tickers via SQL API if the DB is large. This is now the ONLY free single-stock options source, so 30–45 day contracts are thin until the data check (8c) says BUY |
 | S4 | **DoltHub post-no-preference/stocks** | Raw daily OHLCV + split and dividend tables | Build split/dividend-adjusted OHLCV ourselves |
 | S5 | **DoltHub post-no-preference/earnings** | Report dates, EPS reported vs expected, mostly 2020 onward | |
 
-**Cross-check of adjusted closes:** against S1's `adjusted_close` where S1 has the ticker (independent source). yfinance is used **only** for tickers S1 lacks, as a validation read: never stored, never a feature. (Crowd Signal's plan otherwise says no yfinance; this is a logged, check-only exception.)
+**Cross-check of adjusted closes:** against the lambdaclass underlying files for SPY/QQQ/IWM, and yfinance for everything else, as a validation read only: never stored, never a feature (emci-approved check-only exception).
 
-**Open interest features:** only where real OI exists (S1/S2). Never estimated for S3 rows.
+**Open interest features:** only where real OI exists (S2: SPY/QQQ/IWM). Never estimated for S3 rows.
 
 ## Tickers
-SPY, QQQ, IWM + every US-listed name in Stock-Desk-Watch-List-v3 (layers L0–L11, story names, Rocket Watch). Context-ring foreign/private names are skipped and logged. Plus the **control group**: each year, the top 10 S1 symbols by options volume that are NOT on the map. Tickers with no data in a source are logged, never fatal.
+SPY, QQQ, IWM + every US-listed name in Stock-Desk-Watch-List-v3 (layers L0–L11, story names, Rocket Watch). Context-ring foreign/private names are skipped and logged. Plus the **control group**: each year, the top 10 names NOT on the map by average daily stock dollar volume (DoltHub stocks) that also have DoltHub options that year. (Was: by options volume from S1; S1 is gone and DoltHub has no option volume.) Tickers with no data in a source are logged, never fatal.
 
 ## History tiers (computed from the data, stored in a `tickers` table, shown in the report)
 - **FULL:** 3+ years of clean daily stock data AND options data inside the training window.
@@ -71,7 +71,7 @@ Per ticker and source: tier, first date, last date, row count, missing trading d
 - **Done check:** `python crowd-data/check.py` passes on 3.11.
 - **emci checks after merge:** nothing to run; read config.yaml and confirm paths and tickers.
 
-### 1b — Options: S1 + S2  [Opus]
+### 1b — Options: S2 (lambdaclass)  [Opus]  — S1 dropped, host gone
 - **In scope:** downloader for S1 (every ticker on our list that S1 has, plus control-group candidates) and S2 (all release assets); raw backup; cleaner to the schema; underlying join by date; dte; fixture-based tests.
 - **Not in scope:** DoltHub, report, models.
 - **Files:** `crowd-data/sources/philippdubach.py`, `crowd-data/sources/lambdaclass.py`, `crowd-data/clean_options.py`, `crowd-data/tests/**`, `crowd-data/tests/fixtures/**` (tiny synthetic files only), HANDOFF.md.

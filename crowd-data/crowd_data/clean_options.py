@@ -22,7 +22,7 @@ _PA_TYPES = {
 }
 ARROW_SCHEMA = pa.schema([(c, _PA_TYPES[t]) for c, t in OPTIONS_COLUMNS.items()])
 
-# Raw column name -> clean column name. Covers philippdubach and its lambdaclass copy.
+# Raw column name -> clean column name. Covers the lambdaclass files (philippdubach's original layout).
 RAW_ALIASES = {
     "symbol": "ticker", "underlying": "ticker", "underlying_symbol": "ticker",
     "expiration": "expiry", "expiration_date": "expiry", "exdate": "expiry",

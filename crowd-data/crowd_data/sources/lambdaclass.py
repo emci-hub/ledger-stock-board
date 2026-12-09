@@ -1,8 +1,9 @@
-"""Source S2: lambdaclass/options_portfolio_backtester release data-v1 (SPY, QQQ, IWM).
+"""Source: lambdaclass/options_portfolio_backtester release data-v1 (SPY, QQQ, IWM, 2008-2025).
 
-A copy of philippdubach's files for the three ETFs (MIT per the release notes), kept as a backup
-because hosted datasets can disappear. The options file has no underlying price: it is joined
-from the matching <TICKER>_underlying.parquet by date.
+The surviving copy of philippdubach's options files, whose original host went offline in 2026
+(see the release's data/DATA_NOTICE.md). Redistributed for research and educational use only.
+Every raw asset is kept untouched. The options file has no underlying price: it is joined from the
+matching <TICKER>_underlying.parquet by date, on the raw close.
 """
 from __future__ import annotations
 

@@ -18,7 +18,6 @@ tiers:
   thin_sample_label: "thin sample"
 
 options_schema_source_priority:  # when two sources cover the same contract and day, models read the first
-  - philippdubach
   - lambdaclass
   - dolthub
 
@@ -56,19 +55,7 @@ options_store_start: "2017-01-01"   # clean store keeps options quotes from this
 clean_batch_rows: 1000000           # rows per batch when cleaning big files (keeps memory low)
 
 sources:
-  philippdubach:
-    base_url: "https://static.philippdubach.com/data/options"
-    files: [options.parquet, underlying.parquet]
-    # 104 symbols, 2008-01-02 to 2025-12-16 (checked 2026-12-09). Lower case, as the host uses.
-    symbols: [aapl, abbv, abt, acn, adbe, aig, amd, amgn, amt, amzn, avgo, axp, ba, bac, bk, bkng, blk,
-              bmy, brk.b, c, cat, cl, cmcsa, cof, cop, cost, crm, csco, cvs, cvx, de, dhr, dis, duk, emr,
-              fdx, gd, ge, gild, gm, goog, googl, gs, hd, hon, ibm, intu, isrg, iwm, jnj, jpm, ko, lin,
-              lly, lmt, low, ma, mcd, mdlz, mdt, met, meta, mmm, mo, mrk, ms, msft, nee, nflx, nke, now,
-              nvda, orcl, pep, pfe, pg, pltr, pm, pypl, qcom, qqq, rtx, sbux, schw, so, spg, spy, t, tgt,
-              tmo, tmus, tsla, txn, uber, unh, unp, ups, usb, v, vix, vz, wfc, wmt, xom]
-    # Non-map symbols are downloaded too: the rule-picked control group is chosen from them.
-    download_control_candidates: true
-    # Index symbols with no listed shares; options on them are not tradeable product signals.
-    skip: [vix]
+  # philippdubach/options-data (104 symbols) went offline in 2026; only its SPY/QQQ/IWM files survive,
+  # in the lambdaclass release below (now the primary copy). Single-stock options come from DoltHub (chunk 1d).
   lambdaclass:
     release_api: "https://api.github.com/repos/lambdaclass/options_portfolio_backtester/releases/tags/data-v1"

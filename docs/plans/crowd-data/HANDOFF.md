@@ -5,7 +5,7 @@
 |---|---|
 | Step 0 plan | done (approved 2026-12-09) |
 | 1a Scaffold, config, schema, tiers | done — fast check 17 passed (3.11) |
-| 1b Options S1 + S2 | done — fast check 24 passed (3.11) |
+| 1b Options (lambdaclass) | done — fast check 23 passed (3.11); philippdubach dropped (host gone) |
 | 1c Stocks S4 | not started |
 | 1d DoltHub options + earnings | not started |
 | 1e Checks, report, run_all | not started |
@@ -24,13 +24,16 @@
 
 - Requirements are minimum versions now (pandas kept below 3), so installing never downgrades other tools. Checked on pandas 2.3.3 / pyarrow 26 / requests 2.34: 24 passed.
 
+- 1b fix after emci's first real run: `static.philippdubach.com` returned 404. The original host and repo went offline in 2026 (lambdaclass DATA_NOTICE.md). The philippdubach adapter and its tests are deleted; lambdaclass is now primary for SPY/QQQ/IWM; DoltHub becomes the only free single-stock options source; the control-group rule now picks by stock dollar volume.
+
 ## emci checks (chunk 1b)
-After the 1a setup below, in PowerShell:
+In `crowd-work`, PowerShell:
 ```
-python crowd-data\fetch.py philippdubach --tickers NVDA
+git pull
+$env:CROWD_DATA_ROOT = "C:\Users\<you>\Desktop\stock\data"
 python crowd-data\fetch.py lambdaclass
 ```
-Expect an `NVDA: ... option rows` line, then SPY / QQQ / IWM lines. Files appear under your data folder in `store\options\`. The full `fetch.py philippdubach` run (all tickers) is many GB; run it when you have the disk space.
+About 1.3 GB. Expect `SPY: ... option rows`, then QQQ and IWM lines.
 
 ## emci checks (chunk 1a)
 On the PC, in the repo folder (PowerShell, one per line):

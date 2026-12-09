@@ -10,5 +10,18 @@
     "add": "FOUND",
     "avoid": "FOUND"
   },
-  "legacyVerdictRule": "A legacy long-term verdict is a signal, not a desk assessment: watch/add/avoid can only surface a stock as FOUND, ignore surfaces nothing. It never sets ASSESSING, WATCHING or RESOLVED, a tier, or a grade."
+  "legacyVerdictRule": "A legacy long-term verdict is a signal, not a desk assessment: watch/add/avoid can only surface a stock as FOUND, ignore surfaces nothing. It never sets ASSESSING, WATCHING or RESOLVED, a tier, or a grade.",
+  "proposalKinds": [
+    "band",
+    "rung",
+    "strike",
+    "expiry",
+    "method rule",
+    "other"
+  ],
+  "proposalMaxTextChars": 4000,
+  "approveScreen": {
+    "_note": "Phase 5 owner approve screen. Owner login (the owner password, never the family one) plus a same-origin request carrying this header.",
+    "header": "X-Desk-Approve"
+  }
 }

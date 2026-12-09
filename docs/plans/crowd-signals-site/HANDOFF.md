@@ -15,6 +15,8 @@ Plan: `docs/plans/crowd-core/PLAN.md` on branch `claude/crowd-core` (PR #36). St
 - `public/signals.html` + `signals.js`: health banner (data problems shown, never guessed), today's picks with odds line + 🔥 line + checker numbers, shadow trades and NO TRADE with reasons, track record (paper and backtest apart), wins and losses side by side, glossary.
 - `data/crowd-signal-example.json`: SYNTHETIC, for tests only.
 
+- Honesty check on /signals: closed tickets binned by the chance they stated (10-point bins) next to how often it happened, paper and backtest apart (`GET /api/signals/summary` → `calibration`). Auto-pause banner when the PC run says picks are paused (5 straight losing picks or calibration drift).
+
 ## emci checks (after merge, once PR #33 is merged)
 1. On Render, add env `CROWD_SIGNAL_SYNC_TOKEN` (any long random string). On the PC, the same value:
 ```

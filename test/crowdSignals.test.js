@@ -158,3 +158,15 @@ test("track record keeps paper and backtest apart and counts shadows separately"
   assert.equal(g.paper.noTrade, 1);
   assert.equal(g.backtest.trades, 1);
 });
+
+test("honesty check bins stated chances against what happened", () => {
+  const t = (said, ret, result) => ({ origin: "paper", call: "CALL", status: "closed",
+    odds: { double: said, breakeven: 50 }, outcome: { return_pct: ret, result } });
+  const c = crowd.calibration([t(31, 120, "target"), t(35, -60, "stop"), t(38, 10, "timeout"), t(95, 150, "target"),
+    { origin: "paper", call: "NO TRADE" }, { ...t(30, 0, "x"), status: "open" }]);
+  const dbl = c.paper.double;
+  assert.deepEqual(dbl.map((r) => r.bin), ["30-40", "90-100"]);
+  assert.equal(dbl[0].n, 3);
+  assert.equal(dbl[0].actual, 33.3);
+  assert.equal(c.paper.breakeven[0].actual, 75);
+});

@@ -75,6 +75,16 @@
     }).join("");
   }
 
+  function calTable(cal) {
+    const groups = Object.entries(cal || {});
+    if (!groups.length) return "";
+    const NAMES = { breakeven: "Clears breakeven", double: "Doubles" };
+    return `<h3>Honesty check</h3><p class="muted">When a ticket says X%, it should happen about X% of the time.</p>` +
+      groups.map(([g, lines]) => Object.entries(lines).map(([line, rows]) => `<h4>${g === "backtest" ? "Backtest" : "Live paper"} · ${esc(NAMES[line] || line)}</h4>
+        <table class="sig"><thead><tr><th>Said</th><th>Cases</th><th>Said on average</th><th>Happened</th></tr></thead><tbody>${rows
+          .map((r) => `<tr><td>${esc(r.bin)}%</td><td>${r.n}</td><td>${pct(r.statedAvg, 1)}</td><td>${pct(r.actual, 1)}</td></tr>`).join("")}</tbody></table>`).join("")).join("");
+  }
+
   function list(rows) {
     if (!rows.length) return `<p class="muted">None yet.</p>`;
     return rows.map((t) => `<div class="muted">${esc(t.signal_date)} ${esc(t.ticker)} ${esc(t.call)} · ${esc(t.outcome.result)} <b class="${t.outcome.return_pct > 0 ? "gain" : "loss"}">${signed(t.outcome.return_pct)}</b>${t.note ? ` · “${esc(t.note)}”` : ""}</div>`).join("");
@@ -92,8 +102,10 @@
       banner.textContent = "No signal runs yet. They appear here after the first push from the research PC.";
     } else {
       const probs = Object.entries((run.health && run.health.data_problems) || {});
-      banner.className = `sig-banner${probs.length ? " bad" : ""}`;
+      const pause = (run.health && run.health.pause) || null;
+      banner.className = `sig-banner${probs.length || (pause && pause.paused) ? " bad" : ""}`;
       banner.innerHTML = `Last run <b>${esc(run.asOf)}</b> · model ${esc(run.modelVersion || NA)} · received ${esc(run.receivedAt)}` +
+        (pause && pause.paused ? `<br><b>Auto-paused</b>: ${esc(pause.reasons.join("; "))}. No picks until you review (tickets are still logged as shadow trades).` : "") +
         (probs.length ? `<br><b>Data problem</b> (no signals for these, never a guess): ${probs.map(([k, v]) => `${esc(k)}: ${esc(v.join("; "))}`).join(" · ")}` : "");
     }
     const tickets = data.tickets || [];
@@ -101,7 +113,7 @@
     const picks = latest.filter((t) => t.judge && t.judge.picked);
     $("picks").innerHTML = picks.length ? picks.map(card).join("") : `<p class="muted">NO TRADE today.</p>`;
     $("shadows").innerHTML = shadowTable(tickets.filter((t) => !(t.judge && t.judge.picked)).slice(0, 100));
-    $("record").innerHTML = record(summary.groups);
+    $("record").innerHTML = record(summary.groups) + calTable(summary.calibration);
     const closed = tickets.filter((t) => t.judge && t.judge.picked && t.outcome && Number.isFinite(t.outcome.return_pct));
     $("wins").innerHTML = list(closed.filter((t) => t.outcome.return_pct > 0).slice(0, 30));
     $("losses").innerHTML = list(closed.filter((t) => t.outcome.return_pct <= 0).slice(0, 30));

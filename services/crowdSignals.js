@@ -226,4 +226,40 @@ function trackRecord(tickets) {
   return groups;
 }
 
-module.exports = { RUN_SCHEMA, CrowdSignalError, validateRun, ensureTables, saveRun, listTickets, latestRun, trackRecord };
+/**
+ * Honesty check: tickets grouped by the chance they stated (10-point bins), next to how often it happened.
+ * Only closed CALL/PUT tickets with a stated chance. Paper and backtest stay apart.
+ */
+const CAL_LINES = {
+  breakeven: (o) => o.return_pct > 0,
+  double: (o) => o.result === "target",
+};
+function calibration(tickets) {
+  const out = {};
+  for (const t of tickets) {
+    if (t.call === "NO TRADE" || t.status === "open" || !t.outcome || !Number.isFinite(t.outcome.return_pct)) continue;
+    const g = (out[t.origin || "paper"] ||= {});
+    for (const [line, hit] of Object.entries(CAL_LINES)) {
+      const said = t.odds && Number(t.odds[line]);
+      if (!Number.isFinite(said)) continue;
+      const lo = Math.min(90, Math.floor(said / 10) * 10);
+      const key = `${lo}-${lo + 10}`;
+      const b = ((g[line] ||= {})[key] ||= { n: 0, statedSum: 0, hits: 0 });
+      b.n += 1;
+      b.statedSum += said;
+      if (hit(t.outcome)) b.hits += 1;
+    }
+  }
+  for (const g of Object.values(out)) {
+    for (const [line, bins] of Object.entries(g)) {
+      g[line] = Object.entries(bins)
+        .sort(([a], [b]) => parseInt(a, 10) - parseInt(b, 10))
+        .map(([bin, b]) => ({ bin, n: b.n, statedAvg: Math.round((b.statedSum / b.n) * 10) / 10,
+          actual: Math.round((b.hits / b.n) * 1000) / 10 }));
+    }
+  }
+  return out;
+}
+
+module.exports = { RUN_SCHEMA, CrowdSignalError, validateRun, ensureTables, saveRun, listTickets, latestRun, trackRecord,
+  calibration };

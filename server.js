@@ -928,7 +928,8 @@ app.get("/api/signals", async (req, res) => {
 app.get("/api/signals/summary", async (req, res) => {
   try {
     const tickets = await crowdSignals.listTickets({ limit: 2000 });
-    return res.json({ paperOnly: true, groups: crowdSignals.trackRecord(tickets) });
+    return res.json({ paperOnly: true, groups: crowdSignals.trackRecord(tickets),
+      calibration: crowdSignals.calibration(tickets) });
   } catch (err) {
     console.error("[GET /api/signals/summary]", err.message);
     return res.status(500).json({ error: "Track record is unavailable right now." });

@@ -45,3 +45,5 @@
 .advice.ui-banner { display: block; }
 .desk .ui-section { margin-top: 6px; }
 @media (max-width: 720px) { .desk .d-rows [data-label]::before { display: none; } }
+.desk .d-arena { background: linear-gradient(120deg, rgba(62,224,255,.12), rgba(255,95,162,.10)); border-color: rgba(255,198,92,.45); }
+.desk .d-arena-title { font-size: var(--ui-fs-lg, 20px); font-weight: 700; color: var(--ink-bright); }

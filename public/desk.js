@@ -106,6 +106,8 @@
       ]),
       b.lastResort ? el("p", { cls: "ui-sub", text: b.lastResort.reason }) : null,
     ]));
+    root.appendChild(el("div", { id: "arena-teaser" }));
+    arenaTeaser();
     if (!b.hot.length) {
       root.appendChild(el("div", { cls: "ui-empty" }, [el("b", { text: "No stocks on the board yet." }), "A stock joins when its assessment record lands."]));
     } else {
@@ -128,6 +130,47 @@
         el("div", { text: "Advice only. The desk never places trades." }),
       ]),
     ])]));
+  }
+
+  /* Owner-only teaser for the Crowd Signal risk tier arena (/signals). Shows the scoreboard's leading tier and
+     YOLO as pushed; it ranks nothing new. Family logins never see it (the /signals APIs are owner-only too). */
+  var TIER_ICON = { Low: "🛡", Medium: "⚖️", High: "🎲", YOLO: "🚀" };
+  function signedPct(v) { return typeof v === "number" && isFinite(v) ? (v > 0 ? "+" : "") + v.toFixed(1) + "%" : "unavailable"; }
+  function arenaTeaser() {
+    var slot = document.getElementById("arena-teaser");
+    if (!slot || !window.fetch) return;
+    fetch("/api/session", { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (s) {
+        if (!s || s.role !== "owner") return null;
+        return fetch("/api/signals/summary", { headers: { Accept: "application/json" } }).then(function (r) { return r.ok ? r.json() : {}; });
+      })
+      .then(function (sum) {
+        if (!sum) return;
+        var sb = sum.scoreboard || {};
+        var sp = (sb.specialists || []).filter(function (x) { return (x.risk_tiers || []).length; })[0];
+        var hint = [];
+        if (sp) {
+          var rows = sp.risk_tiers.filter(function (r) { return typeof r.expectancy_pct === "number"; });
+          var lead = rows.filter(function (r) { return r.tier !== "YOLO"; }).sort(function (a, b) { return b.expectancy_pct - a.expectancy_pct; })[0];
+          var yolo = rows.filter(function (r) { return r.tier === "YOLO"; })[0];
+          if (lead) hint.push(el("span", { cls: "ui-pill is-ok", text: "🧠 " + (TIER_ICON[lead.tier] || "") + " " + lead.tier + " leads " + signedPct(lead.expectancy_pct) + "/bet" }));
+          if (yolo) hint.push(el("span", { cls: "ui-pill is-bad", text: "🎯🚀 YOLO " + signedPct(yolo.expectancy_pct) + "/bet" }));
+          hint.push(el("span", { cls: "ui-pill", text: "📚 test years · ⏱ " + (sp.name === "expiry_7_14" ? "7–14 days" : sp.name === "expiry_30_45" ? "30–45 days" : sp.name) }));
+          if (sb.sample) hint.push(el("span", { cls: "ui-pill is-warn", text: "🧪 SAMPLE" }));
+        } else {
+          hint.push(el("span", { cls: "ui-pill", text: "No tier bets yet" }));
+        }
+        slot.appendChild(el("a", { cls: "ui-card d-arena", href: "/signals#h-arena" }, [
+          el("div", { cls: "ui-card-head" }, [
+            el("div", { cls: "d-arena-title", text: "🏟 Risk tier arena" }),
+            el("span", { cls: "ui-pill is-info", text: "Owner · open on Signals →" }),
+          ]),
+          el("div", { cls: "ui-meta", text: "Brain vs darts: do the 🛡 ⚖️ 🎲 tiers beat 🚀 YOLO, which bets every signal blind? Paper only." }),
+          el("div", { cls: "ui-row-wrap" }, hint),
+        ]));
+      })
+      .catch(function () { /* teaser is optional */ });
   }
 
   fetch("/api/desk-board", { headers: { Accept: "application/json" } })

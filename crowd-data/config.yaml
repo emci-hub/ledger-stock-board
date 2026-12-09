@@ -100,6 +100,12 @@ crosscheck:
   random_seed: 20261209   # fixed so a re-run checks the same dates
   # Reference: lambdaclass underlying (SPY/QQQ/IWM) where present, else yfinance as a check-only read.
 
+alphavantage:            # backup earnings source when DoltHub can't be reached (fetch.py earnings-av)
+  api: "https://www.alphavantage.co/query"
+  key_env: ALPHA_VANTAGE_API_KEY  # same variable as the site; never stored
+  max_per_minute: 5
+  daily_budget: 10        # research slice of the site's 25/day (rev 18); reruns continue the next day
+
 earnings:
   max_days_period_to_report: 120   # a report date is matched to the latest fiscal period that ended within this many days before it
 

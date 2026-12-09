@@ -37,11 +37,18 @@ dolt clone --depth 1 post-no-preference/stocks C:\Users\<you>\Desktop\stock\dolt
 python crowd-data\fetch.py stocks --clone-dir C:\Users\<you>\Desktop\stock\dolt-stocks
 ```
 
-## Earnings dates (chunk 1d)
+## Earnings dates
+Three ways, same result in `store\earnings\`:
 ```
 python crowd-data\fetch.py earnings
+dolt clone --depth 1 post-no-preference/earnings C:\Users\<you>\Desktop\stock\dolt-earnings
+python crowd-data\fetch.py earnings --clone-dir C:\Users\<you>\Desktop\stock\dolt-earnings
+$env:ALPHA_VANTAGE_API_KEY = "<the site's Alpha Vantage key>"
+python crowd-data\fetch.py earnings-av
 ```
-DoltHub report dates plus EPS reported vs estimate, joined to the matching fiscal period. A few requests. Writes `<data_root>\store\earnings\<TICKER>.parquet`.
+The first uses DoltHub's website (can be refused when busy), the second a small local copy, the third Alpha Vantage (10 tickers a day so the site keeps its quota; run it again each day until done). Report time missing means unknown, never guessed.
+
+If DoltHub refuses the splits/dividends lookup during `fetch.py stocks`, add `--splits-clone-dir <your dolt-stocks folder>`.
 
 ## Single-stock options (chunk 1d)
 DoltHub's option table holds hundreds of rows per ticker per day, so the SQL API would take most of a day. A local copy is much faster:

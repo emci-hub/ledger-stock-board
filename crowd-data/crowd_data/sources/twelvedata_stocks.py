@@ -32,8 +32,10 @@ SOURCE = "twelvedata"
 class Budget:
     """Rolling per-minute window + a per-day credit count kept in raw/twelvedata/usage.json."""
 
-    def __init__(self, cfg: dict, path: Path, clock=time.monotonic, sleep=time.sleep, today=None):
-        t = cfg["twelvedata"]
+    def __init__(self, cfg: dict, path: Path, clock=time.monotonic, sleep=time.sleep, today=None,
+                 section: str = "twelvedata"):
+        t = cfg[section]
+        self.name = section
         self.per_min, self.per_day = t["max_per_minute"], t["daily_budget"]
         self.path, self.clock, self.sleep = path, clock, sleep
         self.day = str(today or date.today())
@@ -46,7 +48,7 @@ class Budget:
 
     def take(self) -> None:
         if self.left() <= 0:
-            raise RuntimeError(f"Twelve Data research budget used up for today ({self.per_day}); run again tomorrow")
+            raise RuntimeError(f"{self.name} research budget used up for today ({self.per_day}); run again tomorrow")
         while True:
             now = self.clock()
             while self.hits and now - self.hits[0] >= 60:

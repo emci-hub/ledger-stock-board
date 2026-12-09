@@ -8,7 +8,7 @@
 | 1b Options (lambdaclass) | done — fast check 23 passed (3.11); philippdubach dropped (host gone) |
 | 1c Stocks S4 | done — fast check 31 passed (3.11); fixed after first real run (API timeout) |
 | 1d DoltHub options + earnings | done — fast check 37 passed (3.11) |
-| 1e Checks, report, run_all | not started |
+| 1e Checks, report, run_all | done — fast check 41 passed (3.11) |
 | 1f Training scaffold | blocked: needs strategies a–g (not in any earlier chat or project file) |
 
 ## Done
@@ -34,6 +34,16 @@
 
 - 1d: `crowd_data/sources/dolthub_options.py` (local `dolt` clone reader, recommended; or SQL API reader at one day per request; both date-first; raw kept per year, finished years skipped; `vol` renamed `iv`; open interest and volume stay null; underlying joined from the stocks store on raw close), `crowd_data/sources/dolthub_earnings.py` (earnings_calendar + eps_history joined by latest fiscal period within 120 days; surprise and surprise %), `write_clean` shared cleaner, symbol-list halving on RowLimit for small tables, `fetch.py earnings|options --clone-dir`, 6 tests. Table layouts confirmed live 2026-12-09: option_chain keyed (date, act_symbol, expiration, strike, call_put); earnings_calendar (act_symbol, date, when); eps_history (act_symbol, period_end_date, reported, estimate).
 - 1d decision: options default to a local `dolt clone --depth 1` because the SQL API would need tens of thousands of requests (hundreds of rows per ticker per day). The API path stays as a resumable fallback. Source name in the store is `dolthub_options`.
+
+- 1e: `crowd_data/checks.py` (NYSE calendar via exchange_calendars; missing days; per source rows, days, days inside the training window with the holdout excluded, expiries per day, bid=0 %, crossed %, stale % = same bid/ask 5+ days running), `crowd_data/report.py` (data_report.md: tiers, stocks, options, cross-check, tier changes, skipped, flags, missing-by-design), `run_all.py` (download → check → tier → report; a failed download does not stop the report), tier table `store/tickers.parquet` and append-only `store/tier_log.parquet`, 4 tests.
+
+## emci checks (chunk 1e)
+Once the downloads are done (venv active, in `crowd-work`, after `git fetch origin` + `git checkout origin/claude/crowd-data-plan`):
+```
+python -m pip install -r crowd-data\requirements.txt
+python crowd-data\run_all.py --skip-download
+```
+Open `reports\data_report.md` in your data folder.
 
 ## emci checks (chunk 1d)
 After `fetch.py stocks` finishes, in `crowd-work` (venv active):
@@ -79,7 +89,7 @@ python crowd-data\check.py
 Set `data_root` to a folder outside the repo, then expect `17 passed`.
 
 ## Next
-- Chunk 1e (checks, data_report.md, tiers from data, run_all.py).
+- Chunk 1f (training scaffold).
 
 ## Later (ideas, not in scope)
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

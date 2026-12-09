@@ -43,3 +43,10 @@ cd crowd-work
 python crowd-data\fetch.py options --clone-dir C:\Users\<you>\Desktop\stock\dolt-options
 ```
 Open a new PowerShell after installing Dolt. The clone can be tens of GB: check free disk space first. `--depth 1` skips the database's change history. Run `stocks` first so the underlying close can be joined. Without `--clone-dir` it falls back to the SQL API (slow, but it resumes by year). Later, `cd dolt-options` then `dolt pull` updates the copy.
+
+## Everything in one command (chunk 1e)
+```
+python crowd-data\run_all.py --clone-dir C:\Users\<you>\Desktop\stock\dolt-options
+python crowd-data\run_all.py --skip-download
+```
+Downloads (skipping what's already there), checks, tags each ticker FULL / PARTIAL / NEW / NO_DATA, logs tier changes, and writes `<data_root>\reports\data_report.md`.

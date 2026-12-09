@@ -89,3 +89,8 @@ crosscheck:
 
 earnings:
   max_days_period_to_report: 120   # a report date is matched to the latest fiscal period that ended within this many days before it
+
+checks:
+  calendar: XNYS                  # NYSE trading days
+  calendar_start: "2016-01-01"
+  stale_quote_days: 5             # same bid and ask on the same contract this many trading days in a row = stale

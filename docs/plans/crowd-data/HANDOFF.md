@@ -189,6 +189,9 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - `signal_run.py --date latest` and `push_signals.py --date latest` use the newest quote day in the store. daily_run.ps1 uses them, and with -Push also pushes reports/scoreboard.json.
 - setup_schedule.ps1 `-OptionsCloneDir` passes the dolt clone to the daily run (checks for a .dolt folder). Untested on Windows from here. `dolt pull` on a `--depth 1` clone is unverified: test by hand first.
 
+## Risk tiers (1v, 2026-12-09)
+- RISK_TIERS.md. Dial `signals.tiers.enabled` (default off). Tickets get `risk_tier` (Low/Medium/High from config levels); every tiered ticket is a paper bet. train.py writes reports/tier_backtest.md and scoreboard tiers with a luck bar. /signals shows tiers per specialist + ticket icon (not visually checked).
+
 ## Later (ideas, not in scope)
 - Live tickets use the suite's winning engine (save the fitted model per run; ticket names its engine). Only after the suite picks a model on unseen years.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

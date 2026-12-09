@@ -7,6 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const NA = "unavailable";
+  const TIER_ICON = { Low: "🛡", Medium: "⚖️", High: "🎲" };
   const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
   const pct = (v, d = 0) => (num(v) == null ? NA : `${num(v).toFixed(d)}%`);
   const money = (v) => (num(v) == null ? NA : `$${num(v).toFixed(2)}`);
@@ -85,6 +86,7 @@
             <span class="ui-pill is-info">⏱ ${specName(t.specialist)}</span>
             ${p.label ? `<span class="ui-pill" title="How much it usually moves">${p.label === "Mover" ? "⚡" : "🌊"} ${esc(p.label)}</span>` : ""}
             ${t.judge && t.judge.conflict ? `<span class="ui-pill is-warn" title="Another specialist pointed the other way">⚠ conflict</span>` : ""}
+            ${t.risk_tier ? `<span class="ui-pill" title="Risk tier (paper bet)">${TIER_ICON[t.risk_tier] || ""} ${esc(t.risk_tier)} risk</span>` : ""}
           </div>
         </div>
       </div>
@@ -118,7 +120,7 @@
       <div class="ui-rows-head"><span>Ticker</span><span>Call</span><span>Expiry</span><span>Setup</span><span>Odds</span><span>Why not picked</span></div>
       ${rows.map((t) => `<div class="ui-rows-row">
         <strong data-label="Ticker" style="font-size:var(--ui-fs-md)">${esc(t.ticker)}</strong>
-        <span data-label="Call">${callPill(t.call)}${t.judge && t.judge.conflict ? ` <span title="conflict">⚠</span>` : ""}</span>
+        <span data-label="Call">${callPill(t.call)}${t.judge && t.judge.conflict ? ` <span title="conflict">⚠</span>` : ""}${t.risk_tier ? ` <span title="${esc(t.risk_tier)} risk tier">${TIER_ICON[t.risk_tier] || ""}</span>` : ""}</span>
         <span data-label="Expiry">${specName(t.specialist)}</span>
         <span data-label="Setup">${stratName(t.strategy)}</span>
         <span data-label="Doubles" class="ui-mono">${pct(t.odds && t.odds.double)}<span class="ui-muted"> · n ${esc((t.odds && t.odds.n) ?? 0)}</span></span>
@@ -201,7 +203,27 @@
       <div class="ui-tile ${num(t.expectancy_pct) > 0 ? "is-good" : num(t.expectancy_pct) < 0 ? "is-bad" : ""}"><small>Per trade</small><b>${signed(t.expectancy_pct)}</b><span>expected, after costs</span></div>
     </div>`;
   }
-  function scoreboardHtml(board, live) {
+  /* Risk tiers (paper forever): test-year backtest beside the live paper record per tier. Never mixed. */
+  const TIER_VERDICT = { "passes luck check": "is-ok", "positive, could be luck": "is-warn", "not paying": "is-bad", "still learning": "" };
+  function tiersHtml(sp, liveTiers, luck) {
+    const rows = sp.risk_tiers || [];
+    const lv = (liveTiers || {})[sp.name] || {};
+    const names = rows.length ? rows.map((r) => r.tier) : Object.keys(lv);
+    if (!names.length) return "";
+    const byName = Object.fromEntries(rows.map((r) => [r.tier, r]));
+    return `<details class="ui-details"><summary>Risk tiers: ${names.map((n) => `${TIER_ICON[n] || ""} ${esc(n)}`).join(" · ")}</summary><div class="ui-details-body">
+      ${names.map((n) => {
+        const t = byName[n] || {};
+        const l = lv[n];
+        return `<div class="sig-feed-item"><div><strong>${TIER_ICON[n] || ""} ${esc(n)} risk</strong>
+          ${t.verdict ? `<span class="ui-pill ${TIER_VERDICT[t.verdict] || ""}">${esc(t.verdict)}</span>` : ""}
+          <div class="ui-muted ui-small">Test: ${esc(t.n ?? 0)} trades · ${pct(num(t.win_rate) == null ? null : t.win_rate * 100)} win · <b class="${tone(t.expectancy_pct)}">${signed(t.expectancy_pct)}</b> per trade${t.t != null ? ` · t ${esc(t.t)}` : ""}</div></div>
+          <span class="ui-mono">📝 Live: ${l ? `${pct(l.trades ? (l.wins / l.trades) * 100 : null)} of ${esc(l.trades)} · avg ${signed(l.avgReturnPct)}` : "no closed bets yet"}</span></div>`;
+      }).join("")}
+      ${luck ? `<p class="ui-muted ui-small">Luck bar: a tier needs t ≥ ${esc(luck.t_bar)} over ${esc(luck.rows)} tier rows. More tiers = higher bar. Paper only.</p>` : ""}
+    </div></details>`;
+  }
+  function scoreboardHtml(board, live, liveTiers) {
     if (!board || !Array.isArray(board.specialists)) {
       return `<div class="ui-empty"><b>No scoreboard yet.</b>It appears after <code>train.py</code> and <code>push_signals.py --scoreboard</code> on the research PC.</div>`;
     }
@@ -220,6 +242,7 @@
           <span class="ui-pill" title="0.5 = coin flip">Ranking (AUC) ${esc(sc.auc ?? NA)}</span><span class="ui-pill" title="Lower is better">Brier ${esc(sc.brier ?? NA)}</span></div>` : ""}
         <div class="ui-row-wrap ui-small"><span class="ui-pill is-ok">📝 Live paper: ${lv ? `${pct(lv.trades ? (lv.wins / lv.trades) * 100 : null)} of ${esc(lv.trades)} · avg ${signed(lv.avgReturnPct)}` : "no closed picks yet"}</span>
           <span class="ui-pill">Covers ${esc((sp.tickers || []).length)} stocks</span></div>
+        ${tiersHtml(sp, liveTiers, board.risk_tier_luck)}
         <details class="ui-details"><summary>Setups it trades (${strategies.length}) and stocks it covers</summary><div class="ui-details-body">
           ${strategies.map((x) => `<div class="sig-feed-item"><div><strong>${stratName(x.strategy)}</strong> ${badge(x.test, min)}
             <div class="ui-muted ui-small">${esc(x.job || "")}</div></div>
@@ -234,7 +257,8 @@
     originSeg(summaryCache.groups);
     $("record").innerHTML = record((summaryCache.groups || {})[origin]);
     $("honesty").innerHTML = honesty((summaryCache.calibration || {})[origin]);
-    $("scoreboard").innerHTML = scoreboardHtml(summaryCache.scoreboard, ((summaryCache.groups || {}).paper || {}).bySpecialist);
+    $("scoreboard").innerHTML = scoreboardHtml(summaryCache.scoreboard, ((summaryCache.groups || {}).paper || {}).bySpecialist,
+      ((summaryCache.groups || {}).paper || {}).byTier);
     const closed = ticketsCache.filter((t) => (t.origin || "paper") === origin && t.judge && t.judge.picked && t.outcome && num(t.outcome.return_pct) != null)
       .sort((a, b) => String(b.signal_date).localeCompare(String(a.signal_date)));
     $("wins").innerHTML = feed(closed.filter((t) => t.outcome.return_pct > 0));

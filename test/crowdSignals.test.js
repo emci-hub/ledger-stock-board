@@ -198,6 +198,18 @@ test("track record keeps paper and backtest apart and counts shadows separately"
   assert.equal(g.backtest.trades, 1);
 });
 
+test("risk tiers count every tiered bet, picked or shadow, per specialist", () => {
+  const t = (picked, ret, tier, result = "timeout") => ({
+    origin: "paper", call: "CALL", status: "closed", specialist: "expiry_30_45", judge: { picked }, risk_tier: tier,
+    outcome: { return_pct: ret, result },
+  });
+  const g = crowd.trackRecord([t(true, 100, "High", "target"), t(false, -40, "High"), t(false, 20, "Low"), t(true, 5, null)]);
+  const high = g.paper.byTier.expiry_30_45.High;
+  assert.deepEqual(high, { trades: 2, wins: 1, doubled: 1, avgReturnPct: 30 });
+  assert.equal(g.paper.byTier.expiry_30_45.Low.trades, 1);
+  assert.equal(g.paper.trades, 2);                                       // headline record unchanged
+});
+
 test("honesty check bins stated chances against what happened", () => {
   const t = (said, ret, result) => ({ origin: "paper", call: "CALL", status: "closed",
     odds: { double: said, breakeven: 50 }, outcome: { return_pct: ret, result } });

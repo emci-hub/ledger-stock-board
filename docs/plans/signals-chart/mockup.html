@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>MOCKUP — Signals pick chart</title>
+<link rel="stylesheet" href="../../../public/practice.css">
+<link rel="stylesheet" href="../../../public/theme.css">
+<link rel="stylesheet" href="../../../public/ui-kit.css">
+<style>
+  body{padding:18px 0;}
+  .sig-cols{display:grid;gap:var(--ui-gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));}
+  .sc-wrap{position:relative;}
+  .sc-chart{width:100%;height:auto;display:block;overflow:visible;font-family:var(--ui-mono);}
+  .sc-chart .proj{fill:rgba(59,130,246,.06);}
+  .sc-chart .z-win2{fill:rgba(34,197,94,.20);} .sc-chart .z-win{fill:rgba(34,197,94,.09);}
+  .sc-chart .z-meh{fill:rgba(234,179,8,.10);} .sc-chart .z-lose{fill:rgba(239,68,68,.12);}
+  .sc-chart .cone{fill:rgba(200,215,235,.10);stroke:rgba(200,215,235,.35);stroke-dasharray:2 4;}
+  .sc-chart .hist{fill:none;stroke:#e6edf6;stroke-width:2;}
+  .sc-chart .now{fill:#3ee0ff;}
+  .sc-chart .lvl{stroke-width:1.2;stroke-dasharray:5 4;}
+  .sc-chart .lvl.be{stroke:#e6edf6;} .sc-chart .lvl.k{stroke:rgba(230,237,246,.45);} .sc-chart .lvl.x2{stroke:#22c55e;}
+  .sc-chart path.path{fill:none;stroke-dasharray:4 4;stroke-linecap:round;}
+  .sc-chart .good{stroke:#22c55e;fill:#22c55e;} .sc-chart .messy{stroke:#eab308;fill:#eab308;} .sc-chart .bad{stroke:#ef4444;fill:#ef4444;}
+  .sc-chart text{stroke:none;font-size:11px;fill:#c5d0e0;} .sc-chart .muted{fill:#7f8ea6;} .sc-chart .big{font-size:12px;font-weight:700;fill:#f2f6fb;}
+  .sc-chart .tick{stroke:rgba(150,198,255,.12);}
+  .sc-legend{display:grid;gap:6px;margin-top:8px;}
+  .sc-leg{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:var(--ui-fs-sm);padding:6px 10px;border-radius:var(--ui-radius-sm);background:rgba(255,255,255,.03);}
+  .sc-leg i{width:12px;height:12px;border-radius:3px;display:inline-block;}
+  .sc-leg b{font-family:var(--ui-mono);}
+  .sc-pc{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));margin-top:10px;}
+  .sc-pc ul{margin:6px 0 0;padding-left:0;list-style:none;display:grid;gap:6px;font-size:var(--ui-fs-sm);}
+  .sc-pc li{display:grid;grid-template-columns:20px 1fr;gap:6px;}
+  .sc-pc h4{margin:0;font-size:var(--ui-fs-sm);letter-spacing:.06em;text-transform:uppercase;}
+  .sc-note{font-size:var(--ui-fs-xs);color:var(--muted);margin-top:8px;line-height:1.45;}
+  .sc-verdict{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .sc-mods{display:grid;gap:8px;margin-top:10px;}
+  .sc-mod{display:grid;grid-template-columns:22px 1fr;gap:8px;font-size:var(--ui-fs-sm);line-height:1.4;}
+  .sc-mod .sg{font-weight:800;font-family:var(--ui-mono);text-align:center;}
+  .sc-tag{font:700 10px/1 var(--ui-mono);padding:3px 6px;border-radius:5px;letter-spacing:.04em;vertical-align:1px;}
+  .sc-tag.real{background:rgba(34,197,94,.18);color:#4ade80;} .sc-tag.counted{background:rgba(59,130,246,.22);color:#93c5fd;}
+  .sc-tag.market{background:rgba(168,85,247,.22);color:#d8b4fe;} .sc-tag.flag{background:rgba(234,88,12,.25);color:#fdba74;}
+  .sc-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:10px 0 4px;}
+  h4.sc-h{margin:14px 0 0;font-size:var(--ui-fs-xs);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
+</style>
+</head>
+<body>
+<main class="ui-page">
+  <div class="ui-banner is-warn"><span class="ui-ico">🧪</span><div class="ui-banner-body"><b>MOCKUP with SAMPLE data.</b> Made-up tickets and made-up price history, to show the layout only.</div></div>
+  <h2 style="margin:18px 0 10px">Today's picks <span class="ui-pill is-warn">🧪 SAMPLE</span></h2>
+  <div class="sig-cols" id="cards"></div>
+</main>
+<script>
+(function(){
+"use strict";
+var NS="http://www.w3.org/2000/svg";
+function s(tag,a,t){var n=document.createElementNS(NS,tag);for(var k in a)n.setAttribute(k,a[k]);if(t!=null)n.textContent=t;return n;}
+function isNum(x){return typeof x==="number"&&isFinite(x);}
+function day(d){return Date.parse(d+"T12:00:00Z");}
+function $m(v){return "$"+v.toFixed(2);}
+function pct(v){return Math.round(v)+"%";}
+function fmtDay(d){return new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{timeZone:"UTC",month:"short",day:"numeric"});}
+
+/* --- the three scenario buckets: counted chances only, they add to 100 --- */
+function scenarios(o){
+  if(!o||!o.n||!isNum(o.double)||!isNum(o.lose_most))return null;
+  return [
+    {key:"good",name:"Good · doubles 🎯",chance:o.double,what:"sold at 2x before expiry"},
+    {key:"messy",name:"Messy · small win or loss",chance:Math.max(0,100-o.double-o.lose_most),what:"ended between"},
+    {key:"bad",name:"Bad · loses most",chance:o.lose_most,what:"lost most of the bet"}
+  ];
+}
+
+/* --- at-expiry levels: pure contract arithmetic --- */
+function levels(t){
+  var c=t.contract,k=t.checker,call=c.type==="C",e=k.entry_per_share;
+  return {call:call,strike:c.strike,be:k.breakeven_price,x2:call?c.strike+2*e:c.strike-2*e};
+}
+
+function draw(t,W){
+  var phone=W<520, H=phone?300:330, ml=phone?8:12, mr=phone?8:90, mt=22, mb=40;
+  var hist=t.chart.closes, L=levels(t), sc=scenarios(t.odds), now=t.signal_date, exp=t.contract.expiry;
+  var xNow=ml+(W-ml-mr)*(phone?0.42:0.5), xEnd=W-mr-(phone?60:0);
+  var sig=t.personality.iv*Math.sqrt(t.contract.dte/365)*t.underlying_close; // dial: implied cone
+  var vals=hist.map(function(h){return h.close;}).concat([L.strike,L.be,L.x2,t.underlying_close+sig,t.underlying_close-sig]);
+  var lo=Math.min.apply(null,vals),hi=Math.max.apply(null,vals),pad=(hi-lo)*0.1;lo-=pad;hi+=pad;
+  function y(v){return mt+(H-mt-mb)*(1-(v-lo)/(hi-lo));}
+  function x(d){var t0=day(hist[0].date);if(d<=now)return ml+(xNow-ml)*((day(d)-t0)/Math.max(1,day(now)-t0));return xNow+(xEnd-xNow)*((day(d)-day(now))/Math.max(1,day(exp)-day(now)));}
+  var svg=s("svg",{viewBox:"0 0 "+W+" "+H,width:W,height:H,class:"sc-chart",role:"img","aria-label":"Price history, then what has to happen by expiry"});
+  var top=mt,bot=H-mb,pw=xEnd-xNow;
+  svg.appendChild(s("rect",{x:xNow,y:top,width:pw,height:bot-top,class:"proj"}));
+  /* zones (projected side only) */
+  var zs=L.call?[[hi,L.x2,"z-win2"],[L.x2,L.be,"z-win"],[L.be,L.strike,"z-meh"],[L.strike,lo,"z-lose"]]
+               :[[lo,L.x2,"z-win2"],[L.x2,L.be,"z-win"],[L.be,L.strike,"z-meh"],[L.strike,hi,"z-lose"]];
+  zs.forEach(function(z){var a=y(z[0]),b=y(z[1]);svg.appendChild(s("rect",{x:xNow,y:Math.min(a,b),width:pw,height:Math.abs(b-a),class:z[2]}));});
+  /* cone */
+  var c=t.underlying_close;
+  svg.appendChild(s("path",{d:"M"+xNow+","+y(c)+" L"+xEnd+","+y(c+sig)+" L"+xEnd+","+y(c-sig)+" Z",class:"cone"}));
+  /* level lines */
+  [[L.x2,"x2","doubles "+$m(L.x2)],[L.be,"be","breakeven "+$m(L.be)],[L.strike,"k","strike "+$m(L.strike)]].forEach(function(l){
+    svg.appendChild(s("line",{x1:phone?xNow:ml,x2:xEnd,y1:y(l[0]),y2:y(l[0]),class:"lvl "+l[1]}));
+    svg.appendChild(s("text",{x:phone?xNow+4:ml+4,y:y(l[0])-4},l[2]));
+  });
+  svg.appendChild(s("text",{x:ml+2,y:top-8,class:"muted"},"REAL"));
+  svg.appendChild(s("text",{x:xNow+4,y:top-8,class:"muted"},"BY EXPIRY"));
+  /* history */
+  svg.appendChild(s("polyline",{points:hist.map(function(h){return x(h.date).toFixed(1)+","+y(h.close).toFixed(1);}).join(" "),class:"hist"}));
+  /* scenario paths: width = counted chance; end in their zone, not at a price target */
+  if(sc){
+    var ends={good:L.call?Math.max(L.x2,c+sig*0.9):Math.min(L.x2,c-sig*0.9),messy:(L.x2+L.strike)/2,bad:L.call?Math.min(L.strike,c-sig*0.6):Math.max(L.strike,c+sig*0.6)};
+    sc.forEach(function(b){
+      var ey=y(ends[b.key]);
+      svg.appendChild(s("path",{d:"M"+xNow+","+y(c)+" Q"+(xNow+pw*0.55)+","+y(c)+" "+(xEnd-4)+","+ey,class:"path "+b.key,"stroke-width":(1+b.chance/12).toFixed(1)}));
+      svg.appendChild(s("circle",{cx:xEnd-4,cy:ey,r:4,class:b.key}));
+      svg.appendChild(s("text",{x:xEnd+6,y:ey+4,class:"big "+b.key},pct(b.chance)+(phone?"":" "+b.key)));
+    });
+  }
+  svg.appendChild(s("circle",{cx:xNow,cy:y(c),r:5,class:"now"}));
+  svg.appendChild(s("text",{x:xNow-6,y:y(c)+20,"text-anchor":"end",class:"big"},"now "+$m(c)));
+  /* axis */
+  [[hist[0].date,fmtDay(hist[0].date)],[now,"today"],[exp,"expires "+fmtDay(exp)]].forEach(function(d,i){
+    var xx=x(d[0]);svg.appendChild(s("line",{x1:xx,x2:xx,y1:top,y2:bot,class:"tick"}));
+    svg.appendChild(s("text",{x:xx,y:bot+16,"text-anchor":i===0?"start":i===2?"end":"middle",class:"muted"},d[1]));
+  });
+  return svg;
+}
+
+function legend(t){
+  var sc=scenarios(t.odds),L=levels(t),col={good:"#22c55e",messy:"#eab308",bad:"#ef4444"};
+  var where={good:(L.call?"above ":"below ")+$m(L.x2)+" by expiry, or sold at 2x sooner",messy:"roughly "+$m(Math.min(L.strike,L.x2))+"–"+$m(Math.max(L.strike,L.x2)),bad:(L.call?"below ":"above ")+$m(L.strike)+" (the option ends worthless)"};
+  return '<div class="sc-legend">'+sc.map(function(b){return '<div class="sc-leg"><i style="background:'+col[b.key]+'"></i><span><b>'+b.name+'</b><br><span class="ui-muted">'+where[b.key]+'</span></span><b>'+pct(b.chance)+'</b></div>';}).join("")+'</div>';
+}
+
+function prosCons(t){
+  var o=t.odds,k=t.checker,c=t.contract,who=t.ticker,up=c.type==="C";
+  var pros=[],cons=[];
+  if(o.expected_profit_pct>0)pros.push(["📈","Past cases like this made <b>+"+o.expected_profit_pct.toFixed(1)+"%</b> on average after costs"]);
+  pros.push(["🎯","Doubled in <b>"+pct(o.double)+"</b> of "+o.n+" past cases"]);
+  if(k.spread_pct<=5)pros.push(["💧","Tight spread ("+k.spread_pct.toFixed(1)+"%): cheap to get in and out"]);
+  pros.push(["🛑","Most you can lose is the ticket: <b>"+$m(k.cost_per_contract)+"</b>"]);
+  cons.push(["📏","Needs "+who+" "+(up?"up ":"down ")+"<b>"+Math.abs(k.move_needed_pct).toFixed(1)+"%</b> to "+$m(k.breakeven_price)+" by "+fmtDay(c.expiry)+" just to break even"]);
+  cons.push(["💸","Lost most of the bet in <b>"+pct(o.lose_most)+"</b> of past cases"]);
+  if(k.tax_pct_of_premium>=50)cons.push(["⏳","Melts about "+$m(k.tax_per_day*100)+" a day while it waits"]);
+  cons.push(["🧪","Paper test says <b>NOT YET</b>: this edge isn't proven"]);
+  var li=function(r){return '<li><span>'+r[0]+'</span><span>'+r[1]+'</span></li>';};
+  return '<div class="sc-pc"><div class="ui-card" style="padding:12px"><h4 class="ui-gain">👍 Pros</h4><ul>'+pros.map(li).join("")+'</ul></div><div class="ui-card" style="padding:12px"><h4 class="ui-loss">👎 Cons</h4><ul>'+cons.map(li).join("")+'</ul></div></div>';
+}
+
+
+var SETUP={cp_volume_breakout:["Volume breakout","Options trading jumped way above normal"],cp_put_call_extreme:["Put/call fear extreme","The crowd bought puts at an extreme rate, which often snaps back"],cp_iv_spread:["Call-vs-put IV spread","Calls priced richer than puts (or the reverse)"]};
+function modifiers(t){
+  var o=t.odds,p=t.personality,c=t.contract,k=t.checker,st=SETUP[t.strategy]||[t.strategy,""];
+  var m=[];
+  m.push(["+","<b>"+st[0]+"</b> — signal <span class='sc-tag real'>REAL</span> "+st[1]+" on "+fmtDay(t.signal_date)]);
+  m.push([o.expected_profit_pct>0?"+":"−","<b>Track record</b> <span class='sc-tag counted'>COUNTED</span> "+o.n+" past cases ("+(o.basis==="strategy_direction"?"same setup, same direction":"wider group")+")"+(o.enough?"":" · too few to trust")]);
+  m.push([p.implied_move_pct>p.realized_move_pct?"−":"+","<b>"+(p.label==="Mover"?"⚡ Mover":"🌊 Steady")+"</b> <span class='sc-tag market'>MARKET</span> IV rank "+p.iv_rank_pct+"% · market prices "+p.implied_move_pct+"%/day vs "+p.realized_move_pct+"% it really moves"+(p.implied_move_pct>p.realized_move_pct?" (paying up for movement)":" (movement is cheap)")]);
+  m.push(["•","<b>"+({Low:"🛡",Medium:"⚖️",High:"🎲"}[t.risk_tier]||"")+" "+t.risk_tier+" risk tier</b> <span class='sc-tag counted'>COUNTED</span> where its double chance sits vs other past setups"]);
+  if(t.judge&&t.judge.conflict)m.push(["−","<b>⚠ Conflict</b> <span class='sc-tag real'>REAL</span> another expiry specialist pointed the other way"]);
+  if(k.spread_pct>5)m.push(["−","<b>Wide spread</b> <span class='sc-tag flag'>DATA</span> "+k.spread_pct.toFixed(1)+"% between bid and ask: the paper fill may be optimistic"]);
+  if(c.quote_date&&c.quote_date<t.signal_date)m.push(["−","<b>Old quote</b> <span class='sc-tag flag'>DATA</span> price is from "+fmtDay(c.quote_date)]);
+  return '<h4 class="sc-h">What moved this pick</h4><div class="sc-mods">'+m.map(function(r){return '<div class="sc-mod"><span class="sg '+(r[0]==="+"?"ui-gain":r[0]==="−"?"ui-loss":"ui-muted")+'">'+r[0]+'</span><span>'+r[1]+'</span></div>';}).join("")+'</div>';
+}
+function strip(t){var o=t.odds;return '<div class="sc-strip"><div class="ui-tile"><small>Doubles</small><b>'+pct(o.double)+'</b><span>of '+o.n+' cases</span></div><div class="ui-tile '+(o.expected_profit_pct>0?"is-good":"is-bad")+'"><small>Avg after costs</small><b>'+(o.expected_profit_pct>0?"+":"")+o.expected_profit_pct.toFixed(1)+'%</b><span>per past case</span></div><div class="ui-tile"><small>Can lose</small><b>'+$m(t.checker.cost_per_contract)+'</b><span>max, 1 contract</span></div></div>';}
+function card(t){
+  var c=t.contract;
+  return '<article class="ui-card is-hot is-sample"><div class="ui-card-head"><div class="ui-stack" style="gap:6px">'+
+    '<div class="ui-ticker">'+t.ticker+' <span class="ui-pill is-lg '+(t.call==="CALL"?"is-call":"is-put")+'">'+(t.call==="CALL"?"▲ ":"▼ ")+t.call+'</span> <span class="ui-pill is-warn">🧪 SAMPLE</span></div>'+
+    '<div class="sc-verdict"><span class="ui-pill is-info">$'+c.strike+' '+(c.type==="C"?"call":"put")+' · expires '+fmtDay(c.expiry)+'</span><span class="ui-pill is-warn" title="Coach verdict">📝 Paper only · NOT YET</span></div>'+
+    '</div></div>'+strip(t)+'<h4 class="sc-h">Where '+t.ticker+' has to go, and how past cases ended</h4>'+
+    '<div class="sc-wrap" data-id="'+t.id+'"></div>'+legend(t)+
+    '<div class="sc-note">Chances are counted from '+t.odds.n+' past paper cases of this setup, not a forecast. The lines are the contract math at expiry. Grey wedge: the range the options market prices in (about 2 times in 3). Paths show which zone, not a price target.</div>'+
+    modifiers(t)+'<h4 class="sc-h">Pros and cons</h4>'+prosCons(t)+'</article>';
+}
+
+/* sample history: deterministic made-up walk, clearly SAMPLE */
+function walk(end,days,drift,vol,seed){var out=[],p=end,d=new Date("2026-12-08T12:00:00Z"),r=seed;var arr=[];for(var i=0;i<days;i++){arr.push({date:d.toISOString().slice(0,10),close:+p.toFixed(2)});r=(r*9301+49297)%233280;p=p/(1+drift+vol*(r/233280-0.5));do{d.setUTCDate(d.getUTCDate()-1);}while(d.getUTCDay()===0||d.getUTCDay()===6);}return arr.reverse();}
+var T=[
+ {id:"a",ticker:"NVDA",strategy:"cp_volume_breakout",risk_tier:"Low",judge:{conflict:false},call:"CALL",signal_date:"2026-12-08",underlying_close:182.4,personality:{iv:0.46,label:"Mover",iv_rank_pct:38,implied_move_pct:2.9,realized_move_pct:2.6},
+  contract:{expiry:"2027-01-15",strike:190,type:"C",dte:38},
+  checker:{entry_per_share:6.3565,cost_per_contract:635.65,breakeven_price:196.3565,move_needed_pct:7.65,spread_pct:4.02,tax_pct_of_premium:100,tax_per_day:0.1671},
+  odds:{basis:"strategy_direction",enough:true,n:142,breakeven:47.2,double:21.8,lose_most:38,expected_profit_pct:8.4},chart:{closes:walk(182.4,30,0.003,0.05,7)}},
+ {id:"b",ticker:"XLE",strategy:"cp_put_call_extreme",risk_tier:"Medium",judge:{conflict:true},call:"PUT",signal_date:"2026-12-08",underlying_close:88.1,personality:{iv:0.24,label:"Steady",iv_rank_pct:71,implied_move_pct:1.1,realized_move_pct:1.4},
+  contract:{expiry:"2027-01-22",strike:86,type:"P",dte:45},
+  checker:{entry_per_share:1.42,cost_per_contract:142,breakeven_price:84.58,move_needed_pct:-4.0,spread_pct:6.3,tax_pct_of_premium:100,tax_per_day:0.0316},
+  odds:{basis:"strategy",enough:true,n:51,breakeven:41,double:18,lose_most:44,expected_profit_pct:3.1},chart:{closes:walk(88.1,30,-0.002,0.03,3)}}
+];
+var box=document.getElementById("cards");box.innerHTML=T.map(card).join("");
+function render(){document.querySelectorAll(".sc-wrap").forEach(function(w){var t=T.filter(function(x){return x.id===w.dataset.id;})[0];w.innerHTML="";w.appendChild(draw(t,w.clientWidth));});}
+render();window.addEventListener("resize",render);
+})();
+</script>
+</body>
+</html>

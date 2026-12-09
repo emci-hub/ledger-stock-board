@@ -139,7 +139,7 @@ a.ui-card:hover,.ui-card.is-hot:hover{transform:translateY(-2px);box-shadow:var(
 .ui-meters{display:grid;gap:9px;}
 .ui-meter{display:grid;gap:5px;}
 .ui-meter-top{display:flex;justify-content:space-between;gap:8px;font-size:var(--ui-fs-sm);}
-.ui-meter-top b{font-family:var(--ui-mono);font-variant-numeric:tabular-nums;}
+.ui-meter-top b{font-family:var(--ui-mono);font-variant-numeric:tabular-nums;white-space:nowrap;}
 .ui-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;}
 .ui-bar i{display:block;height:100%;width:calc(var(--v, 0) * 1%);border-radius:inherit;background:linear-gradient(90deg,var(--accent),var(--accent-2));}
 .ui-meter.is-good .ui-bar i{background:linear-gradient(90deg,#1fb985,var(--gain));}

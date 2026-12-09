@@ -7,7 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const NA = "unavailable";
-  const TIER_ICON = { Low: "🛡", Medium: "⚖️", High: "🎲" };
+  const TIER_ICON = { Low: "🛡", Medium: "⚖️", High: "🎲", YOLO: "🚀" };
   const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
   const pct = (v, d = 0) => (num(v) == null ? NA : `${num(v).toFixed(d)}%`);
   const money = (v) => (num(v) == null ? NA : `$${num(v).toFixed(2)}`);
@@ -205,24 +205,6 @@
   }
   /* Risk tiers (paper forever): test-year backtest beside the live paper record per tier. Never mixed. */
   const TIER_VERDICT = { "passes luck check": "is-ok", "positive, could be luck": "is-warn", "not paying": "is-bad", "still learning": "" };
-  function tiersHtml(sp, liveTiers, luck) {
-    const rows = sp.risk_tiers || [];
-    const lv = (liveTiers || {})[sp.name] || {};
-    const names = rows.length ? rows.map((r) => r.tier) : Object.keys(lv);
-    if (!names.length) return "";
-    const byName = Object.fromEntries(rows.map((r) => [r.tier, r]));
-    return `<details class="ui-details"><summary>Risk tiers: ${names.map((n) => `${TIER_ICON[n] || ""} ${esc(n)}`).join(" · ")}</summary><div class="ui-details-body">
-      ${names.map((n) => {
-        const t = byName[n] || {};
-        const l = lv[n];
-        return `<div class="sig-feed-item"><div><strong>${TIER_ICON[n] || ""} ${esc(n)} risk</strong>
-          ${t.verdict ? `<span class="ui-pill ${TIER_VERDICT[t.verdict] || ""}">${esc(t.verdict)}</span>` : ""}
-          <div class="ui-muted ui-small">Test: ${esc(t.n ?? 0)} trades · ${pct(num(t.win_rate) == null ? null : t.win_rate * 100)} win · <b class="${tone(t.expectancy_pct)}">${signed(t.expectancy_pct)}</b> per trade${t.t != null ? ` · t ${esc(t.t)}` : ""}</div></div>
-          <span class="ui-mono">📝 Live: ${l ? `${pct(l.trades ? (l.wins / l.trades) * 100 : null)} of ${esc(l.trades)} · avg ${signed(l.avgReturnPct)}` : "no closed bets yet"}</span></div>`;
-      }).join("")}
-      ${luck ? `<p class="ui-muted ui-small">Luck bar: a tier needs t ≥ ${esc(luck.t_bar)} over ${esc(luck.rows)} tier rows. More tiers = higher bar. Paper only.</p>` : ""}
-    </div></details>`;
-  }
   function scoreboardHtml(board, live, liveTiers) {
     if (!board || !Array.isArray(board.specialists)) {
       return `<div class="ui-empty"><b>No scoreboard yet.</b>It appears after <code>train.py</code> and <code>push_signals.py --scoreboard</code> on the research PC.</div>`;
@@ -242,7 +224,7 @@
           <span class="ui-pill" title="0.5 = coin flip">Ranking (AUC) ${esc(sc.auc ?? NA)}</span><span class="ui-pill" title="Lower is better">Brier ${esc(sc.brier ?? NA)}</span></div>` : ""}
         <div class="ui-row-wrap ui-small"><span class="ui-pill is-ok">📝 Live paper: ${lv ? `${pct(lv.trades ? (lv.wins / lv.trades) * 100 : null)} of ${esc(lv.trades)} · avg ${signed(lv.avgReturnPct)}` : "no closed picks yet"}</span>
           <span class="ui-pill">Covers ${esc((sp.tickers || []).length)} stocks</span></div>
-        ${tiersHtml(sp, liveTiers, board.risk_tier_luck)}
+        ${(sp.risk_tiers || []).length ? `<a class="ui-small" href="#h-arena">🏟 Risk tiers for this specialist are in the tier arena ↑</a>` : ""}
         <details class="ui-details"><summary>Setups it trades (${strategies.length}) and stocks it covers</summary><div class="ui-details-body">
           ${strategies.map((x) => `<div class="sig-feed-item"><div><strong>${stratName(x.strategy)}</strong> ${badge(x.test, min)}
             <div class="ui-muted ui-small">${esc(x.job || "")}</div></div>
@@ -253,12 +235,143 @@
     }).join("") + `<p class="ui-muted ui-small">Test years ${esc((board.test_period || {}).from || NA)} to ${esc((board.test_period || {}).to || NA)} (the locked holdout is never used). Settings ${esc(board.settings_id || NA)}.</p>`;
   }
 
+  /* ---- Risk tier arena: Low / Medium / High vs the YOLO control group. Test years and live paper never mixed. ---- */
+  const YOLO = "YOLO";
+  let arenaMode = null;
+  let arenaSpec = null;
+  const MEDAL = ["🥇", "🥈", "🥉"];
+
+  function arenaRows(mode, spec, board, liveTiers) {
+    if (mode === "test") {
+      const sp = ((board && board.specialists) || []).find((x) => x.name === spec) || {};
+      return (sp.risk_tiers || []).map((r) => ({ tier: r.tier, n: num(r.n) ?? 0, winPct: num(r.win_rate) == null ? null : r.win_rate * 100,
+        per: num(r.expectancy_pct), verdict: r.verdict || null, streak: num(r.worst_losing_streak), dd: num(r.max_drawdown_pct),
+        wipe: num(r.lose_all_pct), t: r.t }));
+    }
+    return Object.entries((liveTiers || {})[spec] || {}).map(([tier, r]) => ({ tier, n: num(r.trades) ?? 0,
+      winPct: r.trades ? (r.wins / r.trades) * 100 : null, per: num(r.avgReturnPct), doubled: num(r.doubled), verdict: null }));
+  }
+
+  function arenaControls(modes, specs) {
+    const seg = (key, items, cur) => `<div class="ui-seg" role="group">${items.map(([v, label]) =>
+      `<button type="button" data-${key}="${esc(v)}" aria-pressed="${v === cur}">${label}</button>`).join("")}</div>`;
+    $("arena-controls").innerHTML = seg("mode", modes.map((m) => [m, m === "test" ? "📚 Test years" : "📝 Live paper"]), arenaMode) +
+      (specs.length > 1 ? seg("spec", specs.map((x) => [x, `⏱ ${specName(x)}`]), arenaSpec) : "");
+    $("arena-controls").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      if (b.dataset.mode) arenaMode = b.dataset.mode;
+      if (b.dataset.spec) arenaSpec = b.dataset.spec;
+      renderArena();
+    }));
+  }
+
+  function vsSide(r, kind, winner, min) {
+    if (!r) return `<div class="arena-side"><div class="arena-emoji">${kind === "brain" ? "🧠" : "🚀"}</div><div class="ui-muted">${kind === "brain" ? "No filtered tier yet" : "No YOLO bets in this record yet"}</div></div>`;
+    return `<div class="arena-side is-${kind}${winner ? " is-winner" : ""}">
+      <div class="arena-emoji">${kind === "brain" ? "🧠" : "🎯🚀"}</div>
+      <div class="arena-who">${kind === "brain" ? `The brain · best tier: ${TIER_ICON[r.tier] || ""} ${esc(r.tier)}` : "The darts · 🚀 YOLO, every signal"}</div>
+      <div class="arena-big ${tone(r.per)}">${signed(r.per)}</div>
+      <div class="ui-muted ui-small">per bet, after costs · ${esc(r.n)} bets${num(min) != null && r.n < min ? " · 🌱 still learning" : ""}</div>
+      ${winner ? `<div><span class="ui-pill is-warn">🏆 Winning</span></div>` : ""}
+    </div>`;
+  }
+
+  function arenaVs(rows, mode, min) {
+    const brain = rows.filter((r) => r.tier !== YOLO && r.per != null).sort((a, b) => b.per - a.per)[0] || null;
+    const darts = rows.find((r) => r.tier === YOLO) || null;
+    let call = "";
+    let brainWins = false;
+    let dartsWin = false;
+    if (brain && darts && darts.per != null) {
+      const gap = Math.round((brain.per - darts.per) * 10) / 10;
+      const early = num(min) != null && (brain.n < min || darts.n < min);
+      brainWins = !early && gap > 0;
+      dartsWin = !early && gap <= 0;
+      call = early ? `🌱 Too early to call: one side has fewer than ${esc(min)} bets.`
+        : gap > 0 ? `🧠 The brain beats the darts by <b class="ui-gain">${gap.toFixed(1)} pts</b> a bet. ${mode === "test"
+          ? (brain.verdict === "passes luck check" ? `<span class="ui-pill is-ok">✅ passes luck check</span>` : `<span class="ui-pill is-warn">🎲 could still be luck</span>`)
+          : `<span class="ui-pill">live: no luck check yet</span>`}`
+        : `🚀 The darts are winning by <b class="ui-loss">${Math.abs(gap).toFixed(1)} pts</b> a bet. The filters aren't earning their keep yet.`;
+    } else if (!darts) {
+      call = "YOLO isn't in this record yet, so there's nothing to race.";
+    }
+    return `<div class="ui-card"><div class="arena-vs">${vsSide(brain, "brain", brainWins, min)}<div class="arena-mid">VS</div>${vsSide(darts, "darts", dartsWin, min)}</div>
+      ${call ? `<div class="arena-call">${call}</div>` : ""}</div>`;
+  }
+
+  function arenaBoard(rows, mode, min) {
+    const ranked = rows.slice().sort((a, b) => (b.per ?? -Infinity) - (a.per ?? -Infinity));
+    const scored = ranked.filter((r) => r.per != null);
+    const pick = (fn, better) => scored.reduce((best, r) => (fn(r) == null ? best : best == null || better(fn(r), fn(best)) ? r : best), null);
+    const steadiest = mode === "test" ? pick((r) => r.dd, (a, b) => a > b) : null;           // drawdown is negative: closest to 0
+    const wipeouts = mode === "test" ? pick((r) => r.wipe, (a, b) => a > b) : null;
+    const doubles = mode === "live" ? pick((r) => r.doubled, (a, b) => a > b) : null;
+    const maxStreak = Math.max(1, ...rows.map((r) => r.streak || 0));
+    const maxDd = Math.max(1, ...rows.map((r) => Math.abs(r.dd || 0)));
+    const riskMeter = (label, value, v) => `<div class="ui-meter is-risk${v == null ? " is-na" : ""}"><div class="ui-meter-top"><span>${label}</span><b>${value}</b></div>
+      <div class="ui-bar"><i style="--v:${v == null ? 0 : Math.max(0, Math.min(100, v))}"></i></div></div>`;
+    return `<div class="arena-board">${ranked.map((r, i) => {
+      const yolo = r.tier === YOLO;
+      const badges = [
+        i === 0 && r.per != null ? `<span class="ui-pill is-warn">👑 Top of the table</span>` : "",
+        yolo ? `<span class="ui-pill is-bad">🎯 Control group</span>` : "",
+        steadiest === r ? `<span class="ui-pill is-info">🧊 Steadiest</span>` : "",
+        wipeouts === r && r.wipe > 0 ? `<span class="ui-pill is-bad">💀 Most wipeouts</span>` : "",
+        doubles === r && r.doubled > 0 ? `<span class="ui-pill is-ok">🎯 Most doubles</span>` : "",
+        num(min) != null && r.n < min ? `<span class="ui-pill is-warn">🌱 Still learning</span>` : "",
+        r.verdict && r.verdict !== "still learning" ? `<span class="ui-pill ${TIER_VERDICT[r.verdict] || ""}">${esc(r.verdict)}</span>` : "",
+      ].join("");
+      return `<article class="ui-card arena-card${yolo ? " is-yolo" : ""}${i === 0 && r.per != null ? " is-hot" : ""}">
+        <div class="ui-card-head"><div class="ui-row-wrap"><span class="arena-medal">${MEDAL[i] || `#${i + 1}`}</span>
+          <span class="arena-name">${TIER_ICON[r.tier] || ""} ${esc(r.tier)}</span></div></div>
+        <div><div class="arena-per ${tone(r.per)}">${signed(r.per)}</div><div class="ui-muted ui-small">per bet after costs · ${esc(r.n)} bets</div></div>
+        <div class="arena-badges">${badges}</div>
+        ${meter("Win rate", r.winPct, "is-good")}
+        ${mode === "test"
+          ? riskMeter("😖 Worst losing streak", r.streak == null ? NA : `${r.streak} in a row`, r.streak == null ? null : (r.streak / maxStreak) * 100) +
+            riskMeter("📉 Deepest drop", r.dd == null ? NA : `${signed(r.dd, 0)} of a bet`, r.dd == null ? null : (Math.abs(r.dd) / maxDd) * 100) +
+            riskMeter("💀 Lost 90%+", pct(r.wipe, 1), r.wipe)
+          : `<div class="ui-tiles is-compact"><div class="ui-tile"><small>Doubled 🎯</small><b>${num(r.doubled) ?? NA}</b></div>
+             <div class="ui-tile"><small>Wins</small><b>${r.winPct == null ? NA : Math.round((r.winPct / 100) * r.n)}</b><span>of ${esc(r.n)}</span></div></div>`}
+      </article>`;
+    }).join("")}</div>`;
+  }
+
+  function renderArena() {
+    const board = summaryCache.scoreboard;
+    const liveTiers = ((summaryCache.groups || {}).paper || {}).byTier || {};
+    const testSpecs = ((board && board.specialists) || []).filter((x) => (x.risk_tiers || []).length).map((x) => x.name);
+    const liveSpecs = Object.keys(liveTiers).filter((k) => Object.keys(liveTiers[k] || {}).length);
+    const modes = [testSpecs.length ? "test" : null, liveSpecs.length ? "live" : null].filter(Boolean);
+    if (!modes.length) {
+      $("arena-controls").innerHTML = "";
+      $("arena").innerHTML = `<div class="ui-empty"><b>No tier bets yet.</b>The arena fills in once the research PC pushes a scoreboard with risk tiers, or tiered paper bets close.</div>`;
+      return;
+    }
+    if (!modes.includes(arenaMode)) arenaMode = modes[0];
+    const specs = arenaMode === "test" ? testSpecs : liveSpecs;
+    if (!specs.includes(arenaSpec)) arenaSpec = specs[0];
+    arenaControls(modes, specs);
+    const luck = (board && board.risk_tier_luck) || null;
+    const min = num(luck && luck.min_trades) ?? num(board && board.min_trades);
+    const rows = arenaRows(arenaMode, arenaSpec, board, liveTiers);
+    const label = arenaMode === "test"
+      ? `<span class="ui-pill">📚 Test years ${esc(((board && board.test_period) || {}).from || NA)} to ${esc(((board && board.test_period) || {}).to || NA)}</span>`
+      : `<span class="ui-pill is-ok">📝 Live paper, closed bets only</span>`;
+    $("arena").innerHTML = `<div class="ui-row-wrap">${label}<span class="ui-pill is-info">⏱ ${specName(arenaSpec)}</span>${board && board.sample ? `<span class="ui-pill is-warn">🧪 SAMPLE</span>` : ""}</div>
+      ${arenaVs(rows, arenaMode, min)}
+      ${arenaBoard(rows, arenaMode, min)}
+      <p class="ui-muted ui-small">Ranked by profit per bet after costs. Same-size paper bets, never real money. ${arenaMode === "test" && luck
+        ? `Luck bar: a tier needs t ≥ ${esc(luck.t_bar)} over ${esc(luck.rows)} tier rows to count as more than luck. Risk bars compare each tier to the worst one.`
+        : "Live tiers get a luck check once enough bets close."} Test years and live paper are never mixed.</p>`;
+  }
+
   function renderRecord() {
     originSeg(summaryCache.groups);
     $("record").innerHTML = record((summaryCache.groups || {})[origin]);
     $("honesty").innerHTML = honesty((summaryCache.calibration || {})[origin]);
     $("scoreboard").innerHTML = scoreboardHtml(summaryCache.scoreboard, ((summaryCache.groups || {}).paper || {}).bySpecialist,
       ((summaryCache.groups || {}).paper || {}).byTier);
+    renderArena();
     const closed = ticketsCache.filter((t) => (t.origin || "paper") === origin && t.judge && t.judge.picked && t.outcome && num(t.outcome.return_pct) != null)
       .sort((a, b) => String(b.signal_date).localeCompare(String(a.signal_date)));
     $("wins").innerHTML = feed(closed.filter((t) => t.outcome.return_pct > 0));

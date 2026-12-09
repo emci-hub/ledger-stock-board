@@ -16,3 +16,8 @@
 
 ## Chunk status
 Single chunk — done, draft PR open.
+
+## Round 2 — Risk tier arena (2026-12-09)
+- /signals: new "🏟 Risk tier arena" section under today's picks. Brain (best filtered tier) vs Darts (🚀 YOLO) head-to-head, ranked tier cards (medals, badges, win-rate and risk meters), Test years / Live paper switch (never mixed), specialist switch. Tier list moved out of the model scoreboard cards (link back to the arena).
+- Sample preview gets a sample scoreboard with tiers + YOLO, used only when no real scoreboard exists.
+- Builds on PR 61 (YOLO data); merge 61 first.

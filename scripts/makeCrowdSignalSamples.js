@@ -64,6 +64,12 @@ function ticket(o) {
     closed_at: o.outcome ? `${(o.outcome.exit_date || o.date)}T23:10:00+00:00` : null,
     received_at: `${o.date}T23:12:00+00:00`,
   };
+  if (t.origin === "paper" && (t.call === "CALL" || t.call === "PUT")) {
+    // Sample risk tiers (cuts 15% / 20% double chance; High = lowest third). Every bet is also a YOLO bet.
+    const d = Number(t.odds && t.odds.double);
+    t.risk_tier = d >= 20 ? "Low" : d >= 15 ? "Medium" : "High";
+    t.yolo = true;
+  }
   if (o.origin === "backtest") {          // keep the file small: the page only needs odds + outcome for these
     for (const k of ["schema", "desk", "created_at", "tier", "model_version", "personality", "checker", "received_at", "closed_at", "note", "no_trade_reason"]) delete t[k];
     t.contract = { type: t.contract.type, dte: t.contract.dte };
@@ -142,6 +148,22 @@ past.push(ticket({ date: "2026-11-27", ticker: "QQQ", und: 569.8, dir: "C", spec
   reason: "no quoted contract 30-45 days out", noTrade: "no quoted contract 30-45 days out", odds: odds(70, 42, 12, 37, 0.8, 18, 5, 1),
   status: "closed", outcome: { result: "no_trade", underlying_move_pct: 1.8, through: "2026-12-04" } }));
 
+/* ---- extra closed paper bets (shadow trades) so the live tier arena has something to rank ---- */
+for (let i = 0; i < 36; i++) {
+  const d = pastDays[i % pastDays.length];
+  const [tk, und] = names[(i + 2) % names.length];
+  const dir = i % 3 ? "C" : "P";
+  const dbl = [24, 22, 18, 16, 12, 9][i % 6];
+  const roll = rnd();
+  const edge = dbl >= 20 ? 0.12 : dbl >= 15 ? 0.04 : -0.08;
+  const result = roll < dbl / 100 + edge / 2 ? "target" : roll < 0.45 + edge ? "timeout" : "stop";
+  const ret = result === "target" ? r2(96 + rnd() * 3) : result === "timeout" ? r2(-20 + rnd() * 60) : r2(-50 - rnd() * 3 - (rnd() < 0.25 ? 45 : 0));
+  past.push(ticket({ date: d, ticker: tk, und, dir, spec: i % 2 ? "expiry_7_14" : "expiry_30_45", strategy: strategies[i % strategies.length],
+    reason: SHADOW, contract: { expiry: "2027-01-15", strike: Math.round(und / 5) * 5, type: dir, dte: 20, bid: 3.0, ask: 3.15, iv: 0.3 },
+    odds: odds(70, 40, dbl, 40, 1, 20, 6, 1), status: "closed",
+    outcome: { result, entry_date: d, return_pct: ret, exit_date: d, max_multiple_so_far: result === "target" ? 2.2 : 0.9 } }));
+}
+
 /* ---- backtest history (feeds the track record and the honesty check) ---- */
 const backtest = [];
 for (let i = 0; i < 120; i++) {
@@ -179,6 +201,36 @@ const run = (paused) => ({
   health: health(paused), tickets: today.length, updates: past.length,
 });
 
+const tierRow = (tier, n, win, avgWin, avgLoss, exp, t, streak, dd, wipe, verdict) => ({
+  tier, n, win_rate: win, avg_win_pct: avgWin, avg_loss_pct: avgLoss, expectancy_pct: exp, std_pct: null, t,
+  worst_losing_streak: streak, max_drawdown_pct: dd, lose_all_pct: wipe, verdict });
+const spec = (name, job, test, tiers) => ({
+  name, job, test, tickers: ["NVDA", "TSLA", "AAPL", "SPY", "QQQ"],
+  odds_engine: { name: "counted_shrunk", why: "sample", scores: { ece_pct: 4.2, auc: 0.58, brier: 0.21 } },
+  strategies: [{ strategy: "cp_near_52w_high", job: "Rides strength near the high", test: { n: 120, win_rate: 0.47, expectancy_pct: 3.4 } },
+    { strategy: "cp_post_earnings_drift", job: "Follows the post-earnings move", test: { n: 64, win_rate: 0.5, expectancy_pct: 5.1 } }],
+  risk_tiers: tiers,
+});
+const scoreboard = {
+  schema: "crowd-signal-scoreboard/1", sample: true, settings_id: "sample", created_at: `${AS_OF}T23:00:00+00:00`, min_trades: 30,
+  test_period: { from: "2023-12-01", to: "2025-11-30" },
+  risk_tier_luck: { rows: 8, tier_rows: 8, prior_rows: 0, alpha: 0.05, t_bar: 2.73, min_trades: 30 },
+  specialists: [
+    spec("expiry_30_45", "Buys 30–45 day options on setups that tend to drift", { n: 412, win_rate: 0.46, avg_win_pct: 61.2, avg_loss_pct: -44.8, expectancy_pct: 2.6 }, [
+      tierRow("Low", 138, 0.53, 58.4, -41.0, 7.8, 2.91, 6, -412.0, 4.3, "passes luck check"),
+      tierRow("Medium", 141, 0.47, 60.1, -45.2, 3.1, 1.12, 8, -655.0, 7.8, "positive, could be luck"),
+      tierRow("High", 133, 0.38, 72.5, -52.3, -4.2, -1.38, 13, -1420.0, 15.0, "not paying"),
+      tierRow("YOLO", 498, 0.41, 64.0, -50.1, -6.5, -3.05, 17, -3210.0, 12.2, "not paying"),
+    ]),
+    spec("expiry_7_14", "Buys 7–14 day options for quick moves", { n: 286, win_rate: 0.39, avg_win_pct: 74.0, avg_loss_pct: -55.0, expectancy_pct: -1.8 }, [
+      tierRow("Low", 91, 0.45, 66.0, -50.2, 1.2, 0.31, 9, -760.0, 9.9, "positive, could be luck"),
+      tierRow("Medium", 98, 0.4, 70.3, -52.0, -2.0, -0.44, 11, -1105.0, 13.3, "not paying"),
+      tierRow("High", 97, 0.31, 88.0, -60.4, -9.5, -2.02, 19, -2290.0, 24.7, "not paying"),
+      tierRow("YOLO", 342, 0.36, 76.5, -57.9, -3.1, -1.12, 21, -2840.0, 18.4, "not paying"),
+    ]),
+  ],
+};
+
 const doc = {
   sample: true,
   note: "SAMPLE tickets for the /signals preview. Made up, not real data, never pushed. Rebuild: node scripts/makeCrowdSignalSamples.js",
@@ -188,6 +240,7 @@ const doc = {
     paused: { run: run(true), today: pausedToday },
   },
   history: [...past, ...backtest],
+  scoreboard,
 };
 fs.writeFileSync(OUT, `${JSON.stringify(doc)}\n`);
 console.log(`wrote ${path.relative(process.cwd(), OUT)}: ${today.length} today + ${doc.history.length} history tickets`);

@@ -40,4 +40,9 @@ function sampleData(look = "normal") {
   return structuredClone({ run: l.run, tickets: [...l.today, ...doc.history], look: key, note: doc.note });
 }
 
-module.exports = { samplesOn, wantSamples, sampleData, LOOKS };
+/** Sample model scoreboard (with risk tiers + YOLO), used only in sample mode when no real scoreboard exists. */
+function sampleScoreboard() {
+  return structuredClone(readFile().scoreboard || null);
+}
+
+module.exports = { samplesOn, wantSamples, sampleData, sampleScoreboard, LOOKS };

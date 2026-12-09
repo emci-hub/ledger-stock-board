@@ -6,7 +6,7 @@
 | Step 0 plan | done (approved 2026-12-09) |
 | 1a Scaffold, config, schema, tiers | done — fast check 17 passed (3.11) |
 | 1b Options (lambdaclass) | done — fast check 23 passed (3.11); philippdubach dropped (host gone) |
-| 1c Stocks S4 | not started |
+| 1c Stocks S4 | done — fast check 30 passed (3.11) |
 | 1d DoltHub options + earnings | not started |
 | 1e Checks, report, run_all | not started |
 | 1f Training scaffold | blocked: needs strategies a–g (not in any earlier chat or project file) |
@@ -25,6 +25,20 @@
 - Requirements are minimum versions now (pandas kept below 3), so installing never downgrades other tools. Checked on pandas 2.3.3 / pyarrow 26 / requests 2.34: 24 passed.
 
 - 1b fix after emci's first real run: `static.philippdubach.com` returned 404. The original host and repo went offline in 2026 (lambdaclass DATA_NOTICE.md). The philippdubach adapter and its tests are deleted; lambdaclass is now primary for SPY/QQQ/IWM; DoltHub becomes the only free single-stock options source; the control-group rule now picks by stock dollar volume.
+
+- 1b verified on emci's PC 2026-12-09: SPY 18.1M, QQQ 12.9M, IWM 9.2M option rows, 2017–2025, 0 failed.
+- 1c: `crowd_data/dolthub.py` (SQL API client: date-paged so no page hits the row cap, 1 s between requests, retries with back-off on 429/5xx, stops loudly on any non-Success status), `crowd_data/adjust.py` (backward split + dividend adjustment, raw columns kept), `crowd_data/sources/dolthub_stocks.py`, `crowd_data/crosscheck.py`, `fetch.py stocks`, 7 tests. Table and column names confirmed live on DoltHub 2026-12-09 (`ohlcv`, `split`, `dividend`, `symbol`). NVDA test uses the real rows: 2024-06-07 raw 1208.88 adjusts to 120.888, lining up with 2024-06-10 raw 121.79; the 2021 4:1 split compounds to 1/40.
+- 1c decisions: a dividend on the same day as a split is skipped with a note (units are ambiguous); implausible dividends (factor outside 0–1) are skipped with a note. yfinance added to requirements as a check-only reference (never stored).
+
+## emci checks (chunk 1c)
+In `crowd-work`, PowerShell, one per line (first time only: the venv + setx lines from crowd-data/README.md):
+```
+git fetch origin
+git checkout origin/claude/crowd-data-plan
+.venv-crowd\Scripts\Activate.ps1
+python crowd-data\fetch.py stocks --tickers NVDA
+```
+Expect `NVDA: ... days 2017-... to 2026-...` and a cross-check line with 0 flags. Then the full list: `python crowd-data\fetch.py stocks` (about 85 tickers, a few minutes).
 
 ## emci checks (chunk 1b)
 In `crowd-work`, PowerShell:
@@ -50,7 +64,7 @@ python crowd-data\check.py
 Set `data_root` to a folder outside the repo, then expect `17 passed`.
 
 ## Next
-- Chunk 1c (DoltHub stocks: split/dividend-adjusted OHLCV + NVDA split test + cross-check).
+- Chunk 1d (DoltHub options + earnings).
 
 ## Later (ideas, not in scope)
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

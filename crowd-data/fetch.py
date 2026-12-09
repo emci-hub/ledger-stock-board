@@ -1,6 +1,8 @@
 """Download + clean one source. Run from the repo root on Python 3.11, e.g.
 
     python crowd-data/fetch.py lambdaclass     (SPY, QQQ, IWM options, about 1.3 GB)
+    python crowd-data/fetch.py stocks --tickers NVDA
+    python crowd-data/fetch.py stocks          (every ticker on the watch list; ~1 request a second)
 """
 import argparse
 import sys
@@ -10,15 +12,52 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from crowd_data.config import data_root, load_config  # noqa: E402
 from crowd_data.download import http_fetcher  # noqa: E402
-from crowd_data.sources import lambdaclass  # noqa: E402
+from crowd_data.crosscheck import check_ticker, lambdaclass_reference, yfinance_reference  # noqa: E402
+from crowd_data.dolthub import http_json  # noqa: E402
+from crowd_data.sources import dolthub_stocks, lambdaclass  # noqa: E402
+
+import pandas as pd  # noqa: E402
+
+
+def crosscheck(cfg, root, tickers):
+    refs = [("lambdaclass", lambdaclass_reference(root))]
+    yf = yfinance_reference()
+    if yf:
+        refs.append(("yfinance", yf))
+    else:
+        print("yfinance not installed: cross-check uses lambdaclass only")
+    rows = []
+    for t in tickers:
+        p = root / "store" / "stocks" / f"{t}.parquet"
+        if p.exists():
+            try:
+                rows += check_ticker(pd.read_parquet(p), t, refs, cfg)
+            except Exception as exc:
+                rows.append({"ticker": t, "reference_name": "error", "flag": True, "gap_pct": None,
+                             "date": None, "ours": None, "reference": str(exc)})
+    rep = root / "reports"
+    rep.mkdir(parents=True, exist_ok=True)
+    out = pd.DataFrame(rows)
+    out.to_csv(rep / "crosscheck_stocks.csv", index=False)
+    flagged = out[out["flag"]] if not out.empty else out
+    print(f"cross-check: {len(out)} rows, {len(flagged)} over {cfg['crosscheck']['max_gap_pct']}% "
+          f"-> {rep / 'crosscheck_stocks.csv'}")
+    for _, r in flagged.iterrows():
+        print(f"  FLAG {r['ticker']} {r['date']}: ours {r['ours']} vs {r['reference_name']} {r['reference']}")
+
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("source", choices=["lambdaclass"])
+    ap.add_argument("source", choices=["lambdaclass", "stocks"])
+    ap.add_argument("--tickers", nargs="*", help="stocks only: just these tickers (default: whole watch list)")
     ap.add_argument("--force", action="store_true", help="re-download files already in raw/")
     a = ap.parse_args()
     cfg = load_config()
     root = data_root(cfg)
-    out = lambdaclass.run(cfg, root, http_fetcher(cfg), a.force)
+    if a.source == "lambdaclass":
+        out = lambdaclass.run(cfg, root, http_fetcher(cfg), a.force)
+    else:
+        out = dolthub_stocks.run(cfg, root, http_json(cfg), a.tickers)
+        crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"]])
     failed = [k for k, v in out["results"].items() if not v["ok"]]
     print(f"done: {len(out['results']) - len(failed)} ok, {len(failed)} failed {failed}")

@@ -59,3 +59,18 @@ sources:
   # in the lambdaclass release below (now the primary copy). Single-stock options come from DoltHub (chunk 1d).
   lambdaclass:
     release_api: "https://api.github.com/repos/lambdaclass/options_portfolio_backtester/releases/tags/data-v1"
+
+dolthub:
+  api: "https://www.dolthub.com/api/v1alpha1"
+  branch: master
+  stocks_repo: "post-no-preference/stocks"   # tables: ohlcv, split, dividend, symbol (checked 2026-12-09)
+  page_rows: 200          # rows per SQL API request, paged by date (stays under the API's row cap)
+  delay_seconds: 1.0      # pause between API requests
+  retries: 3              # on HTTP 429/5xx, with doubling back-off
+  backoff_seconds: 5
+
+crosscheck:
+  dates_per_ticker: 5     # random dates compared per ticker
+  max_gap_pct: 1.0        # adjusted-close gaps above this are logged
+  random_seed: 20261209   # fixed so a re-run checks the same dates
+  # Reference: lambdaclass underlying (SPY/QQQ/IWM) where present, else yfinance as a check-only read.

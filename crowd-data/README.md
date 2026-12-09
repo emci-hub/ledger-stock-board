@@ -37,6 +37,13 @@ dolt clone --depth 1 post-no-preference/stocks C:\Users\<you>\Desktop\stock\dolt
 python crowd-data\fetch.py stocks --clone-dir C:\Users\<you>\Desktop\stock\dolt-stocks
 ```
 
+### When Twelve Data's credits run out
+If `FMP_API_KEY` is set (the site's key), `fetch.py stocks` carries on with Financial Modeling Prep on its own research slice (`fmp.daily_budget`, 100 of the free 250). Every row records which vendor it came from. To see what FMP's free plan covers without touching the library:
+```
+python crowd-data\fetch.py stocks-fmp --tickers NVDA
+```
+That writes `store\stocks_backup\fmp\` and cross-checks it against the library.
+
 ## Earnings dates
 Three ways, same result in `store\earnings\`:
 ```
@@ -94,7 +101,7 @@ Checks the day's data (missing data means no signals, shown as a data problem), 
 ```
 powershell -ExecutionPolicy Bypass -File crowd-data\daily_run.ps1
 ```
-Fetches today's stock prices, runs the signals and does a push dry run, logging to `<data_root>\logs\daily_<date>.log`. Add `-Push` to really send to /signals. Add `-OptionsCloneDir <folder>` to `dolt pull` your options clone and load it first. A failed step stops the run, so bad data is never pushed. Note that it fetches with `--force` (3 Twelve Data credits per ticker, about 234 a day for the current list, inside the 300 research budget). Putting it in Task Scheduler is a separate yes from emci.
+Fetches today's stock prices, runs the signals and does a push dry run, logging to `<data_root>\logs\daily_<date>.log`. Add `-Push` to really send to /signals. Add `-OptionsCloneDir <folder>` to `dolt pull` your options clone and load it first. A failed step stops the run, so bad data is never pushed. A daily update costs 1 Twelve Data credit per ticker. A full 3-credit download happens weekly, or straight away when a new day looks like a split. Putting it in Task Scheduler is a separate yes from emci.
 
 ## Spin-offs
 `adjust.spinoffs` in config lists the parent, the child and the ratio from the company's filing (WDC→SanDisk, DELL→VMware). The child's prices must be in the store. SNDK already is. For VMware, run `python crowd-data\fetch.py stocks --tickers VMW` once; if Twelve Data has no VMW history, DELL stays unadjusted and the log says so. The ex-date is matched from prices within `adjust.spinoff_search_days`.

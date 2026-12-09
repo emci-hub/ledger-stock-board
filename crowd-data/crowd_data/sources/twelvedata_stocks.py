@@ -11,7 +11,10 @@ reverse splits (cross-check 2026-12-09: AMZN/GOOGL 20x, POET 10x, TSLA 1.25x off
 Key: environment variable named in config twelvedata.key_env (TWELVE_DATA_API_KEY, same as the site).
 Never stored or printed. Rate limit: a rolling one-minute window plus a daily budget for research,
 so the site's own quota is left alone (PROJECT_CONTEXT rev 18: research slice).
-A ticker already in the store from this source, up to date, is skipped unless --force.
+Daily use is cheap: a ticker already in the library only fetches its last few raw days (1 credit). A full
+3-credit refresh happens every twelvedata.full_refresh_days, or at once when the new days show a split-sized move.
+When Twelve Data's research budget is used up, the same steps run on the next vendor in the list (FMP, with its
+own research slice), so a run never has to wait for the daily reset. Every row says which vendor it came from.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import json
 import os
 import time
 from collections import deque
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -93,14 +97,15 @@ def to_rows(body: dict, ticker: str) -> pd.DataFrame:
     return v[["date", "act_symbol", "open", "high", "low", "close", "volume"]]
 
 
-def _fresh(out_dir: Path, t: str, today: date, days: int) -> bool:
-    p = out_dir / f"{t}.parquet"
-    if not p.exists():
-        return False
-    df = pd.read_parquet(p)
-    if "adjust_basis" not in df.columns or not (df["adjust_basis"] == "vendor_factors").all():
-        return False                                  # written before the 2026-12-09 split fix: redo
-    return (df["source"] == SOURCE).all() and pd.Timestamp(df["date"].max()) >= pd.Timestamp(today - timedelta(days=days))
+@dataclass
+class Vendor:
+    name: str          # raw/<name>/ cache folder and the store's `source` value
+    series: object     # (symbol, start, end, adjust=none|splits|all) -> body
+    parse: object      # (body, ticker) -> rows
+    budget: Budget
+
+
+KINDS = (("none", ""), ("splits", ".splits"), ("all", ".all"))     # adjust mode -> raw cache file suffix
 
 
 def _fresh_raw(p: Path, today: date, days: int) -> bool:
@@ -110,53 +115,131 @@ def _fresh_raw(p: Path, today: date, days: int) -> bool:
     return len(d) > 0 and pd.Timestamp(pd.to_datetime(d).max()) >= pd.Timestamp(today - timedelta(days=days))
 
 
-KINDS = (("none", ""), ("splits", ".splits"), ("all", ".all"))     # adjust mode -> raw cache file suffix
+def _stored(out_dir: Path, t: str) -> dict | None:
+    """What the library holds for t, if it was written the current way (vendor factors)."""
+    p = out_dir / f"{t}.parquet"
+    if not p.exists():
+        return None
+    df = pd.read_parquet(p, columns=None)
+    if "adjust_basis" not in df.columns or not (df["adjust_basis"] == "vendor_factors").all():
+        return None                                   # written before the 2026-12-09 split fix: redo in full
+    return {"source": str(df["source"].iloc[-1]), "last": pd.Timestamp(df["date"].max())}
+
+
+class _FullRefreshLog:
+    def __init__(self, path: Path):
+        self.path = path
+        self.d = json.loads(path.read_text()) if path.exists() else {}
+
+    def age_days(self, t: str, today: date) -> int | None:
+        return (today - date.fromisoformat(self.d[t])).days if t in self.d else None
+
+    def mark(self, t: str, today: date) -> None:
+        self.d[t] = str(today)
+        self.path.write_text(json.dumps(self.d, indent=1, sort_keys=True))
+
+
+def _full(v: Vendor, t: str, start: date, today: date, raw_dir: Path, force: bool, fresh: int) -> dict:
+    got = {}
+    for mode, suffix in KINDS:
+        cached = raw_dir / f"{t}{suffix}.parquet"
+        if not force and _fresh_raw(cached, today, fresh):
+            got[mode] = pd.read_parquet(cached)              # downloaded earlier: no credit spent
+        else:
+            v.budget.take()
+            got[mode] = v.parse(v.series(t, start, today, adjust=mode), t)
+            got[mode].to_parquet(cached, index=False)
+    return got
+
+
+def _tail(v: Vendor, t: str, last: pd.Timestamp, today: date, raw_dir: Path, cfg: dict) -> dict | None:
+    """Just the newest raw days, appended to the saved raw file. None = a split-sized move: needs a full refresh."""
+    td = cfg["twelvedata"]
+    v.budget.take()
+    new = v.parse(v.series(t, (last - pd.Timedelta(days=td["tail_overlap_days"])).date(), today, adjust="none"), t)
+    old = pd.read_parquet(raw_dir / f"{t}.parquet")
+    both = pd.concat([old, new]).assign(date=lambda d: pd.to_datetime(d["date"]))
+    both = both.drop_duplicates("date", keep="last").sort_values("date").reset_index(drop=True)
+    moves = both["close"].pct_change().abs() * 100
+    if (moves[both["date"] > last] > td["split_check_move_pct"]).any():
+        return None
+    both.to_parquet(raw_dir / f"{t}.parquet", index=False)
+    return {"none": both, "splits": pd.read_parquet(raw_dir / f"{t}.splits.parquet"),
+            "all": pd.read_parquet(raw_dir / f"{t}.all.parquet")}
 
 
 def run(cfg: dict, data_root: Path, series, only: list[str] | None = None, log=print,
-        force: bool = False, today: date | None = None, budget: Budget | None = None) -> dict:
+        force: bool = False, today: date | None = None, budget: Budget | None = None,
+        fallbacks: list[Vendor] = (), out_dir: Path | None = None) -> dict:
+    """out_dir: where the library files go (default store/stocks; a vendor test writes a backup copy instead)."""
     today = today or date.today()
     tickers = sorted({t.upper() for t in only}) if only else sorted(build_ticker_table(cfg)[0]["ticker"])
     start = date.fromisoformat(cfg["training"]["stock_history_start"])
-    out_dir = data_root / "store" / "stocks"
+    out_dir = out_dir or data_root / "store" / "stocks"
     out_dir.mkdir(parents=True, exist_ok=True)
-    raw_dir = data_root / "raw" / SOURCE
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    budget = budget or Budget(cfg, raw_dir / "usage.json", today=today)
-    fresh = cfg["twelvedata"]["fresh_days"]
-    todo = [t for t in tickers if force or not _fresh(out_dir, t, today, fresh)]
-    log(f"Twelve Data: {len(todo)} to fetch, {len(tickers) - len(todo)} already up to date, "
-        f"{budget.left()} research credits left today (up to {len(KINDS)} per ticker; saved downloads cost 0)")
-    results = {t: {"ok": True, "skipped": "up to date"} for t in tickers if t not in todo}
-    for i, t in enumerate(todo, 1):
-        got = {}
-        try:
-            for mode, suffix in KINDS:
-                cached = raw_dir / f"{t}{suffix}.parquet"
-                if not force and _fresh_raw(cached, today, fresh):
-                    got[mode] = pd.read_parquet(cached)          # downloaded earlier: no credit spent
-                else:
-                    budget.take()
-                    got[mode] = to_rows(series(t, start, today, adjust=mode), t)
-                    got[mode].to_parquet(cached, index=False)
-        except RuntimeError as exc:                 # budget used up: stop cleanly, rerun tomorrow resumes
-            log(str(exc))
-            for rest in todo[i - 1:]:
+    td = cfg["twelvedata"]
+    raw_root = data_root / "raw"
+    if series is not None:
+        budget = budget or Budget(cfg, raw_root / SOURCE / "usage.json", today=today)
+    vendors = ([Vendor(SOURCE, series, to_rows, budget)] if series is not None else []) + list(fallbacks)
+    for v in vendors:
+        (raw_root / v.name).mkdir(parents=True, exist_ok=True)
+    logs = {v.name: _FullRefreshLog(raw_root / v.name / "full_refresh.json") for v in vendors}
+    fresh = td["fresh_days"]
+
+    results, todo = {}, []
+    for t in tickers:
+        s = _stored(out_dir, t)
+        if s and not force and (pd.Timestamp(today) - s["last"]).days <= td["update_after_days"]:
+            results[t] = {"ok": True, "skipped": "up to date"}
+        else:
+            todo.append((t, s))
+    log(f"stock prices: {len(todo)} to update, {len(results)} already up to date. Credits left today: "
+        + ", ".join(f"{v.name} {v.budget.left()}" for v in vendors)
+        + f" (full download {len(KINDS)} per ticker, daily update 1)")
+    spent = set()
+    for i, (t, s) in enumerate(todo, 1):
+        res = None
+        for v in vendors:
+            if v.name in spent:
+                continue
+            raw_dir = raw_root / v.name
+            age = logs[v.name].age_days(t, today)
+            can_tail = (s and not force and s["source"] == v.name and age is not None
+                        and age < td["full_refresh_days"]
+                        and all((raw_dir / f"{t}{x}.parquet").exists() for _, x in KINDS))
+            try:
+                got = _tail(v, t, s["last"], today, raw_dir, cfg) if can_tail else None
+                if got is None:
+                    if can_tail:
+                        log(f"{t}: big move in the new days (split?): full refresh")
+                    got = _full(v, t, start, today, raw_dir, force or can_tail, fresh)
+                    logs[v.name].mark(t, today)
+            except RuntimeError as exc:              # this vendor's budget is used up: next vendor
+                log(f"{v.name}: {exc}")
+                spent.add(v.name)
+                continue
+            except Exception as exc:
+                log(f"{t}: {v.name} failed ({exc})" + ("; trying the next source" if v is not vendors[-1] else ""))
+                res = {"ok": False, "error": f"{v.name}: {exc}"}
+                continue
+            if got["none"].empty:
+                res = {"ok": False, "error": f"no rows from {v.name}"}
+                continue
+            factors, notes = factors_from_adjusted(got["none"], got["splits"], got["all"], cfg["adjust"]["factor_step_pct"])
+            log(f"[{i}/{len(todo)}] {time.strftime('%H:%M:%S')} {v.name}")
+            res = write_ticker(t, got["none"], None, None, out_dir, v.name, log, cfg=cfg, factors=factors,
+                               factor_notes=notes)
+            break
+        if res is None:
+            res = {"ok": False, "error": "daily budget used up"}
+        results[t] = res
+        if len(spent) == len(vendors):
+            log("every source's research budget is used up for today; run the same command tomorrow to finish")
+            for rest, _ in todo[i:]:
                 results[rest] = {"ok": False, "error": "daily budget used up"}
             break
-        except Exception as exc:
-            results[t] = {"ok": False, "error": str(exc)}
-            log(f"[{i}/{len(todo)}] {t}: FAILED {exc}")
-            continue
-        log(f"[{i}/{len(todo)}] {time.strftime('%H:%M:%S')}")
-        rows = got["none"]
-        if rows.empty:
-            results[t] = {"ok": False, "error": "no rows from twelvedata"}
-            log(f"{t}: no stock data from twelvedata")
-            continue
-        factors, notes = factors_from_adjusted(rows, got["splits"], got["all"], cfg["adjust"]["factor_step_pct"])
-        results[t] = write_ticker(t, rows, None, None, out_dir, SOURCE, log, cfg=cfg, factors=factors,
-                                  factor_notes=notes)
     if any(v.get("ok") and not v.get("skipped") for v in results.values()):
         apply_spinoffs(out_dir, cfg["adjust"].get("spinoffs"), cfg["adjust"]["spinoff_search_days"], log)
-    return {"results": results, "credits_used_today": budget.used}
+    return {"results": results, "credits_used_today": budget.used if budget else 0,
+            "credits_used_by_source": {v.name: v.budget.used for v in vendors}}

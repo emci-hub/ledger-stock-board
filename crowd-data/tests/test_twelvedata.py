@@ -147,3 +147,89 @@ def test_403_is_not_retried(monkeypatch):
     with pytest.raises(DoltHubRefused):
         http_json(CFG)("u", {"q": "x"})
     assert len(hits) == 1
+
+
+# ---- daily updates and the FMP fallback ----
+
+class Feed:
+    """Fake vendor: one bar per business day in the asked range; records (symbol, start, adjust) per call."""
+
+    def __init__(self, jump_on=None):
+        self.calls, self.jump_on = [], jump_on
+
+    def __call__(self, sym, start, end, adjust="none"):
+        self.calls.append((sym, str(start), adjust))
+        days = pd.bdate_range(start, end)
+        vals = []
+        for d in days:
+            c = 100 + (d - pd.Timestamp("2024-01-01")).days * 0.01          # same price for a day on every call
+            if self.jump_on and d >= pd.Timestamp(self.jump_on) and adjust == "none":
+                c /= 2                                                     # a 2:1 split in the raw prices
+            vals.append({"datetime": str(d.date()), "open": c, "high": c, "low": c, "close": c, "volume": 10})
+        return {"status": "ok", "values": vals}
+
+
+Q = dict(log=lambda *_: None)
+
+
+def test_next_day_fetches_only_the_newest_days_for_one_credit(tmp_path):
+    feed = Feed()
+    td.run(CFG, tmp_path, feed, only=["AAA"], today=date(2024, 6, 7), **Q)
+    assert len(feed.calls) == len(td.KINDS)
+    feed.calls.clear()
+    out = td.run(CFG, tmp_path, feed, only=["AAA"], today=date(2024, 6, 12), **Q)
+    assert out["results"]["AAA"]["ok"] and [c[2] for c in feed.calls] == ["none"]      # 1 credit, raw only
+    df = pd.read_parquet(tmp_path / "store" / "stocks" / "AAA.parquet")
+    assert str(df["date"].max().date()) == "2024-06-12" and df["date"].is_unique
+    assert df["split_factor"].iloc[-1] == 1.0
+
+
+def test_split_sized_move_in_the_new_days_forces_a_full_download(tmp_path):
+    td.run(CFG, tmp_path, Feed(), only=["AAA"], today=date(2024, 6, 7), **Q)
+    feed = Feed(jump_on="2024-06-11")
+    td.run(CFG, tmp_path, feed, only=["AAA"], today=date(2024, 6, 12), **Q)
+    assert [c[2] for c in feed.calls] == ["none", "none", "splits", "all"]             # tail, then full
+
+
+def test_full_download_again_after_full_refresh_days(tmp_path):
+    td.run(CFG, tmp_path, Feed(), only=["AAA"], today=date(2024, 6, 3), **Q)
+    feed = Feed()
+    later = date(2024, 6, 3) + pd.Timedelta(days=CFG["twelvedata"]["full_refresh_days"]).to_pytimedelta()
+    td.run(CFG, tmp_path, feed, only=["AAA"], today=later, **Q)
+    assert len(feed.calls) == len(td.KINDS)
+
+
+def fmp_body(sym, start, end, adjust="none"):
+    days = pd.bdate_range(start, end)
+    key = "close" if adjust == "splits" else "adjClose"
+    return [{"symbol": sym, "date": str(d.date()), key: 50.0, "volume": 5} for d in reversed(days)]   # newest first
+
+
+def test_fmp_takes_over_when_twelve_data_budget_is_used_up(tmp_path):
+    from crowd_data.sources import fmp_stocks
+    b = td.Budget(CFG, tmp_path / "u.json", today=date(2024, 6, 7))
+    b.used = CFG["twelvedata"]["daily_budget"] - len(td.KINDS)                          # one ticker's worth
+    fmp = td.Vendor("fmp", fmp_body, fmp_stocks.to_rows,
+                    td.Budget(CFG, tmp_path / "f.json", today=date(2024, 6, 7), section="fmp"))
+    out = td.run(CFG, tmp_path, Feed(), only=["AAA", "BBB"], today=date(2024, 6, 7), budget=b, fallbacks=[fmp], **Q)
+    assert out["results"]["AAA"]["ok"] and out["results"]["BBB"]["ok"]
+    assert out["credits_used_by_source"] == {"twelvedata": CFG["twelvedata"]["daily_budget"], "fmp": len(td.KINDS)}
+    bbb = pd.read_parquet(tmp_path / "store" / "stocks" / "BBB.parquet")
+    assert set(bbb["source"]) == {"fmp"} and bbb["date"].is_monotonic_increasing and bbb["close"].iloc[0] == 50.0
+
+
+def test_fmp_error_reply_is_a_clear_failure_not_empty_data():
+    from crowd_data.sources import fmp_stocks
+    with pytest.raises(IOError, match="Premium"):
+        fmp_stocks.to_rows({"Error Message": "Premium Query Parameter: special endpoint"}, "AAA")
+
+
+def test_every_budget_used_up_stops_cleanly(tmp_path):
+    from crowd_data.sources import fmp_stocks
+    b = td.Budget(CFG, tmp_path / "u.json", today=date(2024, 6, 7))
+    b.used = CFG["twelvedata"]["daily_budget"]
+    fb = td.Budget(CFG, tmp_path / "f.json", today=date(2024, 6, 7), section="fmp")
+    fb.used = CFG["fmp"]["daily_budget"]
+    fmp = td.Vendor("fmp", fmp_body, fmp_stocks.to_rows, fb)
+    out = td.run(CFG, tmp_path, Feed(), only=["AAA", "BBB"], today=date(2024, 6, 7), budget=b, fallbacks=[fmp], **Q)
+    assert {r["error"] for r in out["results"].values()} == {"daily budget used up"}

@@ -21,14 +21,16 @@ from crowd_data.download import http_fetcher  # noqa: E402
 from crowd_data.crosscheck import (backup_reference, check_ticker, lambdaclass_reference,  # noqa: E402
                                    yfinance_reference)
 from crowd_data.dolthub import http_json, local_json  # noqa: E402
-from crowd_data.sources import (alphavantage_earnings, dolthub_earnings, dolthub_options, dolthub_stocks, generic, lambdaclass,  # noqa: E402
+from crowd_data.sources import (alphavantage_earnings, dolthub_earnings, dolthub_options, dolthub_stocks, fmp_stocks, generic, lambdaclass,  # noqa: E402
                                 twelvedata_stocks)
 
 import pandas as pd  # noqa: E402
 
 
-def crosscheck(cfg, root, tickers):
-    refs = [("dolthub_stocks", backup_reference(root, "dolthub_stocks")), ("lambdaclass", lambdaclass_reference(root))]
+def crosscheck(cfg, root, tickers, first=None):
+    refs = [("dolthub_stocks", backup_reference(root, "dolthub_stocks")), ("fmp", backup_reference(root, "fmp")),
+            ("lambdaclass", lambdaclass_reference(root))]
+    refs.sort(key=lambda r: r[0] != first)             # the vendor being tested goes first; otherwise order as listed
     yf = yfinance_reference()
     if yf:
         refs.append(("yfinance", yf))
@@ -58,7 +60,7 @@ def crosscheck(cfg, root, tickers):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("source", choices=["lambdaclass", "stocks", "stocks-dolthub", "earnings", "earnings-av", "options", "extra"])
+    ap.add_argument("source", choices=["lambdaclass", "stocks", "stocks-fmp", "stocks-dolthub", "earnings", "earnings-av", "options", "extra"])
     ap.add_argument("--tickers", nargs="*", help="just these tickers (default: whole watch list)")
     ap.add_argument("--clone-dir", help="stocks, earnings or options: folder of your local `dolt clone` of that DoltHub "
                                         "database (post-no-preference/stocks, /earnings or /options)")
@@ -71,8 +73,20 @@ if __name__ == "__main__":
     if a.source == "lambdaclass":
         out = lambdaclass.run(cfg, root, http_fetcher(cfg), a.force)
     elif a.source == "stocks" and not a.clone_dir:
-        out = twelvedata_stocks.run(cfg, root, twelvedata_stocks.http_series(cfg), a.tickers, force=a.force)
+        fb = fmp_stocks.vendor(cfg, root)
+        if fb is None:
+            print("FMP_API_KEY not set: no fallback when Twelve Data's budget runs out")
+        out = twelvedata_stocks.run(cfg, root, twelvedata_stocks.http_series(cfg), a.tickers, force=a.force,
+                                    fallbacks=[fb] if fb else [])
         crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"] and not v.get("skipped")])
+    elif a.source == "stocks-fmp":                    # FMP only: to test what the free plan covers
+        fb = fmp_stocks.vendor(cfg, root)
+        if fb is None:
+            raise SystemExit("set FMP_API_KEY first (the site's FMP key)")
+        # Written beside the library (store/stocks_backup/fmp/), never over it, and cross-checked against it.
+        out = twelvedata_stocks.run(cfg, root, None, a.tickers, force=a.force, fallbacks=[fb],
+                                    out_dir=root / "store" / "stocks_backup" / "fmp")
+        crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"] and not v.get("skipped")], first="fmp")
     elif a.source in ("stocks", "stocks-dolthub"):
         clone = cfg["dolthub"].get("stocks_clone_dir")
         if clone:

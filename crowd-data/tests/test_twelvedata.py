@@ -234,3 +234,24 @@ def test_every_budget_used_up_stops_cleanly(tmp_path):
     fmp = td.Vendor("fmp", fmp_body, fmp_stocks.to_rows, fb)
     out = td.run(CFG, tmp_path, Feed(), only=["AAA", "BBB"], today=date(2024, 6, 7), budget=b, fallbacks=[fmp], **Q)
     assert {r["error"] for r in out["results"].values()} == {"daily budget used up"}
+
+
+def test_override_added_after_a_run_redoes_that_ticker_from_saved_raw(tmp_path):
+    calls = []
+
+    def series(sym, start, end, adjust="none"):
+        calls.append(sym)
+        return body(n=10)
+
+    kw = dict(only=["AAA"], log=lambda *_: None, today=date(2024, 6, 14))
+    td.run(CFG, tmp_path, series, **kw)
+    first = str(pd.bdate_range("2024-06-03", periods=10)[4].date())
+    cfg = {**CFG, "adjust": {**CFG["adjust"], "history_start_overrides": {"AAA": first}}}
+    calls.clear()
+    out = td.run(cfg, tmp_path, series, **kw)
+    assert out["results"]["AAA"]["ok"] and not out["results"]["AAA"].get("skipped")
+    assert calls == []                                                 # raw was saved: no credit spent
+    df = pd.read_parquet(tmp_path / "store" / "stocks" / "AAA.parquet")
+    assert pd.Timestamp(df["date"].min()) == pd.Timestamp(first)
+    again = td.run(cfg, tmp_path, series, **kw)
+    assert again["results"]["AAA"].get("skipped")                       # done once, then left alone

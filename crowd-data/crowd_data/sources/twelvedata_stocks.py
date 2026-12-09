@@ -115,14 +115,17 @@ def _fresh_raw(p: Path, today: date, days: int) -> bool:
     return len(d) > 0 and pd.Timestamp(pd.to_datetime(d).max()) >= pd.Timestamp(today - timedelta(days=days))
 
 
-def _stored(out_dir: Path, t: str) -> dict | None:
-    """What the library holds for t, if it was written the current way (vendor factors)."""
+def _stored(out_dir: Path, t: str, first: str | None = None) -> dict | None:
+    """What the library holds for t, if it was written the current way (vendor factors).
+    first: config adjust.history_start_overrides for t; a file starting earlier is redone from the saved raw."""
     p = out_dir / f"{t}.parquet"
     if not p.exists():
         return None
     df = pd.read_parquet(p, columns=None)
     if "adjust_basis" not in df.columns or not (df["adjust_basis"] == VENDOR_BASIS).all():
         return None                                   # written before the 2026-12-09 split fix: redo in full
+    if first and pd.Timestamp(df["date"].min()) < pd.Timestamp(first):
+        return None                                   # holds another company's years (override added later)
     return {"source": str(df["source"].iloc[-1]), "last": pd.Timestamp(df["date"].max())}
 
 
@@ -189,7 +192,7 @@ def run(cfg: dict, data_root: Path, series, only: list[str] | None = None, log=p
 
     results, todo = {}, []
     for t in tickers:
-        s = _stored(out_dir, t)
+        s = _stored(out_dir, t, cfg.get("adjust", {}).get("history_start_overrides", {}).get(t))
         if s and not force and (pd.Timestamp(today) - s["last"]).days <= td["update_after_days"]:
             results[t] = {"ok": True, "skipped": "up to date"}
         else:

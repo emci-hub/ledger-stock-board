@@ -244,10 +244,12 @@ function trackRecord(tickets) {
     if (t.status === "open") { g.open += 1; continue; }
     const ret = t.outcome && Number.isFinite(t.outcome.return_pct) ? t.outcome.return_pct : null;
     if (ret == null) continue;
-    if (t.risk_tier) {
-      // Risk tiers (paper forever): every tiered ticket is that tier's bet, picked or not.
+    // Risk tiers (paper forever): every tiered ticket is that tier's bet, picked or not.
+    // YOLO = every CALL/PUT, no filter (the control group), counted beside its own tier.
+    for (const tier of [t.risk_tier, t.yolo ? "YOLO" : null]) {
+      if (!tier) continue;
       const bySp = (g.byTier[t.specialist] ||= {});
-      const tr = (bySp[t.risk_tier] ||= { trades: 0, wins: 0, doubled: 0, sum: 0 });
+      const tr = (bySp[tier] ||= { trades: 0, wins: 0, doubled: 0, sum: 0 });
       tr.trades += 1; tr.sum += ret; if (ret > 0) tr.wins += 1; if (t.outcome.result === "target") tr.doubled += 1;
     }
     const picked = Boolean(t.judge && t.judge.picked);

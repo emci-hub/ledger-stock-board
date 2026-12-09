@@ -12,3 +12,9 @@ Dial: `signals.tiers.enabled` (on since 2026-12-09). Paper only, forever.
 - Not exponential. Paper bets learn only from what the market does next, and history already "bets" every signal (that is the backtest).
 - It adds a separate live record per risk level, so the direction to evolve shows up sooner.
 - Three tiers per specialist = more chances to be fooled. The backtest applies a Bonferroni luck bar over the tier rows; "positive, could be luck" is not an edge.
+
+## YOLO (4th tier, emci 2026-12-09)
+- `signals.tiers.yolo: true`. Every CALL/PUT signal is a YOLO paper bet, whatever its tier and whatever its odds (thin history included). Tickets carry `yolo: true`.
+- It is the **control group**: Low/Medium/High only earn their place if they beat YOLO. If YOLO matches them, the filters do nothing.
+- Every tier now shows its risk (test years, same-size bets in date order): worst losing streak, deepest drop of the running total (in % of one bet), and how often a bet lost 90%+.
+- Expect YOLO to lose: it pays the spread on every signal, including the ones history says lose.

@@ -61,9 +61,34 @@ def tier_for(o: dict, cfg: dict, cuts: list[float] | None = None) -> str | None:
     return None
 
 
+def yolo_name(cfg: dict) -> str | None:
+    """The YOLO tier: every CALL/PUT signal, no odds or profit filter. Doubles as the control group:
+    a filtered tier is only worth having if it beats blind betting. None when signals.tiers.yolo is off."""
+    S = settings(cfg)
+    return S.get("yolo_name", "YOLO") if S.get("yolo") else None
+
+
 def names(cfg: dict) -> list[str]:
     S = settings(cfg)
-    return list(reversed(S["quantile_names"])) if S.get("split", "fixed") == "quantile" else [lv["name"] for lv in S["levels"]]
+    base = list(reversed(S["quantile_names"])) if S.get("split", "fixed") == "quantile" else [lv["name"] for lv in S["levels"]]
+    return base + ([yolo_name(cfg)] if yolo_name(cfg) else [])
+
+
+def risk(returns: pd.Series) -> dict:
+    """Plain risk numbers for a run of paper bets in date order, each bet the same size:
+    longest losing streak, and the deepest drop of the running total (in % of one bet)."""
+    r = returns.dropna().tolist()
+    streak = worst = 0
+    for x in r:
+        streak = streak + 1 if x <= 0 else 0
+        worst = max(worst, streak)
+    total = peak = dd = 0.0
+    for x in r:
+        total += x
+        peak = max(peak, total)
+        dd = min(dd, total - peak)
+    return {"worst_losing_streak": worst, "max_drawdown_pct": round(dd, 1) if r else None,
+            "lose_all_pct": round(100 * float(np.mean([x <= -90 for x in r])), 1) if r else None}
 
 
 def assign(tickets: list[dict], cfg: dict, hist: pd.DataFrame | None = None) -> list[float] | None:
@@ -72,8 +97,12 @@ def assign(tickets: list[dict], cfg: dict, hist: pd.DataFrame | None = None) -> 
     if not settings(cfg)["enabled"]:
         return None
     cuts = cutoffs(hist, cfg)
+    yolo = yolo_name(cfg) is not None
     for t in tickets:
-        t["risk_tier"] = tier_for(t.get("odds"), cfg, cuts) if t.get("call") in ("CALL", "PUT") else None
+        bet = t.get("call") in ("CALL", "PUT")
+        t["risk_tier"] = tier_for(t.get("odds"), cfg, cuts) if bet else None
+        if yolo:
+            t["yolo"] = bet                 # every CALL/PUT is also a YOLO bet, whatever its tier
     return cuts
 
 
@@ -89,6 +118,7 @@ def backtest(labels: pd.DataFrame, data_tiers: pd.DataFrame, cfg: dict, prior_ro
     lab = lab[(lab["data_tier"] == "FULL") & (lab["outcome"] != "no_exit_data") & lab["return_pct"].notna()]
     train, test = time_split(lab, cfg)
     tier_names = names(cfg)
+    test = test.sort_values("signal_date")
     cuts = cutoffs(train, cfg)
     placed = pd.Series([None] * len(test), index=test.index, dtype=object)
     for (s, b, d), idx in test.groupby(["strategy", "bucket", "direction"]).groups.items():
@@ -98,8 +128,9 @@ def backtest(labels: pd.DataFrame, data_tiers: pd.DataFrame, cfg: dict, prior_ro
     for b in sorted(test["bucket"].unique()) if len(test) else []:
         out["buckets"][b] = {}
         for name in tier_names:
-            r = test.loc[(test["bucket"] == b) & (placed == name), "return_pct"]
-            m = metrics(r)
+            pick = (test["bucket"] == b) & ((placed == name) if name != yolo_name(cfg) else True)
+            r = test.loc[pick, "return_pct"]
+            m = {**metrics(r), **risk(r)}
             m["t"] = round(float(m["expectancy_pct"] / (m["std_pct"] / np.sqrt(m["n"]))), 2) \
                 if m["n"] > 1 and m["std_pct"] else None
             out["buckets"][b][name] = m
@@ -130,12 +161,14 @@ def to_markdown(bt: dict, cfg: dict) -> str:
            "Every signal is a bet here, so this is the same record live paper tiers will build, just older.", "",
            f"Luck bar: {L['rows']} tier rows with {L['min_trades']}+ trades, so a tier needs t >= {L['t_bar']} "
            f"(alpha {L['alpha']}). More tiers = a higher bar.", "",
-           "| bucket | tier | n | win rate | avg win | avg loss | per trade | t | verdict |", "|---|---|---|---|---|---|---|---|---|"]
+           "| bucket | tier | n | win rate | avg win | avg loss | per trade | t | worst losing streak | deepest drop | lost 90%+ | verdict |",
+           "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for b, tiers in bt["buckets"].items():
         for name, m in tiers.items():
             f = lambda v, s="": "-" if v is None else f"{v}{s}"
             out.append(f"| {b} | {name} | {m['n']} | {f(m['win_rate'])} | {f(m['avg_win_pct'], '%')} | "
-                       f"{f(m['avg_loss_pct'], '%')} | {f(m['expectancy_pct'], '%')} | {f(m['t'])} | {m['verdict']} |")
+                       f"{f(m['avg_loss_pct'], '%')} | {f(m['expectancy_pct'], '%')} | {f(m['t'])} | {f(m.get('worst_losing_streak'))} | "
+                       f"{f(m.get('max_drawdown_pct'), '%')} | {f(m.get('lose_all_pct'), '%')} | {m['verdict']} |")
     S = settings(cfg)
     if S.get("split", "fixed") == "quantile":
         cuts = bt.get("cuts")
@@ -147,6 +180,9 @@ def to_markdown(bt: dict, cfg: dict) -> str:
         for lv in S["levels"]:
             out.append(f"- {lv['name']}: double chance {lv['min_double_chance']}%"
                        f"{' to ' + str(lv['max_double_chance']) + '%' if 'max_double_chance' in lv else '+'}")
+    if yolo_name(cfg):
+        out.append(f"{yolo_name(cfg)} = every signal, no filter (the control group). A tier that can't beat it isn't filtering anything. "
+                   "Deepest drop = worst fall of the running total, in % of one bet (10 bets in a row at -100% = -1000%).")
     floor = S.get("min_expected_profit_pct")
     out.append(f"Expected-profit floor: {floor if floor is not None else 'none (every bet counts, to learn)'}. "
                f"Luck bar counts {L.get('prior_rows', 0)} baseline rows + {L.get('tier_rows', L['rows'])} tier rows.")

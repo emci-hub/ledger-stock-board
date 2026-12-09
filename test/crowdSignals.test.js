@@ -208,6 +208,9 @@ test("risk tiers count every tiered bet, picked or shadow, per specialist", () =
   assert.deepEqual(high, { trades: 2, wins: 1, doubled: 1, avgReturnPct: 30 });
   assert.equal(g.paper.byTier.expiry_30_45.Low.trades, 1);
   assert.equal(g.paper.trades, 2);                                       // headline record unchanged
+  const y = crowd.trackRecord([{ ...t(false, -40, "High"), yolo: true }, { ...t(false, 10, null), yolo: true }]);
+  assert.equal(y.paper.byTier.expiry_30_45.YOLO.trades, 2);              // YOLO counts every bet beside its tier
+  assert.equal(y.paper.byTier.expiry_30_45.High.trades, 1);
 });
 
 test("honesty check bins stated chances against what happened", () => {

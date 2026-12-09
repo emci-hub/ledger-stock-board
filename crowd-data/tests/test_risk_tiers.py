@@ -103,3 +103,28 @@ def test_scoreboard_carries_tiers_only_when_given():
     b = scoreboard.build(labels, TIERS, cfg, "k", specs, None, bt)
     rows = b["specialists"][0]["risk_tiers"]
     assert [r["tier"] for r in rows] == bt["levels"] and b["risk_tier_luck"] == bt["luck"]
+
+
+def test_yolo_bets_every_signal_and_shows_its_risk():
+    cfg = on(CFG)
+    bt = risk_tiers.backtest(synth_labels(), TIERS, cfg)
+    y = risk_tiers.yolo_name(cfg)
+    assert y and bt["levels"][-1] == y
+    for b, tiers in bt["buckets"].items():
+        assert tiers[y]["n"] >= max(m["n"] for m in tiers.values())            # YOLO = all signals in the bucket
+        assert tiers[y]["worst_losing_streak"] >= 1 and tiers[y]["max_drawdown_pct"] <= 0
+    assert "control group" in risk_tiers.to_markdown(bt, cfg)
+    off = copy.deepcopy(cfg)
+    off["signals"]["tiers"]["yolo"] = False
+    assert risk_tiers.yolo_name(off) is None and y not in risk_tiers.names(off)
+
+
+def test_risk_numbers():
+    r = risk_tiers.risk(pd.Series([50.0, -100.0, -100.0, 30.0, -10.0]))
+    assert r["worst_losing_streak"] == 2 and r["max_drawdown_pct"] == -200.0 and r["lose_all_pct"] == 40.0
+
+
+def test_yolo_flag_on_every_live_bet(tmp_path):
+    days, _, _ = build_store(tmp_path)
+    doc = engine.run_day(on(make_cfg()), tmp_path, days[100], history(), log=lambda *_: None)
+    assert all(t["yolo"] is (t["call"] in ("CALL", "PUT")) for t in doc["tickets"])

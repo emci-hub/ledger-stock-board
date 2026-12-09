@@ -114,6 +114,11 @@ Before any work, re-read docs/stock-desk-handoff.md. It is the source of truth; 
 - While AI is paused, the 07:00 and 13:00 UTC crons still run a price-only refresh (`jobs/priceRefresh.js`); no discovery, no AI.
 - Tests: `npm test` (adds `node --test "test/**/*.test.js"`), run on PRs by `.github/workflows/test.yml`.
 
+### Assessment records (Phase 2) — `services/assessments.js`, `routes/assessments.js`
+- Append-only Turso tables `assessment_records` (status `draft` | `live`) and `card_change_log`. No update/delete path.
+- Owner token (`ASSESSMENT_OWNER_TOKEN`) writes live records and is the only thing that approves a draft. Agent token (`ASSESSMENT_AGENT_TOKEN`) only creates drafts. Author comes from the token, never the body.
+- The card reads the newest live record; drafts never render. Decisions D1–D12 and the F2 status: `docs/plans/phase-2/PLAN.md`.
+
 ## Rules that don't change
 1. Real data or a clear "unavailable" label — never an AI-guessed number presented as real.
 2. Plain-English first; jargon behind tap-to-reveal, one shared glossary file.

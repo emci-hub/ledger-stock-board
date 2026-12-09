@@ -18,6 +18,10 @@ let cookie;
 
 before(async () => {
   for (const k of ENV) saved[k] = process.env[k];
+  const os = require("node:os");
+  const path = require("node:path");
+  const fs = require("node:fs");
+  process.env.TURSO_DATABASE_URL = `file:${path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ledger-card-")), "t.db")}`;
   process.env.STOCKS_SESSION_SECRET = "c".repeat(48);
   process.env.STOCKS_GATE_PASSWORD_HASH = hashPassword(PW);
   process.env.STOCKS_OWNER_PASSWORD_HASH = "";

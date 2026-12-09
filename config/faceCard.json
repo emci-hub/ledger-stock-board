@@ -77,5 +77,19 @@
   "marketTimeZone": "America/New_York",
   "recordsDir": "data/faceCards",
   "fixturesDir": "test/fixtures",
-  "delayedBadge": "Delayed 15 min"
+  "delayedBadge": "Delayed 15 min",
+  "flagshipPDoubleModel": {
+    "_note": "Dial, default OFF. Future live cards only, never the locked NVDA fixture (F2 stays an owner input). Rule-defined flagship <1yr contract and a computed P(double before expiry). Not built yet: needs real option chains (crowd-data pipeline / Phase 6).",
+    "enabled": false,
+    "flagship": {
+      "type": "call",
+      "dteMin": 30,
+      "dteMax": 60,
+      "expiryMustBeAfterNextGate": true,
+      "pick": "nearest-the-money strike",
+      "maxSpreadPctOfPremium": 5,
+      "minOpenInterest": 1000
+    },
+    "method": "touch probability of the contract doubling: solve the underlying price at which the contract is worth 2x its entry premium, then probability the underlying touches that price before expiry (reflection principle on the stock's own 30-day IV series). Printed as computed, with its inputs."
+  }
 }

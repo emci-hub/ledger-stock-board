@@ -7,7 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const NA = "unavailable";
-  const TIER_ICON = { Low: "🛡", Medium: "⚖️", High: "🎲", YOLO: "🚀" };
+  const TIER_ICON = { Low: "🛡", Medium: "⚖️", High: "🎲" };
   const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
   const pct = (v, d = 0) => (num(v) == null ? NA : `${num(v).toFixed(d)}%`);
   const money = (v) => (num(v) == null ? NA : `$${num(v).toFixed(2)}`);
@@ -217,9 +217,7 @@
         const l = lv[n];
         return `<div class="sig-feed-item"><div><strong>${TIER_ICON[n] || ""} ${esc(n)} risk</strong>
           ${t.verdict ? `<span class="ui-pill ${TIER_VERDICT[t.verdict] || ""}">${esc(t.verdict)}</span>` : ""}
-          <div class="ui-muted ui-small">Test: ${esc(t.n ?? 0)} trades · ${pct(num(t.win_rate) == null ? null : t.win_rate * 100)} win · <b class="${tone(t.expectancy_pct)}">${signed(t.expectancy_pct)}</b> per trade${t.t != null ? ` · t ${esc(t.t)}` : ""}</div>
-          ${t.worst_losing_streak != null ? `<div class="ui-muted ui-small" title="Test years, same-size bets in date order">Risk: worst losing streak ${esc(t.worst_losing_streak)} · deepest drop ${signed(t.max_drawdown_pct)} of one bet · lost 90%+ in ${pct(t.lose_all_pct)}</div>` : ""}
-          ${n === "YOLO" ? `<div class="ui-muted ui-small">Every signal, no filter. The control group: a tier that can't beat this isn't filtering anything.</div>` : ""}</div>
+          <div class="ui-muted ui-small">Test: ${esc(t.n ?? 0)} trades · ${pct(num(t.win_rate) == null ? null : t.win_rate * 100)} win · <b class="${tone(t.expectancy_pct)}">${signed(t.expectancy_pct)}</b> per trade${t.t != null ? ` · t ${esc(t.t)}` : ""}</div></div>
           <span class="ui-mono">📝 Live: ${l ? `${pct(l.trades ? (l.wins / l.trades) * 100 : null)} of ${esc(l.trades)} · avg ${signed(l.avgReturnPct)}` : "no closed bets yet"}</span></div>`;
       }).join("")}
       ${luck ? `<p class="ui-muted ui-small">Luck bar: a tier needs t ≥ ${esc(luck.t_bar)} over ${esc(luck.rows)} tier rows. More tiers = higher bar. Paper only.</p>` : ""}

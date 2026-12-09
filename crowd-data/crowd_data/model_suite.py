@@ -19,7 +19,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
@@ -27,7 +26,7 @@ from sklearn.model_selection import TimeSeriesSplit
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .train_baseline import FEATURES, metrics
+from .train_baseline import FEATURES, boosting, metrics
 
 COUNTED = ("counted", "counted_shrunk")
 
@@ -96,10 +95,10 @@ def _model(name: str, cfg: dict):
         return make_pipeline(SimpleImputer(strategy="median", add_indicator=True, keep_empty_features=True),
                              StandardScaler(), LogisticRegression(C=s["logistic_C"], max_iter=2000, random_state=seed))
     b = s["boosting"]
-    return HistGradientBoostingClassifier(random_state=seed, max_depth=b["max_depth"], max_iter=b["max_iter"],
-                                          learning_rate=b["learning_rate"], min_samples_leaf=b["min_samples_leaf"],
-                                          l2_regularization=b["l2_regularization"], early_stopping=True,
-                                          validation_fraction=b["validation_fraction"])
+    return boosting(random_state=seed, max_depth=b["max_depth"], max_iter=b["max_iter"],
+                    learning_rate=b["learning_rate"], min_samples_leaf=b["min_samples_leaf"],
+                    l2_regularization=b["l2_regularization"], early_stopping=True,
+                    validation_fraction=b["validation_fraction"])
 
 
 def _fit_predict(name: str, tr: pd.DataFrame, te: pd.DataFrame, strategies: list[str], cfg: dict) -> np.ndarray:

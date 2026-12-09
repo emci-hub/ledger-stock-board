@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import roc_auc_score
 
 from .split import time_split
-from .train_baseline import FEATURES
+from .train_baseline import FEATURES, boosting
 
 
 def learning_curve(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> list[dict]:
@@ -24,7 +23,7 @@ def learning_curve(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> list
         part = tr.iloc[int(len(tr) * (1 - frac)):]
         if part["win"].nunique() < 2:
             continue
-        m = HistGradientBoostingClassifier(random_state=cfg["model"]["random_seed"], max_depth=3, max_iter=200)
+        m = boosting(random_state=cfg["model"]["random_seed"], max_depth=3, max_iter=200)
         m.fit(part[FEATURES], part["win"])
         out.append({"fraction": frac, "train_rows": len(part),
                     "test_auc": round(float(roc_auc_score(te["win"], m.predict_proba(te[FEATURES])[:, 1])), 4)})

@@ -179,6 +179,7 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 ## Model suite, scoreboard, teacher loop (1t, 2026-12-09)
 - Plan and evidence: MODEL_SUITE.md. Dial `model.suite` (default off): pooled per-specialist engines (counted, counted_shrunk, L2 logistic, regularised boosting, sigmoid-calibrated), yearly purged walk-forward, chosen by Brier with a 1% skill bar. Output: reports/model_suite.md.
 - reports/scoreboard.json is always written; `push_signals.py --scoreboard` sends it through /api/signals/sync (schema crowd-signal-scoreboard/1, same token, new append-only table crowd_signal_scoreboards). /signals shows a 🤖 Model scoreboard. No site-gate change.
+- Crash fix: on the 57-ticker data, gradient boosting crashed on an all-missing feature column (open interest exists only for SPY/QQQ/IWM). Boosting now drops columns that are empty in its training rows (`DropEmptyColumns`) in the baseline, model suite and data-check learning curve.
 - reports/coach_report.md = facts for the teacher loop (TEACHER_LOOP.md): one change per round, behind a dial.
 
 ## Later (ideas, not in scope)

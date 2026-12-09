@@ -99,3 +99,14 @@ def test_coach_report_fills_facts_and_leaves_judgement_to_the_coach(tmp_path):
     md = coach.to_markdown(lines)
     assert "**2**" in md and "+12.0%" in md and "+99.0%" not in md      # thin rows never headline
     assert "The one change for next round" in md and "_coach writes here_" in md
+
+
+def test_feature_missing_everywhere_does_not_crash_any_model():
+    """Open interest exists only for SPY/QQQ/IWM: on single stocks the column is all missing."""
+    from crowd_data.train_baseline import evaluate
+    lab = synth_labels()
+    lab["oi_atm"] = np.nan
+    res = evaluate(lab, TIERS, CFG)
+    assert (res["model"] == "gradient_boosting").any()
+    suite = model_suite.run(lab, TIERS, cfg_on())
+    assert all(b["engines"] for b in suite.values())

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
@@ -24,11 +25,28 @@ from .split import time_split
 FEATURES = STOCK_FEATURES + OPTION_FEATURES
 
 
+class DropEmptyColumns(BaseEstimator, TransformerMixin):
+    """Drop columns with no values in the training rows (e.g. open interest, which only SPY/QQQ/IWM have).
+    Gradient boosting crashes on an all-missing column; the same columns are dropped at predict time."""
+
+    def fit(self, X, y=None):
+        X = pd.DataFrame(X)
+        self.keep_ = [c for c in X.columns if X[c].notna().any()]
+        return self
+
+    def transform(self, X):
+        return pd.DataFrame(X)[self.keep_]
+
+
+def boosting(**kw):
+    return make_pipeline(DropEmptyColumns(), HistGradientBoostingClassifier(**kw))
+
+
 def models(seed: int) -> dict:
     return {
         "logistic": make_pipeline(SimpleImputer(strategy="median", add_indicator=True, keep_empty_features=True),
                                   StandardScaler(), LogisticRegression(max_iter=1000, random_state=seed)),
-        "gradient_boosting": HistGradientBoostingClassifier(random_state=seed, max_depth=3, max_iter=200),
+        "gradient_boosting": boosting(random_state=seed, max_depth=3, max_iter=200),
     }
 
 

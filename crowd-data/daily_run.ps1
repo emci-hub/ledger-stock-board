@@ -9,6 +9,7 @@
 param(
     [switch]$Push,
     [string]$OptionsCloneDir = "",
+    [string]$OptionsRepo = "post-no-preference/options",
     [string]$Python = "python",
     [string]$AlertFile = "CROWD SIGNAL - daily run FAILED.txt"
 )
@@ -51,7 +52,23 @@ try {
     # Library tickers fetch only their newest days (1 credit each); FMP takes over if Twelve Data's slice runs out.
     Step "stock prices" @($Python, "crowd-data\fetch.py", "stocks")
     if ($OptionsCloneDir) {
-        Step "options clone update" @("dolt", "pull") $OptionsCloneDir
+        # A full clone pulls only the new days (fast). A --depth 1 clone can't pull ("Ghost commit"), so if
+        # the pull fails the clone is rebuilt shallow beside the old one and swapped in (~10 GB, ~30 min).
+        try {
+            Step "options clone update" @("dolt", "pull") $OptionsCloneDir
+        } catch {
+            "   pull failed: re-cloning $OptionsRepo (shallow). Make a full clone once to skip this: README" |
+                Tee-Object -FilePath $log -Append
+            $parent = Split-Path -Parent $OptionsCloneDir
+            $leaf = Split-Path -Leaf $OptionsCloneDir
+            $fresh = Join-Path $parent "$leaf.new"
+            $old = Join-Path $parent "$leaf.old"
+            foreach ($d in @($fresh, $old)) { if (Test-Path $d) { Remove-Item $d -Recurse -Force } }
+            Step "options re-clone" @("dolt", "clone", "--depth", "1", $OptionsRepo, "$leaf.new") $parent
+            Rename-Item $OptionsCloneDir "$leaf.old"
+            Rename-Item $fresh $leaf
+            Remove-Item $old -Recurse -Force
+        }
         Step "options" @($Python, "crowd-data\fetch.py", "options", "--clone-dir", $OptionsCloneDir)
     }
     # Signals on the newest day that has option quotes (DoltHub posts a day's chains after that day).

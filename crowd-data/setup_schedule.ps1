@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_schedule.ps1            (install / update)
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_schedule.ps1 -Test      (install + run once now)
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_schedule.ps1 -Uninstall (remove the task)
-# Go live (paper): add -Push -OptionsCloneDir <your dolt options clone> -Test
+# Go live (paper): add -Push -OptionsCloneDir <your FULL dolt options clone> -Test (a --depth 1 clone is rebuilt daily)
 # What it does: saves CROWD_DATA_ROOT and the keys as user variables (asks, hidden, only for a missing key;
 # never prints one), checks the venv, and registers daily_run.ps1 as a hidden task (no window, runs whether or
 # not you're logged in). It is quiet unless a run fails: then a Desktop note + a red banner on /signals.

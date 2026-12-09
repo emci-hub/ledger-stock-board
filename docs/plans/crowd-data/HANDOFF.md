@@ -189,6 +189,9 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - `signal_run.py --date latest` and `push_signals.py --date latest` use the newest quote day in the store. daily_run.ps1 uses them, and with -Push also pushes reports/scoreboard.json.
 - setup_schedule.ps1 `-OptionsCloneDir` passes the dolt clone to the daily run (checks for a .dolt folder). Untested on Windows from here. `dolt pull` on a `--depth 1` clone is unverified: test by hand first.
 
+## Daily options refresh (1w, 2026-12-09)
+- `dolt pull` on a `--depth 1` clone fails on emci's PC ("Ghost commit encountered unexpectedly"). DoltHub's documented way to stay current is a full clone + `dolt pull` (dolthub.com/blog/2024-09-27-dolt-post-no-preference). daily_run.ps1 now tries `dolt pull`; if it fails, it re-clones shallow beside the old clone (`<dir>.new`), swaps it in and deletes the old one. `-OptionsRepo` overrides the repo. Untested on Windows from here. Full clone size unknown (DoltHub doesn't publish it).
+
 ## Later (ideas, not in scope)
 - Live tickets use the suite's winning engine (save the fitted model per run; ticket names its engine). Only after the suite picks a model on unseen years.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

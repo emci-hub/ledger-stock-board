@@ -206,3 +206,16 @@ def test_checker_put_math_and_nulls():
 def test_validate_and_nan_become_null():
     assert "paper_only must be true" in validate({"paper_only": False})
     assert json.loads(dumps({"x": math.nan}))["x"] is None
+
+
+def test_failure_payload_is_a_valid_empty_run_with_no_local_path():
+    import push_signals
+    cfg = make_cfg()
+    cap = cfg["signals"]["push"]["failure_reason_max_chars"]
+    reason = "C:\\Users\\someone\\x " + "y" * (cap * 2)
+    p = push_signals.failure_payload(cfg, "2026-12-09", "signals", reason)
+    assert p["schema"] == engine.RUN_SCHEMA and p["paper_only"] is True
+    assert p["tickets"] == [] and p["updates"] == []
+    f = p["health"]["run_failed"]
+    assert p["health"]["ok"] is False and f["step"] == "signals" and len(f["reason"]) == cap
+    assert f["log"] == "logs/daily_2026-12-09.log"

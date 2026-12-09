@@ -97,11 +97,22 @@ python crowd-data\push_signals.py --date 2025-11-28 --dry-run
 ```
 Checks the day's data (missing data means no signals, shown as a data problem), runs the strategies, lets each specialist (7-14 and 30-45 days) write a ticket with the odds line and the 🔥 line counted from past cases, and lets the math judge pick one per ticker or nothing. Also closes earlier tickets once their exit is known. Push sends the day to the site's owner-only Signals page; it needs `CROWD_SIGNAL_SYNC_TOKEN` set. A new specialist is one class in `crowd_data/core/specialists.py` plus one line under `signals.specialists` in config.
 
-## Daily run (built, not scheduled)
+## Daily run
 ```
 powershell -ExecutionPolicy Bypass -File crowd-data\daily_run.ps1
 ```
-Fetches today's stock prices, runs the signals and does a push dry run, logging to `<data_root>\logs\daily_<date>.log`. Add `-Push` to really send to /signals. Add `-OptionsCloneDir <folder>` to `dolt pull` your options clone and load it first. A failed step stops the run, so bad data is never pushed. A daily update costs 1 Twelve Data credit per ticker. A full 3-credit download happens weekly, or straight away when a new day looks like a split. Putting it in Task Scheduler is a separate yes from emci.
+Fetches today's stock prices, runs the signals and does a push dry run, logging to `<data_root>\logs\daily_<date>.log`. Add `-Push` to really send to /signals. Add `-OptionsCloneDir <folder>` to `dolt pull` your options clone and load it first. A failed step stops the run, so bad data is never pushed. A daily update costs 1 Twelve Data credit per ticker. A full 3-credit download happens weekly, or straight away when a new day looks like a split.
+
+**Quiet unless it breaks.** When a step fails, the run drops `CROWD SIGNAL - daily run FAILED.txt` on your Desktop, saying which step failed and where the log is. It also sends a run with no tickets and `health.run_failed`, so /signals shows a red banner (needs `CROWD_SIGNAL_SYNC_TOKEN`). The next good run deletes the Desktop note.
+
+**Scheduling it hidden (Task Scheduler, admin PowerShell, one time).** Save the variables as user variables first, because the task doesn't see `$env:` values: `[Environment]::SetEnvironmentVariable("CROWD_DATA_ROOT", "<folder>", "User")`, and the same for the keys. The script reads them itself. The task runs with no window (S4U: "run whether logged on or not", no stored password):
+```
+$a = New-ScheduledTaskAction -Execute "powershell.exe" -Argument '-NoProfile -ExecutionPolicy Bypass -File "C:\Users\<you>\...\crowd-data\daily_run.ps1" -Python "C:\Users\<you>\...\.venv-crowd\Scripts\python.exe"'
+$t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At 6:00PM
+$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 3)
+$p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U
+Register-ScheduledTask -TaskName "Crowd Signal daily" -Action $a -Trigger $t -Settings $s -Principal $p
+```
 
 ## Spin-offs
 `adjust.spinoffs` in config lists the parent, the child and the ratio from the company's filing (WDC→SanDisk, DELL→VMware). The child's prices must be in the store. SNDK already is. For VMware, run `python crowd-data\fetch.py stocks --tickers VMW` once; if Twelve Data has no VMW history, DELL stays unadjusted and the log says so. The ex-date is matched from prices within `adjust.spinoff_search_days`.

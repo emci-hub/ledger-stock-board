@@ -1,23 +1,37 @@
-# Crowd Signal daily run (paper only). Built, NOT scheduled: registering it in Task Scheduler needs emci's yes.
-# Run by hand from the repo root, with the venv active and CROWD_DATA_ROOT set:
+# Crowd Signal daily run (paper only). Task Scheduler setup: README "Daily run".
+# Run by hand from the repo root, with the venv active:
 #   powershell -ExecutionPolicy Bypass -File crowd-data\daily_run.ps1            (fetch + signals, no push)
 #   powershell -ExecutionPolicy Bypass -File crowd-data\daily_run.ps1 -Push      (also send to /signals)
 #   powershell -ExecutionPolicy Bypass -File crowd-data\daily_run.ps1 -OptionsCloneDir C:\dolt\options
 # Each step's output goes to <data_root>\logs\daily_<date>.log. A failed step stops the run (no push on bad data).
+# On a failure it is loud only then: a note file on the Desktop, plus a red "daily run failed" banner on /signals
+# (needs CROWD_SIGNAL_SYNC_TOKEN). The next good run deletes the Desktop note. Silent when all is well.
 param(
     [switch]$Push,
     [string]$OptionsCloneDir = "",
-    [string]$Python = "python"
+    [string]$Python = "python",
+    [string]$AlertFile = "CROWD SIGNAL - daily run FAILED.txt"
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
-if (-not $env:CROWD_DATA_ROOT) { throw "set CROWD_DATA_ROOT first (your data folder outside the repo)" }
+
+# A hidden scheduled task may not get the user's saved variables in its environment: read them from the
+# user's settings (never printed, never written anywhere).
+foreach ($name in @("CROWD_DATA_ROOT", "TWELVE_DATA_API_KEY", "FMP_API_KEY", "ALPHA_VANTAGE_API_KEY",
+                    "CROWD_SIGNAL_SYNC_TOKEN")) {
+    if (-not [Environment]::GetEnvironmentVariable($name, "Process")) {
+        $v = [Environment]::GetEnvironmentVariable($name, "User")
+        if ($v) { [Environment]::SetEnvironmentVariable($name, $v, "Process") }
+    }
+}
+
 $day = Get-Date -Format "yyyy-MM-dd"
-$logDir = Join-Path $env:CROWD_DATA_ROOT "logs"
-New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-$log = Join-Path $logDir "daily_$day.log"
+$alert = Join-Path ([Environment]::GetFolderPath("Desktop")) $AlertFile
+$script:step = "setup"
+$log = $null
 
 function Step([string]$name, [string[]]$cmd, [string]$where = ".") {
+    $script:step = $name
     "== $(Get-Date -Format HH:mm:ss) $name" | Tee-Object -FilePath $log -Append
     Push-Location $where
     $ErrorActionPreference = "Continue"        # Python warnings on stderr must not stop the run; exit code decides
@@ -25,19 +39,43 @@ function Step([string]$name, [string[]]$cmd, [string]$where = ".") {
     $code = $LASTEXITCODE
     $ErrorActionPreference = "Stop"
     Pop-Location
-    if ($code -ne 0) { throw "$name failed (exit $code): see $log" }
+    if ($code -ne 0) { throw "$name failed (exit $code)" }
 }
 
-# Library tickers fetch only their newest days (1 credit each); FMP takes over if Twelve Data's slice runs out.
-Step "stock prices" @($Python, "crowd-data\fetch.py", "stocks")
-if ($OptionsCloneDir) {
-    Step "options clone update" @("dolt", "pull") $OptionsCloneDir
-    Step "options" @($Python, "crowd-data\fetch.py", "options", "--clone-dir", $OptionsCloneDir)
+try {
+    if (-not $env:CROWD_DATA_ROOT) { throw "CROWD_DATA_ROOT is not set (save it as a user variable)" }
+    $logDir = Join-Path $env:CROWD_DATA_ROOT "logs"
+    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+    $log = Join-Path $logDir "daily_$day.log"
+
+    # Library tickers fetch only their newest days (1 credit each); FMP takes over if Twelve Data's slice runs out.
+    Step "stock prices" @($Python, "crowd-data\fetch.py", "stocks")
+    if ($OptionsCloneDir) {
+        Step "options clone update" @("dolt", "pull") $OptionsCloneDir
+        Step "options" @($Python, "crowd-data\fetch.py", "options", "--clone-dir", $OptionsCloneDir)
+    }
+    Step "signals" @($Python, "crowd-data\signal_run.py", "--date", $day)
+    if ($Push) {
+        Step "push to /signals" @($Python, "crowd-data\push_signals.py", "--date", $day)
+    } else {
+        Step "push dry run" @($Python, "crowd-data\push_signals.py", "--date", $day, "--dry-run")
+    }
+    "== done $day" | Tee-Object -FilePath $log -Append
+    if (Test-Path $alert) { Remove-Item $alert -Force }
+    exit 0
 }
-Step "signals" @($Python, "crowd-data\signal_run.py", "--date", $day)
-if ($Push) {
-    Step "push to /signals" @($Python, "crowd-data\push_signals.py", "--date", $day)
-} else {
-    Step "push dry run" @($Python, "crowd-data\push_signals.py", "--date", $day, "--dry-run")
+catch {
+    $why = "$($_.Exception.Message)"
+    $where = if ($log) { $log } else { "(no log: data folder unknown)" }
+    $text = "Crowd Signal daily run FAILED on $day at step: $($script:step)`r`n$why`r`n`r`nLog: $where`r`n" +
+            "This note disappears after the next good run."
+    Set-Content -Path $alert -Value $text -Encoding UTF8
+    if ($log) { "== FAILED at $($script:step): $why" | Out-File -FilePath $log -Append -Encoding utf8 }
+    if ($env:CROWD_SIGNAL_SYNC_TOKEN) {
+        try {
+            & $Python "crowd-data\push_signals.py" --date $day --failed $script:step --reason $why 2>&1 |
+                ForEach-Object { "$_" } | Out-File -FilePath $(if ($log) { $log } else { "$alert.push.txt" }) -Append -Encoding utf8
+        } catch { }
+    }
+    exit 1
 }
-"== done $day" | Tee-Object -FilePath $log -Append

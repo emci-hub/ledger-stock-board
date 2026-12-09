@@ -80,6 +80,12 @@ test("validation: synthetic docs, missing paper_only and non-open new tickets ar
   }
 });
 
+test("a failed daily run (no tickets, health.run_failed) is accepted", () => {
+  const out = crowd.validateRun({ schema: "crowd-signal-run/1", as_of: "2026-12-09", paper_only: true, origin: "paper",
+    tickets: [], updates: [], health: { ok: false, run_failed: { step: "signals", reason: "exit 1", log: "logs/daily_2026-12-09.log" } } });
+  assert.equal(out.tickets.length, 0);
+});
+
 test("sync: closed without a token env, 401 with a wrong token, 201 with the right one", async () => {
   process.env.CROWD_SIGNAL_SYNC_TOKEN = "";
   assert.equal((await push(real(example.open_run))).status, 503);

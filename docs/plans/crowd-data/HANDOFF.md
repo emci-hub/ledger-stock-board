@@ -161,6 +161,11 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - A store file that starts before its ticker's override is redone from the saved raw files on the next `fetch.py stocks` (no credits while raw is fresh), so adding an override later needs no --force.
 - emci checks: after the next stocks run, VRT/CIFR/BBAI store files start on those dates.
 
+## Stricter data check (1r, 2026-12-09)
+- First real train.py (ETFs only): BUY. That was premature. Triggers 2–5 fired because single-stock options weren't loaded yet. Trigger 1 fired on noise (test AUC 0.47 → 0.50, a coin flip). The edge counted any positive test row, including rows with 4–16 trades.
+- Dial `data_check.strict` (default off): an edge row needs `min_test_trades` (50) and, if `require_train_profit`, a profit for the same strategy/bucket/model in the train years. "Still learning" only counts once test AUC ≥ `learning_curve_min_auc` (0.52). data_check.md now lists each edge row with its n (always on, display only).
+- emci flips `strict.enabled: true` after merge if they agree.
+
 ## Later (ideas, not in scope)
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
 - Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).

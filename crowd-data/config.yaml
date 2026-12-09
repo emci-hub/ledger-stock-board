@@ -217,6 +217,11 @@ data_check:                      # PROJECT_CONTEXT section 8c: when to spend the
   min_earnings_events: 200
   min_map_coverage_pct: 50       # % of map tickers with options in the training window
   max_missing_pct: 5             # % trading days or crossed/zero quotes
+  strict:                        # dial (default off): harder test before "edge seen" can say BUY
+    enabled: false
+    min_test_trades: 50          # an edge row needs at least this many trades in the test years
+    require_train_profit: true   # ...and the same strategy/bucket/model must also make money in the train years
+    learning_curve_min_auc: 0.52 # "still learning" only counts when the model already beats a coin flip (0.5)
 
 # ---- Core engine: daily signal run, tickets, judge (PROJECT_CONTEXT sections 2, 2c, 4b, 8b) ----
 signals:

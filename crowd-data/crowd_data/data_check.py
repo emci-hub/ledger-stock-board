@@ -34,13 +34,15 @@ def learning_curve(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> list
 def decide(checks: dict, labels: pd.DataFrame, results: pd.DataFrame, tiers: pd.DataFrame,
            earnings_events: int, map_tickers: list[str], cfg: dict) -> dict:
     c = cfg["data_check"]
+    strict = c["strict"]["enabled"]
     reasons, info = [], []
 
     curve = learning_curve(labels, tiers, cfg) if len(labels) else []
     if len(curve) >= 2:
         gain = curve[-1]["test_auc"] - curve[-2]["test_auc"]
         info.append(f"learning curve (test AUC): " + ", ".join(f"{int(p['fraction']*100)}% → {p['test_auc']}" for p in curve))
-        if gain > c["learning_curve_min_gain"]:
+        floor = c["strict"]["learning_curve_min_auc"] if strict else None
+        if gain > c["learning_curve_min_gain"] and (floor is None or curve[-1]["test_auc"] >= floor):
             reasons.append(f"1. still learning: AUC rose {gain:.3f} from 75% to 100% of the data")
     else:
         info.append("learning curve: not enough labelled FULL rows to draw one")
@@ -75,7 +77,16 @@ def decide(checks: dict, labels: pd.DataFrame, results: pd.DataFrame, tiers: pd.
     edge = False
     if results is not None and len(results) and "expectancy_pct" in results:
         t = results[(results["set"] == "test_FULL") & results["expectancy_pct"].notna()]
-        edge = bool((t["expectancy_pct"] > 0).any())
+        pos = t[t["expectancy_pct"] > 0]
+        if strict:
+            pos = _strict_edge(pos, results, c["strict"])
+            info.append(f"strict edge rule on: needs >= {c['strict']['min_test_trades']} test trades"
+                        + (" and a profit in the train years too" if c["strict"]["require_train_profit"] else ""))
+        edge = not pos.empty
+        for _, r in pos.sort_values("expectancy_pct", ascending=False).iterrows():
+            parts = [str(r[k]) for k in ("strategy", "bucket", "model") if k in r and pd.notna(r[k])]
+            n = f", n={int(r['n'])}" if "n" in r and pd.notna(r["n"]) else ""
+            info.append(f"edge row: {' / '.join(parts) or 'row'}: {r['expectancy_pct']:+.2f}% per trade{n}")
     if not edge:
         verdict = "DON'T BUY"
         lead = "No specialist shows an edge after costs on the free data (kill criterion 1). More history is not bought to rescue it."
@@ -84,6 +95,17 @@ def decide(checks: dict, labels: pd.DataFrame, results: pd.DataFrame, tiers: pd.
     else:
         verdict, lead = "DON'T BUY", "Edge seen, and the free data is enough: no trigger fired."
     return {"verdict": verdict, "lead": lead, "triggers": reasons, "info": info, "edge_after_costs": edge}
+
+
+def _strict_edge(pos: pd.DataFrame, results: pd.DataFrame, sc: dict) -> pd.DataFrame:
+    """Keep test rows with enough trades and, if asked, a profit for the same setup in the train years."""
+    if "n" in pos:
+        pos = pos[pos["n"] >= sc["min_test_trades"]]
+    if sc["require_train_profit"] and not pos.empty:
+        keys = [k for k in ("strategy", "bucket", "model") if k in results]
+        tr = results[(results["set"] == "train_FULL") & (results["expectancy_pct"] > 0)][keys].drop_duplicates()
+        pos = pos.merge(tr, on=keys, how="inner") if keys else pos.iloc[0:0]
+    return pos
 
 
 def to_markdown(d: dict, placeholder_strategies: bool) -> str:

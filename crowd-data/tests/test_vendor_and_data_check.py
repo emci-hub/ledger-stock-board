@@ -55,3 +55,23 @@ def test_data_check_edge_plus_trigger_means_buy():
     assert d["verdict"] == "BUY"
     assert any(r.startswith("2. too few earnings") for r in d["triggers"])
     assert "Claude-proposed" in data_check.to_markdown(d, True)
+
+
+def test_strict_dial_needs_enough_trades_and_a_train_profit():
+    import copy
+    labels = labelled(400)
+    tiers = pd.DataFrame({"ticker": ["A", "B"], "tier": ["FULL", "PARTIAL"]})
+    sc = CFG["data_check"]["strict"]
+    big = sc["min_test_trades"]
+    row = dict(strategy="s", bucket="b", model="m")
+    results = pd.DataFrame([{**row, "set": "test_FULL", "n": big - 1, "expectancy_pct": 20.0},
+                            {**row, "set": "train_FULL", "n": 200, "expectancy_pct": 5.0}])
+    assert data_check.decide({}, labels, results, tiers, 0, ["A"], CFG)["verdict"] == "BUY"   # dial off: as before
+    cfg = copy.deepcopy(CFG)
+    cfg["data_check"]["strict"]["enabled"] = True
+    assert data_check.decide({}, labels, results, tiers, 0, ["A"], cfg)["verdict"] == "DON'T BUY"  # too few trades
+    results.loc[0, "n"] = big
+    assert data_check.decide({}, labels, results, tiers, 0, ["A"], cfg)["verdict"] == "BUY"
+    results.loc[1, "expectancy_pct"] = -5.0                                                       # lost in train years
+    d = data_check.decide({}, labels, results, tiers, 0, ["A"], cfg)
+    assert d["verdict"] == "DON'T BUY" and any("strict edge rule" in i for i in d["info"])

@@ -105,14 +105,11 @@ Fetches today's stock prices, runs the signals and does a push dry run, logging 
 
 **Quiet unless it breaks.** When a step fails, the run drops `CROWD SIGNAL - daily run FAILED.txt` on your Desktop, saying which step failed and where the log is. It also sends a run with no tickets and `health.run_failed`, so /signals shows a red banner (needs `CROWD_SIGNAL_SYNC_TOKEN`). The next good run deletes the Desktop note.
 
-**Scheduling it hidden (Task Scheduler, admin PowerShell, one time).** Save the variables as user variables first, because the task doesn't see `$env:` values: `[Environment]::SetEnvironmentVariable("CROWD_DATA_ROOT", "<folder>", "User")`, and the same for the keys. The script reads them itself. The task runs with no window (S4U: "run whether logged on or not", no stored password):
+**Scheduling it (one script, admin PowerShell, one time).**
 ```
-$a = New-ScheduledTaskAction -Execute "powershell.exe" -Argument '-NoProfile -ExecutionPolicy Bypass -File "C:\Users\<you>\...\crowd-data\daily_run.ps1" -Python "C:\Users\<you>\...\.venv-crowd\Scripts\python.exe"'
-$t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At 6:00PM
-$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 3)
-$p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U
-Register-ScheduledTask -TaskName "Crowd Signal daily" -Action $a -Trigger $t -Settings $s -Principal $p
+powershell -ExecutionPolicy Bypass -File C:\Users\<you>\...\crowd-data\setup_schedule.ps1 -Test
 ```
+It saves `CROWD_DATA_ROOT` and the keys as user variables. It asks, with hidden input, only for a key that's missing, and it never prints one. It checks the `.venv-crowd` Python and registers the hidden weekday 6 PM task "Crowd Signal daily". `-Test` also runs it once and shows the log. Other switches: `-Uninstall` removes the task, `-Push` really sends to /signals (default is a dry run), and `-DataRoot`, `-Venv` and `-At` change the defaults. Re-running it is safe.
 
 ## Spin-offs
 `adjust.spinoffs` in config lists the parent, the child and the ratio from the company's filing (WDC→SanDisk, DELL→VMware). The child's prices must be in the store. SNDK already is. For VMware, run `python crowd-data\fetch.py stocks --tickers VMW` once; if Twelve Data has no VMW history, DELL stays unadjusted and the log says so. The ex-date is matched from prices within `adjust.spinoff_search_days`.

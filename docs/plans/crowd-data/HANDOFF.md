@@ -13,6 +13,7 @@
 | 1g Vendor overlap check + 8c data check | done — fast check 56 passed (3.11) |
 | 1g fix: stocks fetch progress + weekly checkpoint | done — fast check 57 passed (3.11); emci's 2018 download looked frozen with no output |
 | 1g fix: options progress + checkpoint, status.py | done — fast check 60 passed (3.11) |
+| 1h Claude-proposed strategies a–g | done — fast check 73 passed (3.11); emci said go with recommendations (2026-12-09) |
 
 ## Done
 - PLAN.md written.
@@ -49,6 +50,11 @@
 - Stocks fetch now prints one line per finished week (rows, requests, clock time), prints each retry, and saves a checkpoint after every week (`raw\dolthub_stocks\ohlcv_<year>.partial.*`). Ctrl+C and the same command resumes at the last finished week. Every request already had a 120 s timeout with 3 retries.
 
 - Options download (clone or API) now reads each year in `dolthub.options_progress_days` slices (14), printing a line and saving a checkpoint after each, so Ctrl+C resumes there too. `python crowd-data\status.py` lists finished years, years in progress (with checkpoint date), store counts and the last write time. Read-only, safe while a download runs.
+
+- 1h: the two stubs are replaced by seven **Claude-proposed** (`cp_`) crowd setups, each from published research: a volume breakout, b near 52-week high, c capitulation in an uptrend, d post-earnings drift, e pre-earnings run-up, f call-minus-put IV spread, g put/call volume extreme (contrarian; only where option volume exists, so SPY/QQQ/IWM on free data). Sources are in `crowd_data/strategies.py`. Strategies now get `ctx` (options + earnings for the ticker); the look-ahead test changes future stock, options and earnings for every strategy. DoltHub `when` values checked live: "After market close", "Before market open", or null (counted as same day). emci's originals can be swapped in at any time.
+
+## emci checks (chunk 1h)
+After the downloads: `python crowd-data\train.py`. `reports\baseline_results.md` lists results per cp_ strategy and bucket. Expect most to show no edge after costs; that is an honest result, not a bug.
 
 ## emci checks (chunk 1g)
 After the downloads: `python crowd-data\run_all.py --skip-download`, open `reports\vendor_check.md` (expect agreement verdicts for SPY/QQQ/IWM, or "no overlap" until the DoltHub clone is in). Then `python crowd-data\train.py`, open `reports\data_check.md` (BUY / DON'T BUY / NOT YET with reasons).
@@ -108,7 +114,7 @@ python crowd-data\check.py
 Set `data_root` to a folder outside the repo, then expect `17 passed`.
 
 ## Next
-- Strategies a–g from emci → replace the two placeholders.
+- Optional: emci's original a–g, if they exist, go in beside or instead of the cp_ set.
 - emci runs: full stocks fetch, earnings, dolt clone + options, then run_all --skip-download and train.py. Read the three reports for the Phase 1 gate.
 
 ## Later (ideas, not in scope)

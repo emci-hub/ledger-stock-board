@@ -54,4 +54,4 @@ def test_data_check_edge_plus_trigger_means_buy():
     d = data_check.decide(checks, labels, results, tiers, 10, ["A"], CFG)
     assert d["verdict"] == "BUY"
     assert any(r.startswith("2. too few earnings") for r in d["triggers"])
-    assert "plumbing test" in data_check.to_markdown(d, True)
+    assert "Claude-proposed" in data_check.to_markdown(d, True)

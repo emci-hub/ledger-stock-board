@@ -51,9 +51,10 @@ def label_one(path: pd.DataFrame, entry: pd.Series, cfg: dict) -> dict:
     return {**out, "exit_date": last["date"], "exit_value": last["value"], "outcome": "timeout"}
 
 
-def build_ticker(ticker: str, stock: pd.DataFrame, options: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+def build_ticker(ticker: str, stock: pd.DataFrame, options: pd.DataFrame, cfg: dict,
+                 earnings: pd.DataFrame | None = None) -> pd.DataFrame:
     stock = stock.assign(date=pd.to_datetime(stock["date"])).sort_values("date").reset_index(drop=True)
-    signals = run_strategies(stock, cfg)
+    signals = run_strategies(stock, cfg, {"options": options, "earnings": earnings})
     if signals.empty or options.empty:
         return pd.DataFrame(columns=LABEL_COLS + STOCK_FEATURES + ["iv_atm", "oi_atm"])
     feats = stock_features(stock).set_index("date")
@@ -104,7 +105,9 @@ def build_dataset(cfg: dict, data_root: Path, tickers: list[str], log=print) -> 
         opts = read_options(store, t, cfg)
         if opts.empty:
             continue
-        df = build_ticker(t, pd.read_parquet(sp), opts, cfg)
+        ep = store / "earnings" / f"{t}.parquet"
+        earn = pd.read_parquet(ep) if ep.exists() else None
+        df = build_ticker(t, pd.read_parquet(sp), opts, cfg, earn)
         log(f"{t}: {len(df)} labelled signals")
         if len(df):
             frames.append(df)

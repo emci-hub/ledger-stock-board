@@ -26,17 +26,131 @@ def synthetic_stock(n=400, seed=1, start="2019-01-02"):
 
 # ---- look-ahead: nothing may change when the future is changed ----
 
+def synthetic_ctx(s, seed=2):
+    """Daily option chain (one ~30-day expiry, 5 strikes, C and P, IV and volume) plus quarterly earnings."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for d, c in zip(s["date"], s["close"]):
+        exp = d + pd.Timedelta(days=30)
+        for k in np.round(c * np.array([0.9, 0.95, 1.0, 1.05, 1.1]), 2):
+            for t in ("C", "P"):
+                rows.append({"date": d, "expiry": exp, "strike": k, "type": t, "underlying_close": c,
+                             "iv": 0.3 + rng.normal(0, 0.03), "volume": float(rng.integers(100, 5000)),
+                             "bid": 1.0, "ask": 1.1})
+    opts = pd.DataFrame(rows)
+    days = s["date"].iloc[30::63].reset_index(drop=True)
+    earn = pd.DataFrame({"report_date": days, "when": np.where(np.arange(len(days)) % 2, "After market close",
+                                                               "Before market open"),
+                         "surprise_pct": rng.choice([-10.0, 10.0], len(days))})
+    return {"options": opts, "earnings": earn}
+
+
 @pytest.mark.parametrize("name", sorted(REGISTRY))
 def test_strategies_have_no_look_ahead(name):
     s = synthetic_stock()
+    ctx = synthetic_ctx(s)
     cut = s["date"].iloc[250]
-    full = REGISTRY[name](s, CFG["strategies"][name])
-    future_changed = s.copy()
-    later = future_changed["date"] > cut
-    future_changed.loc[later, ["adj_close", "adj_high", "adj_volume"]] *= 3
-    altered = REGISTRY[name](future_changed, CFG["strategies"][name])
+    full = REGISTRY[name](s, CFG["strategies"][name], ctx)
+    fs = s.copy()
+    fs.loc[fs["date"] > cut, ["close", "adj_close", "adj_high", "adj_low", "adj_volume"]] *= 3
+    fo = ctx["options"].copy()
+    fo.loc[fo["date"] > cut, ["iv", "volume", "underlying_close"]] *= 3
+    fe = ctx["earnings"].copy()
+    later = fe["report_date"] > cut
+    fe.loc[later, "surprise_pct"] *= -1                        # only the outcome changes; dates are scheduled
+    fe.loc[later, "when"] = "After market close"
+    altered = REGISTRY[name](fs, CFG["strategies"][name], {"options": fo, "earnings": fe})
     pd.testing.assert_frame_equal(full[full["date"] <= cut].reset_index(drop=True),
                                   altered[altered["date"] <= cut].reset_index(drop=True))
+
+
+def test_every_enabled_strategy_is_claude_proposed_and_registered():
+    assert CFG["strategies"]["enabled"] and all(n in REGISTRY for n in CFG["strategies"]["enabled"])
+    assert all(n.startswith("cp_") for n in CFG["strategies"]["enabled"])   # clearly labelled until emci swaps
+
+
+def _flat(n=300, start="2020-01-02"):
+    d = pd.bdate_range(start, periods=n)
+    c = np.linspace(100, 130, n)                                 # steady uptrend, 1% daily range
+    return pd.DataFrame({"date": d, "close": c, "adj_close": c, "adj_high": c * 1.005, "adj_low": c * 0.995,
+                         "adj_volume": np.full(n, 1e6)})
+
+
+def test_a_volume_breakout_both_ways():
+    s = _flat()
+    s.loc[260, ["adj_close", "adj_high"]] = [150, 150]
+    s.loc[260, "adj_volume"] = 5e6
+    s.loc[280, ["adj_close", "adj_low"]] = [100, 100]
+    s.loc[280, "adj_volume"] = 5e6
+    out = REGISTRY["cp_volume_breakout"](s, CFG["strategies"]["cp_volume_breakout"], {})
+    got = dict(zip(out["date"], out["direction"]))
+    assert got.get(s["date"][260]) == "C" and got.get(s["date"][280]) == "P"
+
+
+def test_b_near_52w_high_fires_on_return_not_every_day():
+    s = _flat()
+    s.loc[260:269, "adj_close"] = s.loc[260:269, "adj_close"] * 0.9     # pull back 10 days
+    out = REGISTRY["cp_near_52w_high"](s, CFG["strategies"]["cp_near_52w_high"], {})
+    assert list(out["date"]) == [s["date"][270]] and set(out["direction"]) == {"C"}
+
+
+def test_c_capitulation_in_uptrend():
+    s = _flat()
+    s.loc[250:252, "adj_close"] = s.loc[249, "adj_close"] * np.array([0.98, 0.96, 0.93])
+    s.loc[252, "adj_volume"] = 3e6
+    out = REGISTRY["cp_capitulation"](s, CFG["strategies"]["cp_capitulation"], {})
+    assert s["date"][252] in set(out["date"]) and set(out["direction"]) == {"C"}
+
+
+def test_d_post_earnings_drift_follows_move_that_agrees_with_surprise():
+    s = _flat()
+    s.loc[200:, "adj_close"] *= 1.08                              # +8% gap on day 200 (report after close day 199)
+    s.loc[250:, "adj_close"] *= 1.08                              # +8% on day 250, but surprise negative: skip
+    earn = pd.DataFrame({"report_date": [s["date"][199], s["date"][250]],
+                         "when": ["After market close", "Before market open"], "surprise_pct": [12.0, -5.0]})
+    out = REGISTRY["cp_post_earnings_drift"](s, CFG["strategies"]["cp_post_earnings_drift"], {"earnings": earn})
+    assert list(out["date"]) == [s["date"][200]] and list(out["direction"]) == ["C"]
+
+
+def test_e_pre_earnings_runup_signals_days_before():
+    s = _flat()
+    p = CFG["strategies"]["cp_pre_earnings_runup"]
+    earn = pd.DataFrame({"report_date": [s["date"][250]], "when": ["Before market open"], "surprise_pct": [1.0]})
+    out = REGISTRY["cp_pre_earnings_runup"](s, p, {"earnings": earn})
+    assert list(out["date"]) == [s["date"][250 - p["days_before"]]] and list(out["direction"]) == ["C"]
+
+
+def _chain(s, iv_call, iv_put, pvol, cvol):
+    rows = []
+    for i, (d, c) in enumerate(zip(s["date"], s["close"])):
+        for t, iv, v in (("C", iv_call[i], cvol[i]), ("P", iv_put[i], pvol[i])):
+            rows.append({"date": d, "expiry": d + pd.Timedelta(days=30), "strike": round(c), "type": t,
+                         "underlying_close": c, "iv": iv, "volume": v})
+    return pd.DataFrame(rows)
+
+
+def test_f_iv_spread_both_ways_and_g_put_call_fear():
+    s = _flat(n=120)
+    rng = np.random.default_rng(3)
+    call = 0.30 + rng.normal(0, 0.002, 120)
+    put = np.full(120, 0.30)
+    call[100], call[110] = 0.36, 0.24
+    pvol = 1000 + rng.normal(0, 20, 120)
+    pvol[105] = 4000
+    ctx = {"options": _chain(s, call, put, pvol, np.full(120, 1000.0))}
+    f = REGISTRY["cp_iv_spread"](s, CFG["strategies"]["cp_iv_spread"], ctx)
+    got = dict(zip(f["date"], f["direction"]))
+    assert got.get(s["date"][100]) == "C" and got.get(s["date"][110]) == "P"
+    g = REGISTRY["cp_put_call_extreme"](s, CFG["strategies"]["cp_put_call_extreme"], ctx)
+    assert dict(zip(g["date"], g["direction"])).get(s["date"][105]) == "C"      # fear extreme: contrarian call
+
+
+def test_options_strategies_stay_quiet_without_data():
+    s = _flat()
+    no_vol = _chain(s, np.full(300, 0.3), np.full(300, 0.3), np.full(300, np.nan), np.full(300, np.nan))
+    assert REGISTRY["cp_put_call_extreme"](s, CFG["strategies"]["cp_put_call_extreme"], {"options": no_vol}).empty
+    for n in ("cp_iv_spread", "cp_put_call_extreme", "cp_post_earnings_drift", "cp_pre_earnings_runup"):
+        assert REGISTRY[n](s, CFG["strategies"][n], {}).empty
 
 
 def test_features_have_no_look_ahead():

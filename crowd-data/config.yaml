@@ -98,11 +98,18 @@ checks:
 
 # ---- Chunk 1f: training scaffold. No result from this is a claim until Phase 2's gate. ----
 strategies:
-  # The real crowd setups (strategies a–g from emci's Crowd Signals plan) replace these stubs.
-  # Stubs follow PROJECT_CONTEXT's detector description; they exist to exercise the pipeline.
-  enabled: [stub_volume_breakout, stub_trend_continuation]
-  stub_volume_breakout: {lookback_days: 20, volume_ratio: 1.5}
-  stub_trend_continuation: {fast_days: 20, slow_days: 50}
+  # Seven CLAUDE-PROPOSED setups (cp_ = Claude-proposed, 2026-12-09), each from published research
+  # (sources in crowd_data/strategies.py). They stand in for emci's original a-g until those are supplied:
+  # add a function, list it here. Defaults below are the usual values from the papers / common practice.
+  enabled: [cp_volume_breakout, cp_near_52w_high, cp_capitulation, cp_post_earnings_drift,
+            cp_pre_earnings_runup, cp_iv_spread, cp_put_call_extreme]
+  cp_volume_breakout: {lookback_days: 20, volume_ratio: 2.0, puts: true}       # a
+  cp_near_52w_high: {lookback_days: 252, within_pct: 2.0, reset_days: 10}      # b
+  cp_capitulation: {trend_days: 200, atr_days: 20, drop_days: 3, drop_atr: 3.0, volume_ratio: 1.5}  # c
+  cp_post_earnings_drift: {min_move_pct: 4.0, require_surprise: true}         # d
+  cp_pre_earnings_runup: {days_before: 10, trend_days: 20, min_trend_pct: 0.0} # e
+  cp_iv_spread: {min_dte: 7, max_dte: 60, target_dte: 30, history_days: 60, min_history_days: 40, z_entry: 2.0}  # f
+  cp_put_call_extreme: {min_dte: 0, max_dte: 60, target_dte: 30, history_days: 60, min_history_days: 40, z_entry: 2.0, puts: false}  # g
 
 labels:
   # Entry: the trading day AFTER the signal (signals are made after the close), at the ask

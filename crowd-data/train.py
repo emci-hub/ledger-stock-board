@@ -43,7 +43,7 @@ if __name__ == "__main__":
             events += int(((d >= window[0]) & (d < window[1])).sum())
     map_tickers = list(tiers[tiers["groups"].fillna("").str.contains("map")]["ticker"]) if "groups" in tiers else []
     verdict = data_check.decide(checks, labels, results, tiers, events, map_tickers, cfg)
-    placeholder = all(s.startswith("stub_") for s in cfg["strategies"]["enabled"])
+    placeholder = all(s.startswith(("stub_", "cp_")) for s in cfg["strategies"]["enabled"])
     (reports / "data_check.md").write_text(data_check.to_markdown(verdict, placeholder), encoding="utf-8")
     print(f"{len(labels)} labelled signals -> {reports / 'baseline_results.md'} (trial {key})")
     print(f"data check: {verdict['verdict']} -> {reports / 'data_check.md'}")

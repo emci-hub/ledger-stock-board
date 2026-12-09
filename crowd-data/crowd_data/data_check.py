@@ -89,7 +89,7 @@ def decide(checks: dict, labels: pd.DataFrame, results: pd.DataFrame, tiers: pd.
 def to_markdown(d: dict, placeholder_strategies: bool) -> str:
     lines = ["# Data check (PROJECT_CONTEXT 8c)", "", f"## {d['verdict']}", "", d["lead"], ""]
     if placeholder_strategies:
-        lines += ["**Placeholder strategies are running, so this verdict is a plumbing test, not a decision.**", ""]
+        lines += ["**Only Claude-proposed strategies (cp_) are running, not emci's originals. Read this verdict as being about those setups.**", ""]
     lines += ["## Triggers fired", ""] + ([f"- {r}" for r in d["triggers"]] or ["None."])
     lines += ["", "## Measurements", ""] + [f"- {i}" for i in d["info"]]
     return "\n".join(lines) + "\n"

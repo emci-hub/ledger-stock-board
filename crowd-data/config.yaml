@@ -162,6 +162,8 @@ strategies:
   # add a function, list it here. Defaults below are the usual values from the papers / common practice.
   enabled: [cp_volume_breakout, cp_near_52w_high, cp_capitulation, cp_post_earnings_drift,
             cp_pre_earnings_runup, cp_iv_spread, cp_put_call_extreme]
+  retired: [cp_volume_breakout]   # dial (coach round 2, emci standing yes): taken out of every run; empty list = all back.
+                                  # volume_breakout lost in both buckets (30-45: -20.6% n136; 7-14: -8.0% n90).
   cp_volume_breakout: {lookback_days: 20, volume_ratio: 2.0, puts: true}       # a
   cp_near_52w_high: {lookback_days: 252, within_pct: 2.0, reset_days: 10}      # b
   cp_capitulation: {trend_days: 200, atr_days: 20, drop_days: 3, drop_atr: 3.0, volume_ratio: 1.5}  # c
@@ -270,11 +272,16 @@ signals:
     min_double_chance: 0.0        # optional floor on the chance of +100%
   tiers:                          # High / Medium / Low risk paper tiers (paper only, forever). Dial (on since 2026-12-09).
     enabled: true                 # ON (emci 2026-12-09): every CALL/PUT ticket gets a risk_tier; every tiered ticket is that tier's paper bet
-    luck_alpha: 0.05              # luck bar for the tier backtest (Bonferroni over tier rows with enough trades)
-    levels:                       # draft numbers; double chance in %, expected profit after costs in %. First match wins.
-      - {name: Low, min_double_chance: 40, min_expected_profit_pct: 0.0}
-      - {name: Medium, min_double_chance: 25, max_double_chance: 40, min_expected_profit_pct: 0.0}
-      - {name: High, min_double_chance: 0, max_double_chance: 25, min_expected_profit_pct: 5.0}
+    luck_alpha: 0.05              # luck bar for the tier backtest (Bonferroni over baseline rows + tier rows)
+    split: quantile               # quantile = cut by where a setup's chance of a double sits among past setups
+                                  #   (coach round 2: fixed 40%/25% cuts left Low and Medium empty); fixed = levels below
+    quantiles: [0.33, 0.67]       # quantile mode: thirds
+    quantile_names: [High, Medium, Low]   # quantile mode: lowest chance of a double first
+    min_expected_profit_pct: null # optional floor for every tier; null = every bet counts (paper, to learn the direction)
+    levels:                       # fixed mode only; double chance in %. First match wins.
+      - {name: Low, min_double_chance: 40}
+      - {name: Medium, min_double_chance: 25, max_double_chance: 40}
+      - {name: High, min_double_chance: 0, max_double_chance: 25}
   personality:
     range_days: 20                # typical daily range over this many days
     mover_daily_move_pct: 3.0     # realized daily move (std of returns, %) at or above this = Mover, else Calm

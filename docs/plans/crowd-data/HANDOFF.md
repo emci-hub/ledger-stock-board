@@ -199,6 +199,10 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - Personal overrides go in git-ignored `config.local.yaml` (deep-merged by config.py); `config.local.example.yaml` lists these dials. A test checks every example key exists in config.yaml.
 - Fix: the near-money dial no longer crashes on option files without `underlying_close` (counts all strikes there).
 
+## Coach round 2 (1y, 2026-12-09)
+- coach/round2.md. Verdict NOT YET. Round 3 change: `strategies.retired: [cp_volume_breakout]` (config.py drops retired names from enabled).
+- Tier fix: `signals.tiers.split: quantile` (thirds of past setups' double chance, `quantile_names` lowest first), no profit floor by default; run docs carry `risk_tier_cuts`. Tier luck bar counts baseline rows + tier rows. Tests pin their own strategy list (fixtures.all_strategies_cfg).
+
 ## Later (ideas, not in scope)
 - Live tickets use the suite's winning engine (save the fitted model per run; ticket names its engine). Only after the suite picks a model on unseen years.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

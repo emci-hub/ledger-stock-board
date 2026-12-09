@@ -1,9 +1,9 @@
 # Risk tiers: High / Medium / Low paper bets
 
-Dial: `signals.tiers.enabled` (default off). Paper only, forever.
+Dial: `signals.tiers.enabled` (on since 2026-12-09). Paper only, forever.
 
 ## What it does
-- Every CALL/PUT ticket gets a `risk_tier` from its counted odds (chance of a double, expected profit after costs), using `signals.tiers.levels` in config (first match wins). Draft levels: Low = 40%+ double chance; Medium = 25-40%; High = under 25% and needs 5%+ expected profit.
+- Every CALL/PUT ticket gets a `risk_tier` from its counted odds (chance of a double, expected profit after costs), split by thirds of past setups' chance of a double (`signals.tiers.split: quantile`; High = lowest third). Fixed cut points (`split: fixed`, `levels`) left Low and Medium empty in round 2. No profit floor by default, so every bet counts.
 - Every tiered ticket is that tier's paper bet, picked or not. The judge still makes one headline pick per ticker; that record is unchanged.
 - `train.py` backtests the same tiers on the test years (odds from training years only) into `reports/tier_backtest.md` and the scoreboard.
 - /signals shows each specialist's tiers: test record beside the live paper record, never mixed, plus a tier icon on each ticket.

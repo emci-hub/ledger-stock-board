@@ -24,44 +24,80 @@ def settings(cfg: dict) -> dict:
     return cfg["signals"].get("tiers") or {"enabled": False, "levels": []}
 
 
-def tier_for(o: dict, cfg: dict) -> str | None:
-    """o = a ticket's odds block. Returns the first level it meets, or None."""
-    if not o or not o.get("enough") or o.get("expected_profit_pct") is None or o.get("double") is None:
+def cutoffs(hist: pd.DataFrame, cfg: dict) -> list[float] | None:
+    """Quantile mode: cut points (in %) of the chance of a double across past setups
+    (strategy x bucket x direction with enough cases). None in fixed mode or with no usable setups."""
+    S = settings(cfg)
+    if S.get("split", "fixed") != "quantile" or hist is None or hist.empty:
         return None
-    for lv in settings(cfg)["levels"]:
+    g = hist.groupby(["strategy", "bucket", "direction"])["outcome"]
+    n, dbl = g.size(), g.apply(lambda o: float((o == "target").mean()) * 100)
+    dbl = dbl[n >= cfg["signals"]["odds"]["min_cases"]]
+    if dbl.empty:
+        return None
+    return [round(float(np.quantile(dbl, q)), 2) for q in S["quantiles"]]
+
+
+def tier_for(o: dict, cfg: dict, cuts: list[float] | None = None) -> str | None:
+    """o = a ticket's odds block. Quantile mode: placed by where its chance of a double falls among past
+    setups (quantile_names, lowest chance first). Fixed mode: first level in `levels` it meets.
+    An optional expected-profit floor applies to every tier; null = every bet counts (paper, to learn)."""
+    S = settings(cfg)
+    if not o or not o.get("enough") or o.get("double") is None:
+        return None
+    floor = S.get("min_expected_profit_pct")
+    if floor is not None and (o.get("expected_profit_pct") is None or o["expected_profit_pct"] <= floor):
+        return None
+    if S.get("split", "fixed") == "quantile":
+        if not cuts:
+            return None
+        names = S["quantile_names"]
+        return names[sum(o["double"] >= c for c in cuts)]
+    for lv in S["levels"]:
+        lv_floor = lv.get("min_expected_profit_pct")
         if (o["double"] >= lv["min_double_chance"] and o["double"] < lv.get("max_double_chance", 101)
-                and o["expected_profit_pct"] > lv["min_expected_profit_pct"]):
+                and (lv_floor is None or (o.get("expected_profit_pct") or 0) > lv_floor)):
             return lv["name"]
     return None
 
 
-def assign(tickets: list[dict], cfg: dict) -> list[dict]:
-    """Sets t['risk_tier'] on every CALL/PUT ticket (None = no tier). Does nothing when the dial is off."""
+def names(cfg: dict) -> list[str]:
+    S = settings(cfg)
+    return list(reversed(S["quantile_names"])) if S.get("split", "fixed") == "quantile" else [lv["name"] for lv in S["levels"]]
+
+
+def assign(tickets: list[dict], cfg: dict, hist: pd.DataFrame | None = None) -> list[float] | None:
+    """Sets t['risk_tier'] on every CALL/PUT ticket (None = no tier). Does nothing when the dial is off.
+    Returns the quantile cut points used (None in fixed mode)."""
     if not settings(cfg)["enabled"]:
-        return tickets
+        return None
+    cuts = cutoffs(hist, cfg)
     for t in tickets:
-        t["risk_tier"] = tier_for(t.get("odds"), cfg) if t.get("call") in ("CALL", "PUT") else None
-    return tickets
+        t["risk_tier"] = tier_for(t.get("odds"), cfg, cuts) if t.get("call") in ("CALL", "PUT") else None
+    return cuts
 
 
-def backtest(labels: pd.DataFrame, data_tiers: pd.DataFrame, cfg: dict) -> dict:
+def backtest(labels: pd.DataFrame, data_tiers: pd.DataFrame, cfg: dict, prior_rows: int = 0) -> dict:
     """Same tiers on the test years: odds counted from training rows only, then each test row is placed
-    in a tier and scored. Returns {bucket: {tier: metrics + t}} plus the luck bar."""
+    in a tier and scored. Returns {bucket: {tier: metrics + t}} plus the luck bar.
+    prior_rows = test rows already tried elsewhere (baseline results): tier rows re-slice the same signals,
+    so the luck bar counts both instead of starting fresh."""
     from scipy.stats import norm
     S = settings(cfg)
     tier_of = dict(zip(data_tiers["ticker"], data_tiers["tier"]))
     lab = labels.assign(data_tier=labels["ticker"].map(tier_of))
     lab = lab[(lab["data_tier"] == "FULL") & (lab["outcome"] != "no_exit_data") & lab["return_pct"].notna()]
     train, test = time_split(lab, cfg)
-    names = [lv["name"] for lv in S["levels"]]
+    tier_names = names(cfg)
+    cuts = cutoffs(train, cfg)
     placed = pd.Series([None] * len(test), index=test.index, dtype=object)
     for (s, b, d), idx in test.groupby(["strategy", "bucket", "direction"]).groups.items():
-        placed.loc[idx] = tier_for(odds(train, s, b, d, cfg), cfg)
-    out: dict = {"levels": names, "buckets": {}}
+        placed.loc[idx] = tier_for(odds(train, s, b, d, cfg), cfg, cuts)
+    out: dict = {"levels": tier_names, "cuts": cuts, "buckets": {}}
     rows = 0
     for b in sorted(test["bucket"].unique()) if len(test) else []:
         out["buckets"][b] = {}
-        for name in names:
+        for name in tier_names:
             r = test.loc[(test["bucket"] == b) & (placed == name), "return_pct"]
             m = metrics(r)
             m["t"] = round(float(m["expectancy_pct"] / (m["std_pct"] / np.sqrt(m["n"]))), 2) \
@@ -69,8 +105,9 @@ def backtest(labels: pd.DataFrame, data_tiers: pd.DataFrame, cfg: dict) -> dict:
             out["buckets"][b][name] = m
             rows += m["n"] >= cfg["data_check"]["strict"]["min_test_trades"]
     alpha = S.get("luck_alpha", 0.05)
-    out["luck"] = {"rows": int(max(rows, 1)), "alpha": alpha,
-                   "t_bar": round(float(norm.ppf(1 - alpha / (2 * max(rows, 1)))), 2),
+    m = max(int(rows) + int(prior_rows), 1)
+    out["luck"] = {"rows": m, "tier_rows": int(rows), "prior_rows": int(prior_rows), "alpha": alpha,
+                   "t_bar": round(float(norm.ppf(1 - alpha / (2 * m))), 2),
                    "min_trades": cfg["data_check"]["strict"]["min_test_trades"]}
     for tiers in out["buckets"].values():
         for m in tiers.values():
@@ -99,9 +136,18 @@ def to_markdown(bt: dict, cfg: dict) -> str:
             f = lambda v, s="": "-" if v is None else f"{v}{s}"
             out.append(f"| {b} | {name} | {m['n']} | {f(m['win_rate'])} | {f(m['avg_win_pct'], '%')} | "
                        f"{f(m['avg_loss_pct'], '%')} | {f(m['expectancy_pct'], '%')} | {f(m['t'])} | {m['verdict']} |")
-    out += ["", "Levels (config signals.tiers.levels, first match wins):"]
-    for lv in settings(cfg)["levels"]:
-        out.append(f"- {lv['name']}: double chance {lv['min_double_chance']}%"
-                   f"{' to ' + str(lv['max_double_chance']) + '%' if 'max_double_chance' in lv else '+'}, "
-                   f"expected profit above {lv['min_expected_profit_pct']}%")
+    S = settings(cfg)
+    if S.get("split", "fixed") == "quantile":
+        cuts = bt.get("cuts")
+        out += ["", f"Tiers split by the chance of a double among past setups (training years), quantiles {S['quantiles']}: "
+                f"cut points {cuts if cuts else 'none (no setup had enough cases)'} %. "
+                f"{', '.join(reversed(S['quantile_names']))} = highest chance first."]
+    else:
+        out += ["", "Levels (config signals.tiers.levels, first match wins):"]
+        for lv in S["levels"]:
+            out.append(f"- {lv['name']}: double chance {lv['min_double_chance']}%"
+                       f"{' to ' + str(lv['max_double_chance']) + '%' if 'max_double_chance' in lv else '+'}")
+    floor = S.get("min_expected_profit_pct")
+    out.append(f"Expected-profit floor: {floor if floor is not None else 'none (every bet counts, to learn)'}. "
+               f"Luck bar counts {L.get('prior_rows', 0)} baseline rows + {L.get('tier_rows', L['rows'])} tier rows.")
     return "\n".join(out) + "\n"

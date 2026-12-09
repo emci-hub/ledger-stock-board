@@ -7,7 +7,9 @@ from crowd_data import model_suite, scoreboard
 from crowd_data.config import load_config
 from crowd_data.train_baseline import FEATURES
 
-CFG = load_config()
+from fixtures import all_strategies_cfg  # noqa: E402
+
+CFG = all_strategies_cfg()
 
 
 def synth_labels(n=1600, signal=0.0, seed=3):

@@ -30,3 +30,12 @@ def test_local_config_overrides_nested_dials(tmp_path):
     assert cfg["model"]["take_rule"] == "expected_value" and cfg["model"]["suite"]["enabled"] is True
     assert cfg["data_check"]["strict"]["min_test_trades"]                                      # siblings kept
     assert Path(PKG_ROOT / "config.local.yaml").name in (PKG_ROOT.parent / ".gitignore").read_text()
+
+
+def test_retired_strategies_leave_every_run(tmp_path):
+    local = tmp_path / "config.local.yaml"
+    local.write_text("strategies:\n  retired: [cp_iv_spread]\n", encoding="utf-8")
+    cfg = load_config(local_path=local)
+    assert "cp_iv_spread" not in cfg["strategies"]["enabled"] and "cp_iv_spread" in cfg["strategies"]
+    local.write_text("strategies:\n  retired: []\n", encoding="utf-8")
+    assert "cp_volume_breakout" in load_config(local_path=local)["strategies"]["enabled"]   # empty list = all back

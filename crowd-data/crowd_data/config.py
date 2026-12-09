@@ -28,6 +28,10 @@ def load_config(path: Path | None = None, local_path: Path | None = None) -> dic
         cfg = _merge(cfg, yaml.safe_load(local_path.read_text(encoding="utf-8")) or {})
     if os.environ.get("CROWD_DATA_ROOT"):
         cfg["data_root"] = os.environ["CROWD_DATA_ROOT"]
+    # Retired strategies (strategies.retired) are taken out of every run; their code and config stay.
+    st = cfg.get("strategies") or {}
+    if st.get("retired"):
+        st["enabled"] = [s for s in st.get("enabled", []) if s not in st["retired"]]
     # An extra source left out of the priority list is still read, after the listed ones.
     prio = cfg.setdefault("options_schema_source_priority", [])
     for src in cfg.get("extra_sources") or []:

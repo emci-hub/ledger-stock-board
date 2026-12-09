@@ -19,6 +19,10 @@ import requests
 JsonGetter = Callable[[str, dict], dict]
 
 
+class DoltHubRefused(IOError):
+    """HTTP 401/403 from DoltHub: never retried."""
+
+
 class QueryTooBig(IOError):
     """The API cut the result short or timed out: ask for a smaller window."""
 
@@ -47,6 +51,10 @@ def http_json(cfg: dict, log: Callable[[str], None] = print) -> JsonGetter:
                 time.sleep(wait)
                 wait *= 2
                 continue
+            if r.status_code in (401, 403):
+                # Refused, not busy: retrying would only make it worse. Stop and say what to do instead.
+                raise DoltHubRefused(f"DoltHub refused the request (HTTP {r.status_code}), likely a rate limit on its "
+                                     "SQL API. Stop for now; try again later or use a local clone (--clone-dir).")
             r.raise_for_status()
             return r.json()
         raise IOError(f"DoltHub kept failing: {url}")

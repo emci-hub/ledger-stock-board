@@ -96,6 +96,13 @@ def _fresh(out_dir: Path, t: str, today: date, days: int) -> bool:
     return (df["source"] == SOURCE).all() and pd.Timestamp(df["date"].max()) >= pd.Timestamp(today - timedelta(days=days))
 
 
+def _fresh_raw(p: Path, today: date, days: int) -> bool:
+    if not p.exists():
+        return False
+    d = pd.read_parquet(p, columns=["date"])["date"]
+    return len(d) > 0 and pd.Timestamp(pd.to_datetime(d).max()) >= pd.Timestamp(today - timedelta(days=days))
+
+
 def run(cfg: dict, data_root: Path, series, dolt_get: JsonGetter, only: list[str] | None = None, log=print,
         force: bool = False, today: date | None = None, budget: Budget | None = None) -> dict:
     today = today or date.today()
@@ -110,12 +117,25 @@ def run(cfg: dict, data_root: Path, series, dolt_get: JsonGetter, only: list[str
     log(f"Twelve Data: {len(todo)} to fetch, {len(tickers) - len(todo)} already up to date, "
         f"{budget.left()} research credits left today")
     dolt = Dolt(cfg, cfg["dolthub"]["stocks_repo"], dolt_get)
-    splits, divs = corporate_actions(dolt, todo, raw_dir) if todo else (None, None)   # own copy: no clash with a DoltHub run
+    try:
+        splits, divs = corporate_actions(dolt, todo, raw_dir) if todo else (None, None)   # own copy: no clash
+        actions_ok = True
+    except Exception as exc:
+        # No split/dividend data right now: still download the raw prices (saved in raw/twelvedata/), but don't
+        # write the library with unadjusted numbers pretending to be adjusted. A rerun finishes from the saved files.
+        splits = divs = None
+        actions_ok = False
+        log(f"splits/dividends unavailable ({exc}). Prices will be saved raw; run the same command again later "
+            "to finish (no Twelve Data credits spent on tickers already downloaded)")
     results = {t: {"ok": True, "skipped": "up to date"} for t in tickers if t not in todo}
     for i, t in enumerate(todo, 1):
+        cached = raw_dir / f"{t}.parquet"
         try:
-            budget.take()
-            rows = to_rows(series(t, start, today), t)
+            if not force and _fresh_raw(cached, today, cfg["twelvedata"]["fresh_days"]):
+                rows = pd.read_parquet(cached)                 # downloaded earlier: no credit spent
+            else:
+                budget.take()
+                rows = to_rows(series(t, start, today), t)
         except RuntimeError as exc:                 # budget used up: stop cleanly, rerun tomorrow resumes
             log(str(exc))
             for rest in todo[i - 1:]:
@@ -125,7 +145,11 @@ def run(cfg: dict, data_root: Path, series, dolt_get: JsonGetter, only: list[str
             results[t] = {"ok": False, "error": str(exc)}
             log(f"[{i}/{len(todo)}] {t}: FAILED {exc}")
             continue
-        rows.to_parquet((raw_dir / f"{t}.parquet"), index=False)
+        rows.to_parquet(cached, index=False)
         log(f"[{i}/{len(todo)}] {time.strftime('%H:%M:%S')}")
+        if not actions_ok:
+            results[t] = {"ok": False, "error": "raw prices saved; splits/dividends unavailable, rerun later"}
+            log(f"{t}: {len(rows)} days saved raw (library not written yet)")
+            continue
         results[t] = write_ticker(t, rows, splits, divs, out_dir, SOURCE, log)
     return {"results": results, "credits_used_today": budget.used}

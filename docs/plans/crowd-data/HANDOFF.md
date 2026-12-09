@@ -10,6 +10,7 @@
 | 1d DoltHub options + earnings | done — fast check 37 passed (3.11) |
 | 1e Checks, report, run_all | done — fast check 41 passed (3.11) |
 | 1f Training scaffold | done with placeholder strategies — fast check 53 passed (3.11); real strategies a–g still needed |
+| 1g Vendor overlap check + 8c data check | done — fast check 56 passed (3.11) |
 
 ## Done
 - PLAN.md written.
@@ -40,6 +41,11 @@
 - 1f: `crowd_data/strategies.py` (pluggable registry; two placeholder strategies, volume breakout and trend continuation, from PROJECT_CONTEXT's detector line), `features.py` (stock features known at the close; IV and open interest of the nearest-the-money contract, OI only for SPY/QQQ/IWM), `labels.py` (entry next trading day at ask + fee, marks at bid − fee, +100% target / −50% stop / half-DTE time-out, max multiple "if held" for the 2x/3x/5x line), `split.py` (train = labels exiting before 2024-01-01; test from 2024-01-01; holdout dropped), `train_baseline.py` (logistic + scikit-learn gradient boosting as a meta-label filter; FULL trains, PARTIAL is out-of-sample, NEW excluded; win rate, avg win/loss, expectancy after costs, train vs test; trial log), `train.py`, 12 tests including look-ahead tests for every registered strategy and the features.
 - 1f decisions: scikit-learn's gradient boosting instead of LightGBM (one fewer install, same family). The 7–14 day bucket will be thin because DoltHub only carries expiries about 2–7 weeks out.
 - Easy-add: tickers are one line in `config.yaml`; a new options source is one `extra_sources` entry (generic adapter, CSV or Parquet, local or URL, column map); a strategy is one decorated function. See crowd-data/README.md "Adding data later".
+
+- 1g: `crowd_data/vendor_check.py` compares lambdaclass vs DoltHub on SPY/QQQ/IWM (same day, expiry, strike, type): overlap count, how often bid/ask/IV agree within config tolerances, verdict per ticker. `run_all.py` writes `reports\vendor_check.md` and saves `store\checks.json`. `crowd_data/data_check.py` is the built-in "do we need the $600" check (PROJECT_CONTEXT 8c): coverage, signals per bucket, learning curve still rising, holdout second source, quality gaps; no edge after costs on free data overrides to DON'T BUY. `train.py` writes `reports\data_check.md`. All thresholds in config (`vendor_check`, `data_check`).
+
+## emci checks (chunk 1g)
+After the downloads: `python crowd-data\run_all.py --skip-download`, open `reports\vendor_check.md` (expect agreement verdicts for SPY/QQQ/IWM, or "no overlap" until the DoltHub clone is in). Then `python crowd-data\train.py`, open `reports\data_check.md` (BUY / DON'T BUY / NOT YET with reasons).
 
 ## emci checks (chunk 1f)
 After `run_all.py --skip-download`: `python crowd-data\train.py`, then open `reports\baseline_results.md`. Numbers come from placeholder strategies: they test the plumbing, not the idea.
@@ -96,7 +102,8 @@ python crowd-data\check.py
 Set `data_root` to a folder outside the repo, then expect `17 passed`.
 
 ## Next
-- Strategies a–g from emci → replace the two placeholders. Then Phase 1 gate: spot-check + vendor check, backtestable universe counted (data_report.md).
+- Strategies a–g from emci → replace the two placeholders.
+- emci runs: full stocks fetch, earnings, dolt clone + options, then run_all --skip-download and train.py. Read the three reports for the Phase 1 gate.
 
 ## Later (ideas, not in scope)
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

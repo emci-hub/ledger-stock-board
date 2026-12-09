@@ -58,6 +58,9 @@ python crowd-data\train.py
 ```
 Runs the enabled strategies on FULL and PARTIAL tickers, labels each signal with a real option contract (entry the next trading day at the ask, exits at the bid, fees both ways; +100% target, −50% stop, time-out at half the days to expiry), then trains logistic regression and gradient boosting as a "take it or skip it" filter. Writes `reports\baseline_results.md` (train vs test by tier, plus the 2x/3x/5x "if you'd held" odds) and appends a row to `reports\trial_log.csv`. **The two strategies are placeholders** until the real crowd setups (a–g) are added; results are not claims.
 
+## Vendor check and "do we need to buy data" check (chunk 1g)
+`run_all.py` also writes `reports\vendor_check.md`: lambdaclass vs DoltHub on SPY/QQQ/IWM, same contracts on the same days, and how often their prices agree. `train.py` also writes `reports\data_check.md`: BUY / DON'T BUY / NOT YET on the ~$600 paid data, with the reasons (coverage, samples per bucket, learning curve, holdout source, quality). No edge after costs on free data always means DON'T BUY. Thresholds live in `config.yaml` under `vendor_check` and `data_check`.
+
 ## Adding data later (no code)
 - **A ticker:** add it to a list under `tickers` in `crowd-data\config.yaml`, then `python crowd-data\run_all.py`. It's fetched from every source, tiered from its own data (a new listing starts as NEW and promotes itself), and shows in the report.
 - **A new options source** (free or paid files): add an entry under `extra_sources` in `config.yaml` (name, ticker → file or URL, any column renames), then `python crowd-data\fetch.py extra`. It lands in `store\options\<name>\` in the same format, and models read it by `options_schema_source_priority`.

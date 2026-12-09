@@ -137,3 +137,17 @@ extra_sources: []
 #      quote_date: date
 #      exp: expiry
 #    licence: "read before downloading; note what it allows"
+
+vendor_check:                    # PROJECT_CONTEXT section 4; pass thresholds written down before looking
+  match_on: [date, expiry, strike, type]
+  max_median_mid_gap_pct: 2.0    # median |mid A - mid B| / mid across matched contracts
+  max_share_over_10pct: 5.0      # % of matched contracts whose mids differ by more than 10%
+  min_matched_rows: 1000         # fewer matches than this = not enough overlap to judge
+
+data_check:                      # PROJECT_CONTEXT section 8c: when to spend the ~$600. Frozen before the first run.
+  learning_curve_fractions: [0.5, 0.75, 1.0]
+  learning_curve_min_gain: 0.01  # test AUC gain from 75% -> 100% of training data that counts as "still climbing"
+  min_setups_per_bucket: 300
+  min_earnings_events: 200
+  min_map_coverage_pct: 50       # % of map tickers with options in the training window
+  max_missing_pct: 5             # % trading days or crossed/zero quotes

@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pandas as pd  # noqa: E402
 
-from crowd_data import checks, report  # noqa: E402
+from crowd_data import checks, report, vendor_check  # noqa: E402
+import json  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
 from crowd_data.tickers import build_ticker_table  # noqa: E402
 from crowd_data.tiers import apply_tiers  # noqa: E402
@@ -36,6 +37,10 @@ def check_and_report(cfg: dict, root: Path, as_of: date) -> Path:
     (pd.concat(parts, ignore_index=True) if parts else log).to_parquet(log_path, index=False)
     cc_path = root / "reports" / "crosscheck_stocks.csv"
     cc = pd.read_csv(cc_path) if cc_path.exists() else None
+    (store / "checks.json").write_text(json.dumps(results, default=str, indent=1), encoding="utf-8")
+    vc = vendor_check.run(cfg, root, tickers)
+    (root / "reports").mkdir(parents=True, exist_ok=True)
+    (root / "reports" / "vendor_check.md").write_text(vendor_check.to_markdown(vc, cfg), encoding="utf-8")
     text = report.build(results, tiers, log, skipped, cfg, cc, as_of)
     out = root / "reports" / "data_report.md"
     out.parent.mkdir(parents=True, exist_ok=True)

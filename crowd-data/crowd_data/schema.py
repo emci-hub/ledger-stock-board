@@ -74,3 +74,11 @@ def validate(df: pd.DataFrame) -> list[str]:
     if (df["expiry"] < df["date"]).any():
         problems.append("expiry before quote date")
     return problems
+
+
+def conform(df: pd.DataFrame) -> pd.DataFrame:
+    """Re-apply schema dtypes after a Parquet round trip (which reads strings back as object)."""
+    out = df[list(OPTIONS_COLUMNS)].copy()
+    for col, dtype in OPTIONS_COLUMNS.items():
+        out[col] = out[col].astype(dtype)
+    return out

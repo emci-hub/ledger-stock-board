@@ -45,3 +45,30 @@ tickers:
   permanent_caution: [SMCI]
   # On the watch list but with no US listing: skipped and logged, never downloaded.
   not_us_listed: [SMIC, Cambricon, Huawei, Tencent, Samsung]
+
+download:
+  polite_delay_seconds: 2        # pause between files from the same host
+  timeout_seconds: 120
+  chunk_bytes: 8388608
+  user_agent: "crowd-data research downloader"
+
+options_store_start: "2017-01-01"   # clean store keeps options quotes from this date; raw files keep everything
+clean_batch_rows: 1000000           # rows per batch when cleaning big files (keeps memory low)
+
+sources:
+  philippdubach:
+    base_url: "https://static.philippdubach.com/data/options"
+    files: [options.parquet, underlying.parquet]
+    # 104 symbols, 2008-01-02 to 2025-12-16 (checked 2026-12-09). Lower case, as the host uses.
+    symbols: [aapl, abbv, abt, acn, adbe, aig, amd, amgn, amt, amzn, avgo, axp, ba, bac, bk, bkng, blk,
+              bmy, brk.b, c, cat, cl, cmcsa, cof, cop, cost, crm, csco, cvs, cvx, de, dhr, dis, duk, emr,
+              fdx, gd, ge, gild, gm, goog, googl, gs, hd, hon, ibm, intu, isrg, iwm, jnj, jpm, ko, lin,
+              lly, lmt, low, ma, mcd, mdlz, mdt, met, meta, mmm, mo, mrk, ms, msft, nee, nflx, nke, now,
+              nvda, orcl, pep, pfe, pg, pltr, pm, pypl, qcom, qqq, rtx, sbux, schw, so, spg, spy, t, tgt,
+              tmo, tmus, tsla, txn, uber, unh, unp, ups, usb, v, vix, vz, wfc, wmt, xom]
+    # Non-map symbols are downloaded too: the rule-picked control group is chosen from them.
+    download_control_candidates: true
+    # Index symbols with no listed shares; options on them are not tradeable product signals.
+    skip: [vix]
+  lambdaclass:
+    release_api: "https://api.github.com/repos/lambdaclass/options_portfolio_backtester/releases/tags/data-v1"

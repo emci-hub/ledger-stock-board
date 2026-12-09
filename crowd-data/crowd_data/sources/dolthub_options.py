@@ -9,13 +9,16 @@ Two ways to read it, same output:
   local clone (recommended): `dolt clone post-no-preference/options`, set dolthub.options_clone_dir
   SQL API: one day per request, ticker list halved when too big (many hours for the whole list)
 Raw results are kept per year in <data_root>/raw/dolthub_options/<year>.parquet (+ .json ticker list).
+Each year is read in dolthub.options_progress_days slices; after each slice a progress line is printed
+and a checkpoint (<year>.partial.parquet + .partial.json) saved, so Ctrl+C and the same command resume.
 """
 from __future__ import annotations
 
 import io
 import json
 import subprocess
-from datetime import date
+import time
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -62,6 +65,48 @@ def _year_done(raw_dir: Path, year: int, tickers: list[str], today: date) -> boo
     return set(tickers) <= set(json.loads(side.read_text())["tickers"])
 
 
+def _load_partial(raw_dir: Path, year: int, tickers: list[str]) -> tuple[list[pd.DataFrame], date | None]:
+    side, data = raw_dir / f"{year}.partial.json", raw_dir / f"{year}.partial.parquet"
+    if not side.exists() or not data.exists():
+        return [], None
+    meta = json.loads(side.read_text())
+    if not set(tickers) <= set(meta["tickers"]):
+        return [], None
+    return [pd.read_parquet(data)], date.fromisoformat(meta["through"])
+
+
+def _save_partial(raw_dir: Path, year: int, tickers: list[str], parts: list[pd.DataFrame], through: date) -> None:
+    data = raw_dir / f"{year}.partial.parquet"
+    tmp = data.with_suffix(".tmp")
+    _concat(parts).to_parquet(tmp, index=False)
+    tmp.replace(data)
+    (raw_dir / f"{year}.partial.json").write_text(json.dumps({"tickers": tickers, "through": through.isoformat()}))
+
+
+def _concat(parts: list[pd.DataFrame]) -> pd.DataFrame:
+    parts = [p for p in parts if len(p)]
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=COLS)
+
+
+def fetch_year(cfg: dict, reader, tickers: list[str], year: int, lo: date, hi: date, raw_dir: Path, log) -> pd.DataFrame:
+    """Read one year in slices, printing a line and saving a checkpoint after each."""
+    parts, through = _load_partial(raw_dir, year, tickers)
+    if through:
+        log(f"options {year}: resuming after {through} ({sum(len(p) for p in parts)} rows already saved)")
+        lo = through + timedelta(days=1)
+    step = timedelta(days=cfg["dolthub"]["options_progress_days"])
+    t0 = time.monotonic()
+    cur = lo
+    while cur <= hi:
+        stop = min(cur + step - timedelta(days=1), hi)
+        parts.append(reader(tickers, cur, stop))
+        _save_partial(raw_dir, year, tickers, parts, stop)
+        log(f"  options {year} through {stop}: {sum(len(p) for p in parts)} rows, "
+            f"{time.strftime('%H:%M:%S')} ({time.monotonic() - t0:.0f}s this year)")
+        cur = stop + timedelta(days=1)
+    return _concat(parts)
+
+
 def run(cfg: dict, data_root: Path, reader, only: list[str] | None = None, log=print,
         today: date | None = None) -> dict:
     today = today or date.today()
@@ -75,9 +120,11 @@ def run(cfg: dict, data_root: Path, reader, only: list[str] | None = None, log=p
         path = raw_dir / f"{year}.parquet"
         if not _year_done(raw_dir, year, tickers, today):
             lo, hi = max(start, date(year, 1, 1)), min(today, date(year, 12, 31))
-            df = reader(tickers, lo, hi)
+            df = fetch_year(cfg, reader, tickers, year, lo, hi, raw_dir, log)
             df.to_parquet(path, index=False)
             (raw_dir / f"{year}.json").write_text(json.dumps({"tickers": tickers}))
+            for f in (raw_dir / f"{year}.partial.parquet", raw_dir / f"{year}.partial.json"):
+                f.unlink(missing_ok=True)
             log(f"options {year}: {len(df)} rows, {df['act_symbol'].nunique() if len(df) else 0} tickers")
         years.append(path)
 

@@ -61,6 +61,12 @@ Runs the enabled strategies on FULL and PARTIAL tickers, labels each signal with
 ## Vendor check and "do we need to buy data" check (chunk 1g)
 `run_all.py` also writes `reports\vendor_check.md`: lambdaclass vs DoltHub on SPY/QQQ/IWM, same contracts on the same days, and how often their prices agree. `train.py` also writes `reports\data_check.md`: BUY / DON'T BUY / NOT YET on the ~$600 paid data, with the reasons (coverage, samples per bucket, learning curve, holdout source, quality). No edge after costs on free data always means DON'T BUY. Thresholds live in `config.yaml` under `vendor_check` and `data_check`.
 
+## Is it still going? (safe while a download runs)
+```
+python crowd-data\status.py
+```
+Shows finished years, the year in progress and the date it has reached, and the last write time. Stock and options downloads also print a line after every slice. No new line and no "retry" line for 10 minutes means it is stuck: press Ctrl+C and run the same command again. It resumes at the last saved slice.
+
 ## Adding data later (no code)
 - **A ticker:** add it to a list under `tickers` in `crowd-data\config.yaml`, then `python crowd-data\run_all.py`. It's fetched from every source, tiered from its own data (a new listing starts as NEW and promotes itself), and shows in the report.
 - **A new options source** (free or paid files): add an entry under `extra_sources` in `config.yaml` (name, ticker → file or URL, any column renames), then `python crowd-data\fetch.py extra`. It lands in `store\options\<name>\` in the same format, and models read it by `options_schema_source_priority`.

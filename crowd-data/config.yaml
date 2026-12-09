@@ -67,6 +67,7 @@ dolthub:
   options_repo: "post-no-preference/options" # option_chain keyed (date, act_symbol, expiration, strike, call_put)
   earnings_repo: "post-no-preference/earnings" # earnings_calendar (act_symbol, date, when); eps_history (act_symbol, period_end_date, reported, estimate)
   options_start: "2019-01-01"
+  options_progress_days: 14    # options download: print a line and save a checkpoint every N calendar days
   options_api_window_days: 1   # option chains are ~100s of rows per ticker per day: one day per request, ticker list halved as needed
   # Local clone (recommended for options): `dolt clone post-no-preference/options` once, then `dolt pull` to update.
   # Path of the cloned folder; null = use the SQL API (slow: many hours for the whole list).

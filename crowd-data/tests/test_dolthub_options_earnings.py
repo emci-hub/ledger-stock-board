@@ -62,7 +62,41 @@ def test_options_resume_skips_finished_years(tmp_path):
     dolthub_options.run(CFG, tmp_path, counting, **kw)
     first = list(calls)
     dolthub_options.run(CFG, tmp_path, counting, **kw)
-    assert calls[len(first):] == [2025]                    # only the current year is refetched
+    assert set(calls[len(first):]) == {2025}               # only the current year is refetched
+
+
+def test_options_stopped_year_resumes_from_last_slice(tmp_path):
+    """Ctrl+C mid-year keeps the finished slices; the same command picks up after the last one."""
+    import copy
+    cfg = copy.deepcopy(CFG)
+    cfg["dolthub"]["options_start"] = "2024-01-01"
+    starts, logs = [], []
+
+    def dies_in_june(tickers, start, end):
+        starts.append(start)
+        if start.month == 6:
+            raise KeyboardInterrupt
+        return fake_reader(tickers, start, end)
+
+    kw = dict(only=["NVDA"], today=date(2024, 12, 31))
+    with pytest.raises(KeyboardInterrupt):
+        dolthub_options.run(cfg, tmp_path, dies_in_june, log=lambda *_: None, **kw)
+    assert (tmp_path / "raw" / "dolthub_options" / "2024.partial.json").exists()
+
+    first = len(starts)
+    out = dolthub_options.run(cfg, tmp_path, fake_reader_logged(starts), log=logs.append, **kw)
+    assert min(starts[first:]) >= starts[first - 1]           # finished slices not read again
+    assert any("resuming" in m for m in logs) and any("through" in m for m in logs)
+    assert out["results"]["NVDA"]["ok"]
+    assert len(read_options(tmp_path / "store", "NVDA", CFG)) == 4   # nothing lost, nothing doubled
+    assert not (tmp_path / "raw" / "dolthub_options" / "2024.partial.json").exists()
+
+
+def fake_reader_logged(starts):
+    def read(tickers, start, end):
+        starts.append(start)
+        return fake_reader(tickers, start, end)
+    return read
 
 
 def test_local_reader_builds_date_first_query(tmp_path):

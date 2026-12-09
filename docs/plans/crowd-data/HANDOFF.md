@@ -12,6 +12,7 @@
 | 1f Training scaffold | done with placeholder strategies — fast check 53 passed (3.11); real strategies a–g still needed |
 | 1g Vendor overlap check + 8c data check | done — fast check 56 passed (3.11) |
 | 1g fix: stocks fetch progress + weekly checkpoint | done — fast check 57 passed (3.11); emci's 2018 download looked frozen with no output |
+| 1g fix: options progress + checkpoint, status.py | done — fast check 60 passed (3.11) |
 
 ## Done
 - PLAN.md written.
@@ -46,6 +47,8 @@
 - 1g: `crowd_data/vendor_check.py` compares lambdaclass vs DoltHub on SPY/QQQ/IWM (same day, expiry, strike, type): overlap count, how often bid/ask/IV agree within config tolerances, verdict per ticker. `run_all.py` writes `reports\vendor_check.md` and saves `store\checks.json`. `crowd_data/data_check.py` is the built-in "do we need the $600" check (PROJECT_CONTEXT 8c): coverage, signals per bucket, learning curve still rising, holdout second source, quality gaps; no edge after costs on free data overrides to DON'T BUY. `train.py` writes `reports\data_check.md`. All thresholds in config (`vendor_check`, `data_check`).
 
 - Stocks fetch now prints one line per finished week (rows, requests, clock time), prints each retry, and saves a checkpoint after every week (`raw\dolthub_stocks\ohlcv_<year>.partial.*`). Ctrl+C and the same command resumes at the last finished week. Every request already had a 120 s timeout with 3 retries.
+
+- Options download (clone or API) now reads each year in `dolthub.options_progress_days` slices (14), printing a line and saving a checkpoint after each, so Ctrl+C resumes there too. `python crowd-data\status.py` lists finished years, years in progress (with checkpoint date), store counts and the last write time. Read-only, safe while a download runs.
 
 ## emci checks (chunk 1g)
 After the downloads: `python crowd-data\run_all.py --skip-download`, open `reports\vendor_check.md` (expect agreement verdicts for SPY/QQQ/IWM, or "no overlap" until the DoltHub clone is in). Then `python crowd-data\train.py`, open `reports\data_check.md` (BUY / DON'T BUY / NOT YET with reasons).

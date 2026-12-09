@@ -15,8 +15,38 @@ const { RULES, METHOD_VERSION, STATE, LABELS } = require("../lib/faceCard/consta
 const { computeCard } = require("../lib/faceCard/card");
 const { validateRecord, normalizeTicker } = require("../lib/faceCard/record");
 const { roundPct, roundWhole } = require("../lib/faceCard/score");
-const { currentSessionDate, marketDate } = require("../lib/faceCard/gates");
+const { currentSessionDate, lastClosedSessionDate, marketDate, marketParts } = require("../lib/faceCard/gates");
 const { getLiveRecord } = require("../services/assessments");
+const deskPrices = require("../services/deskPrices");
+const PRICE_RULES = require("../config/deskPrices.json");
+
+function livePricesOn() {
+  return ON.has(String(process.env[PRICE_RULES.liveCardPricesDialEnv] || "").trim().toLowerCase());
+}
+
+/**
+ * Dial (default off): a pushed EOD close newer than the record's price becomes
+ * the card's price, stamped with its source and close date. The record itself
+ * is never edited. Off = the card prices from the record exactly as before.
+ */
+function applyPushedClose(record, history, now) {
+  const last = history.closes[history.closes.length - 1];
+  if (!livePricesOn() || !last) return { record, pushed: null };
+  // Keep the record's price only if it was taken at or after that day's close.
+  if (record.price?.asOf) {
+    const r = marketParts(record.price.asOf);
+    const closeStamp = `${last.date} ${PRICE_RULES.sessionCloseTime}`;
+    if (`${r.date} ${r.time}` >= closeStamp) return { record, pushed: null };
+  }
+  const pushed = {
+    value: last.close,
+    closeDate: last.date,
+    source: history.source,
+    sourceLabel: history.sourceLabel,
+    stale: last.date < lastClosedSessionDate(now, undefined, PRICE_RULES.sessionCloseTime),
+  };
+  return { record: { ...record, price: { value: last.close, asOf: null, closeDate: last.date, delayed: true } }, pushed };
+}
 
 const ROOT = path.join(__dirname, "..");
 const ON = new Set(["1", "true", "yes", "on"]);
@@ -99,10 +129,11 @@ function buildView(record, { sample, now }) {
     modifiers: d.modifiers || [],
     opposition: d.opposition || [],
     chart: {
-      note: "chart arrives in Phase 3",
+      note: "Branch chances are the record's stated odds (judgment).",
       anchor: record.assessment?.anchor ?? null,
       trough: record.assessment?.trough ?? null,
       dates: d.chart?.dates || [],
+      points: d.chart?.points || [],
       branches: d.chart?.branches || [],
     },
     reversion: card.reversion
@@ -146,8 +177,24 @@ router.get("/api/card/:ticker", async (req, res) => {
   }
   const now = found.sample && found.record._now ? new Date(found.record._now) : new Date();
   try {
-    const card = buildView(found.record, { sample: found.sample, now });
+    let history = { source: null, closes: [] };
+    if (!found.sample) {
+      try {
+        history = await deskPrices.getHistory(ticker);
+      } catch (err) {
+        console.warn("[GET /api/card] price history:", err.message);
+      }
+    }
+    const { record, pushed } = applyPushedClose(found.record, history, now);
+    const card = buildView(record, { sample: found.sample, now });
     card.recordMeta = found.meta;
+    card.history = history;
+    if (pushed) {
+      card.price = { ...card.price, ...pushed };
+      card.footer.asOf = null;
+      card.footer.closeDate = pushed.closeDate;
+      card.footer.source = pushed.sourceLabel;
+    }
     return res.json({ ok: true, card });
   } catch (err) {
     return res.status(422).json({ ok: false, error: err.message });

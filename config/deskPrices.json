@@ -1,0 +1,10 @@
+{
+  "_note": "Stock Desk Phase 3: EOD closes pushed from the owner's PC (yfinance) into their own table, labelled by source. Token: DESK_PRICE_TOKEN env var.",
+  "sources": ["yfinance", "twelve_data"],
+  "sourceLabels": { "yfinance": "Yahoo Finance via yfinance (personal use, delayed)", "twelve_data": "Twelve Data" },
+  "maxClosesPerPush": 20000,
+  "maxBodyKb": 2048,
+  "chartHistoryBars": 130,
+  "sessionCloseTime": "16:00",
+  "liveCardPricesDialEnv": "DESK_LIVE_PRICES"
+}

@@ -80,7 +80,9 @@ test("dial on: NVDA sample card carries every §5 value", async () => {
   assert.equal(c.boxes.over1yr.rows.rentPerYear.greatMax, ex.rentGreatMaxDollars);
   assert.equal(c.boxes.over1yr.rows.rentPerYear.noGoAbove, ex.rentNoGoAboveDollars);
   assert.equal(c.boxes.over1yr.letter, ex.over1yrLetter);
-  assert.equal(c.chart.note, "chart arrives in Phase 3");
+  assert.match(c.chart.note, /judgment/);
+  assert.equal(c.chart.anchor, nvda.assessment.anchor);
+  assert.ok(c.chart.branches.every((b) => typeof b.low === "number" && typeof b.high === "number"));
   assert.equal(c.footer.delayedBadge, "Delayed 15 min");
   assert.equal(c.footer.expiry, `expires at the ${ex.nextGate} gate`);
   assert.equal(c.author, nvda.author);

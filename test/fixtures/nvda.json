@@ -170,17 +170,37 @@
           "name": "all good",
           "priceBand": "$200–239",
           "chance": "~50–55%",
-          "leg": "$175–190"
+          "leg": "$175–190",
+          "low": 200,
+          "high": 239,
+          "legLow": 175,
+          "legHigh": 190
         },
         {
           "name": "messy",
           "priceBand": "$150–165",
-          "chance": "~30%"
+          "chance": "~30%",
+          "low": 150,
+          "high": 165
         },
         {
           "name": "all bad",
           "priceBand": "$125–140",
-          "chance": "~15–20%"
+          "chance": "~15–20%",
+          "low": 125,
+          "high": 140
+        }
+      ],
+      "points": [
+        {
+          "date": "2026-11-20",
+          "price": 125.53,
+          "label": "trough"
+        },
+        {
+          "date": "2026-12-01",
+          "price": 159.0,
+          "label": "now"
         }
       ]
     },

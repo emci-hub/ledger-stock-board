@@ -5,7 +5,8 @@
     python crowd-data/fetch.py stocks          (Twelve Data, one request per ticker, ~8 a minute; needs TWELVE_DATA_API_KEY)
     python crowd-data/fetch.py stocks-dolthub  (backup: DoltHub SQL API, slow)
     python crowd-data/fetch.py stocks --clone-dir <folder>   (backup: from a local `dolt clone` of DoltHub stocks)
-    python crowd-data/fetch.py earnings
+    python crowd-data/fetch.py earnings        (DoltHub; add --clone-dir <folder> for a local clone)
+    python crowd-data/fetch.py earnings-av     (backup: Alpha Vantage, 10 tickers a day, reruns continue)
     python crowd-data/fetch.py options         (single stocks from DoltHub; run after `stocks`)
     python crowd-data/fetch.py extra           (every source listed under extra_sources in config)
 """
@@ -20,7 +21,7 @@ from crowd_data.download import http_fetcher  # noqa: E402
 from crowd_data.crosscheck import (backup_reference, check_ticker, lambdaclass_reference,  # noqa: E402
                                    yfinance_reference)
 from crowd_data.dolthub import http_json, local_json  # noqa: E402
-from crowd_data.sources import (dolthub_earnings, dolthub_options, dolthub_stocks, generic, lambdaclass,  # noqa: E402
+from crowd_data.sources import (alphavantage_earnings, dolthub_earnings, dolthub_options, dolthub_stocks, generic, lambdaclass,  # noqa: E402
                                 twelvedata_stocks)
 
 import pandas as pd  # noqa: E402
@@ -57,21 +58,23 @@ def crosscheck(cfg, root, tickers):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("source", choices=["lambdaclass", "stocks", "stocks-dolthub", "earnings", "options", "extra"])
+    ap.add_argument("source", choices=["lambdaclass", "stocks", "stocks-dolthub", "earnings", "earnings-av", "options", "extra"])
     ap.add_argument("--tickers", nargs="*", help="just these tickers (default: whole watch list)")
-    ap.add_argument("--clone-dir", help="stocks or options: folder of your local `dolt clone` of that DoltHub database "
-                                        "(post-no-preference/stocks or post-no-preference/options)")
+    ap.add_argument("--clone-dir", help="stocks, earnings or options: folder of your local `dolt clone` of that DoltHub "
+                                        "database (post-no-preference/stocks, /earnings or /options)")
+    ap.add_argument("--splits-clone-dir", help="stocks (Twelve Data): read splits/dividends from a local "
+                                               "`dolt clone post-no-preference/stocks` instead of the DoltHub API")
     ap.add_argument("--force", action="store_true", help="re-download files already in raw/")
     a = ap.parse_args()
     cfg = load_config()
     root = data_root(cfg)
-    if a.clone_dir:
+    if a.clone_dir and a.source in ("stocks", "options"):
         cfg["dolthub"]["stocks_clone_dir" if a.source == "stocks" else "options_clone_dir"] = a.clone_dir
     if a.source == "lambdaclass":
         out = lambdaclass.run(cfg, root, http_fetcher(cfg), a.force)
     elif a.source == "stocks" and not a.clone_dir:
-        out = twelvedata_stocks.run(cfg, root, twelvedata_stocks.http_series(cfg), http_json(cfg), a.tickers,
-                                    force=a.force)
+        actions = local_json(cfg, a.splits_clone_dir) if a.splits_clone_dir else http_json(cfg)
+        out = twelvedata_stocks.run(cfg, root, twelvedata_stocks.http_series(cfg), actions, a.tickers, force=a.force)
         crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"] and not v.get("skipped")])
     elif a.source in ("stocks", "stocks-dolthub"):
         clone = cfg["dolthub"].get("stocks_clone_dir")
@@ -82,7 +85,11 @@ if __name__ == "__main__":
     elif a.source == "extra":
         out = generic.run(cfg, root, http_fetcher(cfg))
     elif a.source == "earnings":
-        out = dolthub_earnings.run(cfg, root, http_json(cfg), a.tickers)
+        if a.clone_dir:
+            print(f"reading earnings from the local clone at {a.clone_dir}")
+        out = dolthub_earnings.run(cfg, root, local_json(cfg, a.clone_dir) if a.clone_dir else http_json(cfg), a.tickers)
+    elif a.source == "earnings-av":
+        out = alphavantage_earnings.run(cfg, root, alphavantage_earnings.http_earnings(cfg), a.tickers, force=a.force)
     else:
         if cfg["dolthub"].get("options_clone_dir"):
             reader = dolthub_options.local_reader(cfg)

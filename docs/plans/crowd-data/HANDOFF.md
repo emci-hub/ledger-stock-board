@@ -58,6 +58,8 @@
 
 - 1i (same day): both stock sources can run at once. Twelve Data is primary (`stocks_primary`); DoltHub always writes `store\stocks_backup\dolthub_stocks\` and only fills the main store where Twelve Data has no file. Files are written temp-then-swap. Each run keeps its own raw split/dividend copy. The DoltHub run's cross-check compares Twelve Data against DoltHub (a vendor is never checked against itself).
 
+- 1j: DoltHub's SQL API refused emci's PC (403). Every DoltHub read now has a local-clone path (`--clone-dir` for stocks, earnings, options; `--splits-clone-dir` for the Twelve Data run's splits). New backup earnings source `earnings-av` (Alpha Vantage EARNINGS, 10/day research slice, resumes daily, same store shape; report time mapped to before/after market, missing = null). 86 tests.
+
 ## emci checks (chunk 1i)
 `python crowd-data\fetch.py stocks --tickers NVDA` then check the first date printed is 2017 (if Twelve Data's free plan gives less history, use the clone backup).
 

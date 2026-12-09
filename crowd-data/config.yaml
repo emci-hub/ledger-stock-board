@@ -100,6 +100,13 @@ adjust:                  # how split/dividend adjustment is built (crowd_data/ad
   factor_step_pct: 3            # Twelve Data: adjusted/raw ratio moving more than this % in a day = a split
   history_start_overrides:      # ticker: first date that belongs to today's company (earlier rows dropped)
     DELL: "2018-12-28"          # Dell Technologies relisted on NYSE 2018-12-28; earlier "DELL" prices are another listing
+  spinoff_search_days: 3        # filings give the distribution date; the ex-date is picked from prices within +/- this
+  spinoffs:                     # parent: shares of a new company handed out. Adjusted like a dividend worth
+                                # ratio x child's first close; needs the child's prices in the store (fetch it once)
+    WDC:
+      - {child: SNDK, ratio: 0.3333333, ex_date: "2025-02-24"}   # 1 SanDisk per 3 WDC, distributed 2025-02-21 (WDC 8-K)
+    DELL:
+      - {child: VMW, ratio: 0.440626, ex_date: "2021-11-02"}     # VMware, distributed 2021-11-01 (Dell 8-K 2021-10-29)
 
 crosscheck:
   dates_per_ticker: 5     # random dates compared per ticker

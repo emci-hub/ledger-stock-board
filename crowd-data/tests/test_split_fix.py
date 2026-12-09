@@ -133,3 +133,60 @@ def test_clean_splits_keeps_events_outside_the_price_history():
     s = pd.DataFrame({"ex_date": pd.to_datetime(["2015-01-02"]), "factor": [0.5]})
     kept, notes = clean_splits(dates, pd.Series([10.0, 10.0], index=dates), s, TOL)
     assert len(kept) == 1 and notes == []
+
+
+def store_frame(prices, div=None):
+    df = pd.DataFrame({"date": pd.to_datetime([d for d, _ in prices]), "close": [c for _, c in prices]})
+    for c in ("open", "high", "low"):
+        df[c] = df["close"]
+    df["split_factor"] = 1.0
+    df["div_factor"] = div if div is not None else 1.0
+    return df
+
+
+WDC = [("2025-02-19", 69.0), ("2025-02-20", 70.0), ("2025-02-21", 70.0), ("2025-02-24", 52.0), ("2025-02-25", 53.0)]
+SNDK = [("2025-02-24", 54.0), ("2025-02-25", 55.0)]
+
+
+def write_store(tmp_path, frames):
+    for t, df in frames.items():
+        df.to_parquet(tmp_path / f"{t}.parquet", index=False)
+
+
+def test_spinoff_scales_the_parent_before_the_ex_date_and_is_idempotent(tmp_path):
+    from crowd_data.adjust import apply_spinoffs
+    spins, days = CFG["adjust"]["spinoffs"], CFG["adjust"]["spinoff_search_days"]
+    assert spins["WDC"][0]["child"] == "SNDK"
+    write_store(tmp_path, {"WDC": store_frame(WDC), "SNDK": store_frame(SNDK)})
+    f = 1 - spins["WDC"][0]["ratio"] * 54.0 / 70.0
+    for _ in range(2):                                                         # second run changes nothing
+        apply_spinoffs(tmp_path, {"WDC": spins["WDC"]}, days, log=lambda *_: None)
+        by = pd.read_parquet(tmp_path / "WDC.parquet").set_index("date")
+        assert by.loc["2025-02-21", "adj_close"] == pytest.approx(70.0 * f)
+        assert by.loc["2025-02-24", "adj_close"] == 52.0
+        assert by.loc["2025-02-21", "close"] == 70.0                           # raw untouched for options
+
+
+def test_spinoff_ex_date_is_matched_from_prices(tmp_path):
+    from crowd_data.adjust import spinoff_factors
+    ev = {"child": "SNDK", "ratio": 1 / 3, "ex_date": "2025-02-21"}            # a day early on purpose
+    s, note = spinoff_factors(store_frame(WDC), store_frame(SNDK), ev, CFG["adjust"]["spinoff_search_days"])
+    assert "2025-02-24" in note and s["2025-02-21"] < 1 and s["2025-02-24"] == 1
+
+
+def test_spinoff_without_child_prices_is_left_alone_and_said_so(tmp_path):
+    from crowd_data.adjust import apply_spinoffs
+    write_store(tmp_path, {"WDC": store_frame(WDC)})
+    notes = apply_spinoffs(tmp_path, {"WDC": CFG["adjust"]["spinoffs"]["WDC"]}, CFG["adjust"]["spinoff_search_days"],
+                           log=lambda *_: None)
+    assert "not adjusted" in notes["WDC"][0]
+    assert (pd.read_parquet(tmp_path / "WDC.parquet")["spinoff_factor"] == 1).all()
+
+
+def test_spinoff_already_in_the_vendor_adjustment_is_not_applied_twice():
+    from crowd_data.adjust import spinoff_factors
+    vendor = [0.743, 0.743, 0.743, 1.0, 1.0]                                  # Twelve Data already took it out
+    s, note = spinoff_factors(store_frame(WDC, div=vendor), store_frame(SNDK),
+                              {"child": "SNDK", "ratio": 1 / 3, "ex_date": "2025-02-24"},
+                              CFG["adjust"]["spinoff_search_days"])
+    assert s is None and "already" in note

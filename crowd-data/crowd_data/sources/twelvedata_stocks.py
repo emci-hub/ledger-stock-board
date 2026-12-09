@@ -25,7 +25,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from ..adjust import factors_from_adjusted
+from ..adjust import apply_spinoffs, factors_from_adjusted
 from ..tickers import build_ticker_table
 from .dolthub_stocks import write_ticker
 
@@ -157,4 +157,6 @@ def run(cfg: dict, data_root: Path, series, only: list[str] | None = None, log=p
         factors, notes = factors_from_adjusted(rows, got["splits"], got["all"], cfg["adjust"]["factor_step_pct"])
         results[t] = write_ticker(t, rows, None, None, out_dir, SOURCE, log, cfg=cfg, factors=factors,
                                   factor_notes=notes)
+    if any(v.get("ok") and not v.get("skipped") for v in results.values()):
+        apply_spinoffs(out_dir, cfg["adjust"].get("spinoffs"), cfg["adjust"]["spinoff_search_days"], log)
     return {"results": results, "credits_used_today": budget.used}

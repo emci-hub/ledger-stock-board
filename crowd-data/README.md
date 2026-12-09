@@ -90,6 +90,15 @@ python crowd-data\push_signals.py --date 2025-11-28 --dry-run
 ```
 Checks the day's data (missing data means no signals, shown as a data problem), runs the strategies, lets each specialist (7-14 and 30-45 days) write a ticket with the odds line and the 🔥 line counted from past cases, and lets the math judge pick one per ticker or nothing. Also closes earlier tickets once their exit is known. Push sends the day to the site's owner-only Signals page; it needs `CROWD_SIGNAL_SYNC_TOKEN` set. A new specialist is one class in `crowd_data/core/specialists.py` plus one line under `signals.specialists` in config.
 
+## Daily run (built, not scheduled)
+```
+powershell -ExecutionPolicy Bypass -File crowd-data\daily_run.ps1
+```
+Fetches today's stock prices, runs the signals and does a push dry run, logging to `<data_root>\logs\daily_<date>.log`. Add `-Push` to really send to /signals. Add `-OptionsCloneDir <folder>` to `dolt pull` your options clone and load it first. A failed step stops the run, so bad data is never pushed. Note that it fetches with `--force` (3 Twelve Data credits per ticker, about 234 a day for the current list, inside the 300 research budget). Putting it in Task Scheduler is a separate yes from emci.
+
+## Spin-offs
+`adjust.spinoffs` in config lists the parent, the child and the ratio from the company's filing (WDC→SanDisk, DELL→VMware). The child's prices must be in the store. SNDK already is. For VMware, run `python crowd-data\fetch.py stocks --tickers VMW` once; if Twelve Data has no VMW history, DELL stays unadjusted and the log says so. The ex-date is matched from prices within `adjust.spinoff_search_days`.
+
 ## Adding data later (no code)
 - **A ticker:** add it to a list under `tickers` in `crowd-data\config.yaml`, then `python crowd-data\run_all.py`. It's fetched from every source, tiered from its own data (a new listing starts as NEW and promotes itself), and shows in the report.
 - **A new options source** (free or paid files): add an entry under `extra_sources` in `config.yaml` (name, ticker → file or URL, any column renames), then `python crowd-data\fetch.py extra`. It lands in `store\options\<name>\` in the same format, and models read it by `options_schema_source_priority`.

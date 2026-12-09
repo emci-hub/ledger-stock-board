@@ -159,3 +159,32 @@ data_check:                      # PROJECT_CONTEXT section 8c: when to spend the
   min_earnings_events: 200
   min_map_coverage_pct: 50       # % of map tickers with options in the training window
   max_missing_pct: 5             # % trading days or crossed/zero quotes
+
+# ---- Core engine: daily signal run, tickets, judge (PROJECT_CONTEXT sections 2, 2c, 4b, 8b) ----
+signals:
+  desk: "Crowd Signal"            # every ticket is labelled with the desk that made it
+  ticket_schema: "crowd-signal-ticket/1"
+  model_version: "counted-history-v1"   # bump when a trained model replaces counted odds
+  specialists: [expiry_7_14, expiry_30_45]   # plug-ins from crowd_data/core/specialists.py
+  options_years_back: 2           # daily run reads this many past years of options (strategies need ~60+ days)
+  history_end: null               # odds use labels that EXITED before this date; null = training.holdout_start (rule 5)
+  odds:
+    min_cases: 30                 # fewer past cases than this: odds shown as "too few cases", ticket can't be picked
+    lose_most_multiple: 0.5       # "loses most of its premium" = exit value at or below this x entry cost
+    widen_order: [strategy_direction, strategy, bucket]   # thin history widens step by step; basis printed on the ticket
+  judge:
+    min_expected_profit_pct: 0.0  # pick only tickets whose counted expected profit after costs is above this
+    min_double_chance: 0.0        # optional floor on the chance of +100%
+  personality:
+    range_days: 20                # typical daily range over this many days
+    mover_daily_move_pct: 3.0     # realized daily move (std of returns, %) at or above this = Mover, else Calm
+    iv_rank_days: 252             # IV percentile against this many past days
+  health:
+    max_stale_days: 0             # stock and options must have a row ON the run date (0 = same day)
+  closing:
+    after_days: 0                 # close an open ticket as soon as its exit is known
+  push:
+    site: "https://stocks.emgens.com"
+    endpoint: "/api/signals/sync"
+    token_env: CROWD_SIGNAL_SYNC_TOKEN    # read from the environment, never stored
+    timeout_seconds: 60

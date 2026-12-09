@@ -67,6 +67,13 @@ python crowd-data\status.py
 ```
 Shows finished years, the year in progress and the date it has reached, and the last write time. Stock and options downloads also print a line after every slice. No new line and no "retry" line for 10 minutes means it is stuck: press Ctrl+C and run the same command again. It resumes at the last saved slice.
 
+## Daily signals (paper only)
+```
+python crowd-data\signal_run.py --date 2025-11-28
+python crowd-data\push_signals.py --date 2025-11-28 --dry-run
+```
+Checks the day's data (missing data means no signals, shown as a data problem), runs the strategies, lets each specialist (7-14 and 30-45 days) write a ticket with the odds line and the 🔥 line counted from past cases, and lets the math judge pick one per ticker or nothing. Also closes earlier tickets once their exit is known. Push sends the day to the site's owner-only Signals page; it needs `CROWD_SIGNAL_SYNC_TOKEN` set. A new specialist is one class in `crowd_data/core/specialists.py` plus one line under `signals.specialists` in config.
+
 ## Adding data later (no code)
 - **A ticker:** add it to a list under `tickers` in `crowd-data\config.yaml`, then `python crowd-data\run_all.py`. It's fetched from every source, tiered from its own data (a new listing starts as NEW and promotes itself), and shows in the report.
 - **A new options source** (free or paid files): add an entry under `extra_sources` in `config.yaml` (name, ticker → file or URL, any column renames), then `python crowd-data\fetch.py extra`. It lands in `store\options\<name>\` in the same format, and models read it by `options_schema_source_priority`.

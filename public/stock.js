@@ -136,6 +136,7 @@
       c.price && c.price.stale ? el("span", { cls: "badge stale", text: "Stale" }) : null,
       f.expiry ? " · grade " + f.expiry : null,
       c.author ? " · assessed by " + c.author + " at " + when(c.assessedAt) : null,
+      c.recordMeta ? " · record v" + c.recordMeta.version + (c.recordMeta.fromDraftId ? ", approved from draft #" + c.recordMeta.fromDraftId + " at " + when(c.recordMeta.approvedAt) : "") : null,
     ];
     return el("p", { cls: "muted" }, kids);
   }

@@ -161,6 +161,7 @@ app.post("/logout", siteGate.handleLogout);
 app.use(siteGate.gate);
 app.use(express.static(path.join(__dirname, "public")));
 app.use(require("./routes/faceCard")); // Stock Desk face card (behind the gate above)
+app.use(require("./routes/assessments")); // Stock Desk Phase 2: token-auth records, drafts, approval
 
 function parseJsonSafe(text) {
   try {
@@ -1366,6 +1367,11 @@ async function start() {
     await ensureApiCallLogTable();
   } catch (err) {
     console.warn("[startup] api_call_log table:", err.message);
+  }
+  try {
+    await require("./services/assessments").ensureAssessmentTables();
+  } catch (err) {
+    console.warn("[startup] assessment tables:", err.message);
   }
   try {
     await ensurePaperRunTables();

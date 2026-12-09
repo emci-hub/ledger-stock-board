@@ -16,6 +16,7 @@ const { computeCard } = require("../lib/faceCard/card");
 const { validateRecord, normalizeTicker } = require("../lib/faceCard/record");
 const { roundPct, roundWhole } = require("../lib/faceCard/score");
 const { currentSessionDate, marketDate } = require("../lib/faceCard/gates");
+const { getLiveRecord } = require("../services/assessments");
 
 const ROOT = path.join(__dirname, "..");
 const ON = new Set(["1", "true", "yes", "on"]);
@@ -32,14 +33,20 @@ function readJson(file) {
   }
 }
 
-/** Finds the record for a ticker. Returns { record, sample } or null. */
-function loadRecord(ticker) {
+/**
+ * Finds the record for a ticker: newest live DB record (Phase 2), else a file
+ * in recordsDir, else (dial on) a fixture. Drafts are never read here.
+ * Returns { record, sample, meta } or null.
+ */
+async function loadRecord(ticker) {
+  const live = await getLiveRecord(ticker);
+  if (live) return { record: live.record, sample: false, meta: live.meta };
   const name = `${ticker}.json`;
   const real = readJson(path.join(ROOT, RULES.recordsDir, name));
-  if (real) return { record: real, sample: false };
+  if (real) return { record: real, sample: false, meta: null };
   if (showFixtures()) {
     const fx = readJson(path.join(ROOT, RULES.fixturesDir, name.toLowerCase()));
-    if (fx && fx.ticker === ticker) return { record: fx, sample: true };
+    if (fx && fx.ticker === ticker) return { record: fx, sample: true, meta: null };
   }
   return null;
 }
@@ -119,10 +126,16 @@ router.get("/stock/:ticker", (req, res) => {
   res.sendFile(path.join(ROOT, "public", "stock.html"));
 });
 
-router.get("/api/card/:ticker", (req, res) => {
+router.get("/api/card/:ticker", async (req, res) => {
   const ticker = normalizeTicker(req.params.ticker);
   if (!ticker) return res.status(400).json({ ok: false, error: "Not a ticker." });
-  const found = loadRecord(ticker);
+  let found;
+  try {
+    found = await loadRecord(ticker);
+  } catch (err) {
+    console.error("[GET /api/card]", err.message);
+    return res.status(503).json({ ok: false, error: "The record store is unavailable." });
+  }
   if (!found) {
     return res.status(404).json({ ok: false, error: `No assessment record for ${ticker} yet.` });
   }
@@ -133,7 +146,9 @@ router.get("/api/card/:ticker", (req, res) => {
   }
   const now = found.sample && found.record._now ? new Date(found.record._now) : new Date();
   try {
-    return res.json({ ok: true, card: buildView(found.record, { sample: found.sample, now }) });
+    const card = buildView(found.record, { sample: found.sample, now });
+    card.recordMeta = found.meta;
+    return res.json({ ok: true, card });
   } catch (err) {
     return res.status(422).json({ ok: false, error: err.message });
   }

@@ -1,10 +1,14 @@
 """Source: DoltHub post-no-preference/stocks (raw daily OHLCV + split and dividend tables).
 
-Writes <data_root>/store/stocks/<TICKER>.parquet with raw and adjusted columns.
-Raw query results are also kept untouched in <data_root>/raw/dolthub_stocks/<TICKER>/{ohlcv,split,dividend}.parquet.
+Downloads every requested ticker together, one date window at a time (the table is keyed by date).
+Raw results are kept per year in <data_root>/raw/dolthub_stocks/ohlcv_<year>.parquet with a sidecar
+listing the tickers asked for, so a re-run skips finished past years. Clean output:
+<data_root>/store/stocks/<TICKER>.parquet with raw and adjusted columns.
 """
 from __future__ import annotations
 
+import json
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -14,40 +18,62 @@ from ..dolthub import Dolt, JsonGetter
 from ..tickers import build_ticker_table
 
 SOURCE = "dolthub_stocks"
+OHLCV_COLS = ["date", "act_symbol", "open", "high", "low", "close", "volume"]
 
 
-def fetch_ticker(dolt: Dolt, ticker: str, start: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    ohlcv = pd.DataFrame(dolt.paged_by_date("ohlcv", ticker, start))
-    splits = pd.DataFrame(dolt.all_for("split", ticker), columns=["act_symbol", "ex_date", "to_factor", "for_factor"])
-    divs = pd.DataFrame(dolt.all_for("dividend", ticker), columns=["act_symbol", "ex_date", "amount"])
-    return ohlcv, splits, divs
+def _year_done(raw_dir: Path, year: int, tickers: list[str], today: date) -> bool:
+    side = raw_dir / f"ohlcv_{year}.json"
+    if year >= today.year or not side.exists() or not (raw_dir / f"ohlcv_{year}.parquet").exists():
+        return False
+    return set(tickers) <= set(json.loads(side.read_text())["tickers"])
+
+
+def fetch_ohlcv(dolt: Dolt, tickers: list[str], start: date, today: date, raw_dir: Path, log) -> pd.DataFrame:
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    frames = []
+    for year in range(start.year, today.year + 1):
+        path = raw_dir / f"ohlcv_{year}.parquet"
+        if _year_done(raw_dir, year, tickers, today):
+            frames.append(pd.read_parquet(path))
+            continue
+        lo, hi = max(start, date(year, 1, 1)), min(today, date(year, 12, 31))
+        rows = dolt.range("ohlcv", tickers, lo, hi)
+        df = pd.DataFrame(rows, columns=OHLCV_COLS)
+        df.to_parquet(path, index=False)
+        (raw_dir / f"ohlcv_{year}.json").write_text(json.dumps({"tickers": sorted(tickers)}))
+        log(f"ohlcv {year}: {len(df)} rows, {df['act_symbol'].nunique()} tickers")
+        frames.append(df)
+    out = pd.concat(frames, ignore_index=True)
+    return out[out["act_symbol"].isin(tickers)]
 
 
 def run(cfg: dict, data_root: Path, get: JsonGetter, only: list[str] | None = None, log=print,
-        sleep=None) -> dict:
-    tickers = [t.upper() for t in only] if only else list(build_ticker_table(cfg)[0]["ticker"])
-    kwargs = {"sleep": sleep} if sleep else {}
-    dolt = Dolt(cfg, cfg["dolthub"]["stocks_repo"], get, **kwargs)
-    start = cfg["training"]["stock_history_start"]
-    out_dir = data_root / "store" / "stocks"
+        sleep=None, today: date | None = None) -> dict:
+    today = today or date.today()
+    tickers = sorted({t.upper() for t in only}) if only else sorted(build_ticker_table(cfg)[0]["ticker"])
+    dolt = Dolt(cfg, cfg["dolthub"]["stocks_repo"], get, **({"sleep": sleep} if sleep else {}))
+    start = date.fromisoformat(cfg["training"]["stock_history_start"])
     raw_dir = data_root / "raw" / SOURCE
+    out_dir = data_root / "store" / "stocks"
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    ohlcv = fetch_ohlcv(dolt, tickers, start, today, raw_dir, log)
+    splits = pd.DataFrame(dolt.small_table("split", tickers), columns=["act_symbol", "ex_date", "to_factor", "for_factor"])
+    divs = pd.DataFrame(dolt.small_table("dividend", tickers), columns=["act_symbol", "ex_date", "amount"])
+    splits.to_parquet(raw_dir / "split.parquet", index=False)
+    divs.to_parquet(raw_dir / "dividend.parquet", index=False)
+
     results = {}
     for t in tickers:
         try:
-            ohlcv, splits, divs = fetch_ticker(dolt, t, start)
-            if ohlcv.empty:
+            rows = ohlcv[ohlcv["act_symbol"] == t]
+            if rows.empty:
                 results[t] = {"ok": False, "error": "no rows in DoltHub stocks"}
                 log(f"{t}: no stock data in DoltHub")
                 continue
-            rd = raw_dir / t
-            rd.mkdir(parents=True, exist_ok=True)
-            ohlcv.to_parquet(rd / "ohlcv.parquet", index=False)
-            splits.to_parquet(rd / "split.parquet", index=False)
-            divs.to_parquet(rd / "dividend.parquet", index=False)
-            df, notes = adjust(ohlcv, splits, divs)
-            df.insert(1, "ticker", t)
+            df, notes = adjust(rows, splits[splits["act_symbol"] == t], divs[divs["act_symbol"] == t])
             df = df.drop(columns=["act_symbol"], errors="ignore")
+            df.insert(1, "ticker", t)
             df["source"] = SOURCE
             df.to_parquet(out_dir / f"{t}.parquet", index=False)
             results[t] = {"ok": True, "rows": len(df), "first": str(df["date"].min().date()),

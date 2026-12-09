@@ -6,7 +6,7 @@
 | Step 0 plan | done (approved 2026-12-09) |
 | 1a Scaffold, config, schema, tiers | done — fast check 17 passed (3.11) |
 | 1b Options (lambdaclass) | done — fast check 23 passed (3.11); philippdubach dropped (host gone) |
-| 1c Stocks S4 | done — fast check 30 passed (3.11) |
+| 1c Stocks S4 | done — fast check 31 passed (3.11); fixed after first real run (API timeout) |
 | 1d DoltHub options + earnings | not started |
 | 1e Checks, report, run_all | not started |
 | 1f Training scaffold | blocked: needs strategies a–g (not in any earlier chat or project file) |
@@ -29,6 +29,8 @@
 - 1b verified on emci's PC 2026-12-09: SPY 18.1M, QQQ 12.9M, IWM 9.2M option rows, 2017–2025, 0 failed.
 - 1c: `crowd_data/dolthub.py` (SQL API client: date-paged so no page hits the row cap, 1 s between requests, retries with back-off on 429/5xx, stops loudly on any non-Success status), `crowd_data/adjust.py` (backward split + dividend adjustment, raw columns kept), `crowd_data/sources/dolthub_stocks.py`, `crowd_data/crosscheck.py`, `fetch.py stocks`, 7 tests. Table and column names confirmed live on DoltHub 2026-12-09 (`ohlcv`, `split`, `dividend`, `symbol`). NVDA test uses the real rows: 2024-06-07 raw 1208.88 adjusts to 120.888, lining up with 2024-06-10 raw 121.79; the 2021 4:1 split compounds to 1/40.
 - 1c decisions: a dividend on the same day as a split is skipped with a note (units are ambiguous); implausible dividends (factor outside 0–1) are skipped with a note. yfinance added to requirements as a check-only reference (never stored).
+
+- 1c fix after emci's first real run: the API timed out ("context deadline exceeded") on a ticker-only query. `ohlcv` is keyed (date, act_symbol) (confirmed with SHOW CREATE TABLE), so a ticker filter scans the whole table. Reads are now a 7-day date window plus a list of up to 100 tickers (about 500 rows max); a window that is too big or times out is halved automatically; connection errors retry with back-off. All tickers download together, and finished past years are saved raw per year and skipped on a re-run.
 
 ## emci checks (chunk 1c)
 In `crowd-work`, PowerShell, one per line (first time only: the venv + setx lines from crowd-data/README.md):

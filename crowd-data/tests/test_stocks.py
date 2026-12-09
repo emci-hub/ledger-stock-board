@@ -61,51 +61,71 @@ def test_dividend_factor_uses_prior_raw_close():
 
 
 class FakeDolt:
-    """Answers the SQL the client sends from in-memory tables, honouring LIMIT and date paging."""
+    """Answers the client's SQL from in-memory tables: date window + IN list, like the real keyed table.
+    Returns RowLimit when a result is over `cap` rows, and refuses symbol-only scans on ohlcv."""
 
-    def __init__(self, tables):
-        self.tables, self.calls = tables, []
+    def __init__(self, tables, cap=1000):
+        self.tables, self.cap, self.calls = tables, cap, []
 
     def __call__(self, url, params):
         sql = params["q"]
         self.calls.append(sql)
         table = re.search(r"FROM `(\w+)`", sql).group(1)
-        sym = re.search(r"act_symbol = '([^']+)'", sql).group(1)
-        rows = [r for r in self.tables.get(table, []) if r["act_symbol"] == sym]
-        if m := re.search(r"date >= '([\d-]+)'", sql):
-            rows = [r for r in rows if r["date"] >= m.group(1)]
-        if m := re.search(r"date > '([\d-]+)'", sql):
-            rows = [r for r in rows if r["date"] > m.group(1)]
-        if "ORDER BY date" in sql:
-            rows = sorted(rows, key=lambda r: r["date"])
-        if m := re.search(r"LIMIT (\d+)", sql):
-            rows = rows[: int(m.group(1))]
+        syms = re.findall(r"'([A-Z.]+)'", sql.split("IN (")[1]) if "IN (" in sql else []
+        rows = [r for r in self.tables.get(table, []) if r["act_symbol"] in syms]
+        if table == "ohlcv":
+            lo = re.search(r"date >= '([\d-]+)'", sql)
+            hi = re.search(r"date <= '([\d-]+)'", sql)
+            if not (lo and hi):
+                return {"query_execution_status": "Error", "query_execution_message": "context deadline exceeded"}
+            rows = [r for r in rows if lo.group(1) <= r["date"] <= hi.group(1)]
+        if len(rows) > self.cap:
+            return {"query_execution_status": "RowLimit", "query_execution_message": "too many rows", "rows": rows[: self.cap]}
         return {"query_execution_status": "Success", "rows": rows}
 
 
-def test_paging_gets_every_row():
+def test_window_halves_when_too_big():
     cfg = load_config()
-    cfg["dolthub"]["page_rows"] = 3
-    many = [{"date": f"2024-01-{d:02d}", "act_symbol": "X", "close": "1"} for d in range(1, 11)]
-    dolt = Dolt(cfg, "r", FakeDolt({"ohlcv": many}), sleep=lambda s: None)
-    rows = dolt.paged_by_date("ohlcv", "X", "2017-01-01")
-    assert [r["date"] for r in rows] == [r["date"] for r in many]
-    assert dolt.calls == 4
+    cfg["dolthub"]["window_days"] = 16
+    many = [{"date": f"2024-01-{d:02d}", "act_symbol": "X", "close": "1"} for d in range(1, 17)]
+    fake = FakeDolt({"ohlcv": many}, cap=3)
+    dolt = Dolt(cfg, "r", fake, sleep=lambda s: None)
+    from datetime import date
+    rows = dolt.range("ohlcv", ["X"], date(2024, 1, 1), date(2024, 1, 16))
+    assert sorted(r["date"] for r in rows) == [r["date"] for r in many]
+    assert all("date >=" in c for c in fake.calls)       # never a symbol-only scan
 
 
-def test_incomplete_query_fails_loudly():
-    dolt = Dolt(CFG, "r", lambda u, p: {"query_execution_status": "RowLimit", "rows": []}, sleep=lambda s: None)
-    with pytest.raises(IOError, match="RowLimit"):
+def test_timeout_message_is_treated_as_too_big():
+    from crowd_data.dolthub import QueryTooBig
+    dolt = Dolt(CFG, "r", lambda u, p: {"query_execution_status": "Error",
+                                       "query_execution_message": "context deadline exceeded"}, sleep=lambda s: None)
+    with pytest.raises(QueryTooBig):
         dolt.query("SELECT 1")
 
 
-def test_stocks_run_end_to_end(tmp_path):
+def test_other_failures_fail_loudly():
+    dolt = Dolt(CFG, "r", lambda u, p: {"query_execution_status": "Error", "query_execution_message": "syntax"},
+                sleep=lambda s: None)
+    with pytest.raises(IOError, match="syntax"):
+        dolt.query("SELECT 1")
+
+
+def test_stocks_run_end_to_end_and_resumes(tmp_path):
+    from datetime import date
     fake = FakeDolt({"ohlcv": NVDA_OHLCV, "split": NVDA_SPLITS, "dividend": []})
-    out = dolthub_stocks.run(CFG, tmp_path, fake, only=["NVDA", "NOPE"], log=lambda *_: None, sleep=lambda s: None)
+    kw = dict(log=lambda *_: None, sleep=lambda s: None, today=date(2024, 6, 30))
+    out = dolthub_stocks.run(CFG, tmp_path, fake, only=["NVDA", "NOPE"], **kw)
     assert out["results"]["NVDA"]["ok"] and not out["results"]["NOPE"]["ok"]   # missing ticker logged, run continues
     df = pd.read_parquet(tmp_path / "store" / "stocks" / "NVDA.parquet")
     assert {"close", "adj_close", "split_factor", "div_factor", "ticker", "source"} <= set(df.columns)
-    assert (tmp_path / "raw" / "dolthub_stocks" / "NVDA" / "split.parquet").exists()
+    assert df.set_index("date").loc["2024-06-07", "adj_close"] == pytest.approx(120.888)
+    assert (tmp_path / "raw" / "dolthub_stocks" / "ohlcv_2021.parquet").exists()
+
+    first = len(fake.calls)
+    dolthub_stocks.run(CFG, tmp_path, fake, only=["NVDA", "NOPE"], **kw)
+    ohlcv_again = [c for c in fake.calls[first:] if "`ohlcv`" in c]
+    assert ohlcv_again and all("2024-" in c for c in ohlcv_again)               # finished past years skipped
 
 
 def test_crosscheck_flags_gaps():

@@ -64,7 +64,11 @@ dolthub:
   api: "https://www.dolthub.com/api/v1alpha1"
   branch: master
   stocks_repo: "post-no-preference/stocks"   # tables: ohlcv, split, dividend, symbol (checked 2026-12-09)
-  page_rows: 200          # rows per SQL API request, paged by date (stays under the API's row cap)
+  # ohlcv's primary key is (date, act_symbol): queries filter by a date window plus a ticker list,
+  # never by ticker alone (that scans the whole table and times out, as emci's first run showed).
+  window_days: 7          # calendar days per request; halved automatically if a window is too big
+  tickers_per_request: 100
+  min_window_days: 1
   delay_seconds: 1.0      # pause between API requests
   retries: 3              # on HTTP 429/5xx, with doubling back-off
   backoff_seconds: 5

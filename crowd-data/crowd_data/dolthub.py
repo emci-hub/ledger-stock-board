@@ -1,13 +1,22 @@
-"""DoltHub SQL API client: paged, rate-limited, retried. Read-only queries against public databases."""
+"""DoltHub SQL API client: windowed by date, rate-limited, retried. Read-only queries on public databases.
+
+Big DoltHub tables are keyed (date, act_symbol). A query that filters only by symbol scans the whole
+table and times out, so every big-table read here is a date window plus a symbol list.
+"""
 from __future__ import annotations
 
 import time
+from datetime import date, timedelta
 from typing import Callable
 
 import requests
 
 # get_json(url, params) -> dict. Injected so tests never touch the network.
 JsonGetter = Callable[[str, dict], dict]
+
+
+class QueryTooBig(IOError):
+    """The API cut the result short or timed out: ask for a smaller window."""
 
 
 def http_json(cfg: dict) -> JsonGetter:
@@ -17,8 +26,15 @@ def http_json(cfg: dict) -> JsonGetter:
     def get(url: str, params: dict) -> dict:
         wait = d["backoff_seconds"]
         for attempt in range(d["retries"] + 1):
-            r = requests.get(url, params=params, timeout=cfg["download"]["timeout_seconds"],
-                             headers={"User-Agent": ua})
+            try:
+                r = requests.get(url, params=params, timeout=cfg["download"]["timeout_seconds"],
+                                 headers={"User-Agent": ua})
+            except (requests.ConnectionError, requests.Timeout):
+                if attempt == d["retries"]:
+                    raise
+                time.sleep(wait)
+                wait *= 2
+                continue
             if r.status_code in (429, 500, 502, 503, 504) and attempt < d["retries"]:
                 time.sleep(wait)
                 wait *= 2
@@ -30,37 +46,66 @@ def http_json(cfg: dict) -> JsonGetter:
     return get
 
 
+def _quote_list(symbols: list[str]) -> str:
+    return ",".join("'" + s.replace("'", "") + "'" for s in symbols)
+
+
 class Dolt:
     def __init__(self, cfg: dict, repo: str, get: JsonGetter, sleep: Callable[[float], None] = time.sleep):
-        d = cfg["dolthub"]
-        self.url = f"{d['api'].rstrip('/')}/{repo}/{d['branch']}"
-        self.get, self.sleep, self.delay = get, sleep, d["delay_seconds"]
-        self.page_rows = d["page_rows"]
+        self.cfg = cfg["dolthub"]
+        self.url = f"{self.cfg['api'].rstrip('/')}/{repo}/{self.cfg['branch']}"
+        self.get, self.sleep = get, sleep
         self.calls = 0
 
     def query(self, sql: str) -> list[dict]:
         if self.calls:
-            self.sleep(self.delay)
+            self.sleep(self.cfg["delay_seconds"])
         self.calls += 1
         body = self.get(self.url, {"q": sql})
         status = body.get("query_execution_status")
-        if status != "Success":
-            raise IOError(f"DoltHub query not complete ({status}): {body.get('query_execution_message')} | {sql}")
-        return body.get("rows", [])
+        if status == "Success":
+            return body.get("rows", [])
+        msg = str(body.get("query_execution_message", ""))
+        if status == "RowLimit" or "deadline" in msg.lower() or "timeout" in msg.lower():
+            raise QueryTooBig(f"{status}: {msg}")
+        raise IOError(f"DoltHub query failed ({status}): {msg} | {sql}")
 
-    def paged_by_date(self, table: str, symbol: str, start: str, date_col: str = "date") -> list[dict]:
-        """All rows for one symbol from start, paged by date so no page can hit the API's row cap."""
-        sym = symbol.replace("'", "")
-        rows, after = [], None
-        while True:
-            cond = f"{date_col} > '{after}'" if after else f"{date_col} >= '{start}'"
-            page = self.query(f"SELECT * FROM `{table}` WHERE act_symbol = '{sym}' AND {cond} "
-                              f"ORDER BY {date_col} LIMIT {self.page_rows}")
-            rows.extend(page)
-            if len(page) < self.page_rows:
-                return rows
-            after = page[-1][date_col]
+    def window(self, table: str, symbols: list[str], start: date, end: date, columns: str = "*") -> list[dict]:
+        """Rows for these symbols with start <= date <= end. Splits the window in half if it is too big."""
+        sql = (f"SELECT {columns} FROM `{table}` WHERE date >= '{start}' AND date <= '{end}' "
+               f"AND act_symbol IN ({_quote_list(symbols)})")
+        try:
+            return self.query(sql)
+        except QueryTooBig:
+            if (end - start).days + 1 <= self.cfg["min_window_days"]:
+                if len(symbols) == 1:
+                    raise
+                half = len(symbols) // 2
+                return (self.window(table, symbols[:half], start, end, columns)
+                        + self.window(table, symbols[half:], start, end, columns))
+            mid = start + timedelta(days=((end - start).days + 1) // 2 - 1)
+            return self.window(table, symbols, start, mid, columns) + self.window(table, symbols, mid + timedelta(days=1), end, columns)
 
-    def all_for(self, table: str, symbol: str) -> list[dict]:
-        sym = symbol.replace("'", "")
-        return self.query(f"SELECT * FROM `{table}` WHERE act_symbol = '{sym}'")
+    def range(self, table: str, symbols: list[str], start: date, end: date, columns: str = "*",
+              progress: Callable[[date], None] | None = None) -> list[dict]:
+        """All rows in [start, end], walked in config-sized windows and ticker batches."""
+        rows: list[dict] = []
+        step = timedelta(days=self.cfg["window_days"])
+        n = self.cfg["tickers_per_request"]
+        cur = start
+        while cur <= end:
+            stop = min(cur + step - timedelta(days=1), end)
+            for i in range(0, len(symbols), n):
+                rows += self.window(table, symbols[i:i + n], cur, stop, columns)
+            if progress:
+                progress(stop)
+            cur = stop + timedelta(days=1)
+        return rows
+
+    def small_table(self, table: str, symbols: list[str]) -> list[dict]:
+        """Whole rows for these symbols from a small table (split, dividend)."""
+        rows: list[dict] = []
+        n = self.cfg["tickers_per_request"]
+        for i in range(0, len(symbols), n):
+            rows += self.query(f"SELECT * FROM `{table}` WHERE act_symbol IN ({_quote_list(symbols[i:i + n])})")
+        return rows

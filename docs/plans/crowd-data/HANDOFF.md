@@ -156,8 +156,12 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - Residual flags are dividend drift of about 1%/yr (APH before 2021, ETN, HIMX, ADRs) plus HPE 2017 before its spin-offs. That's benign for 7–45 day option labels: a smooth drift moves a month's return by under 0.1%. Splits and spin-offs, which are jumps, all line up now.
 - Earnings: ETFs and brand-new listings (no dates in DoltHub) are now "skipped", not "failed".
 
+## SPAC history (1p, 2026-12-09)
+- config adjust.history_start_overrides adds VRT 2020-02-10, CIFR 2021-08-30, BBAI 2021-12-08 (first day under the new company; dates from the companies' own releases/8-Ks). The shell years (flat ~$10) are dropped.
+- A store file that starts before its ticker's override is redone from the saved raw files on the next `fetch.py stocks` (no credits while raw is fresh), so adding an override later needs no --force.
+- emci checks: after the next stocks run, VRT/CIFR/BBAI store files start on those dates.
+
 ## Later (ideas, not in scope)
-- SPAC years before a merger (VRT before 2020-02, CIFR before 2021-08, BBAI before 2021-12): real prices of the shell, flat near $10. Consider history_start_overrides if they distort labels.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
 - Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).
 - Alpha Vantage HISTORICAL_OPTIONS as the top paid candidate if the data check says BUY.

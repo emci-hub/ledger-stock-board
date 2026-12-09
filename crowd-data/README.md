@@ -65,7 +65,7 @@ dolt clone --depth 1 post-no-preference/options dolt-options
 cd crowd-work
 python crowd-data\fetch.py options --clone-dir C:\Users\<you>\Desktop\stock\dolt-options
 ```
-Open a new PowerShell after installing Dolt. The clone can be tens of GB: check free disk space first. `--depth 1` skips the database's change history. Run `stocks` first so the underlying close can be joined. Without `--clone-dir` it falls back to the SQL API (slow, but it resumes by year). Later, `cd dolt-options` then `dolt pull` updates the copy.
+Open a new PowerShell after installing Dolt. The clone can be tens of GB: check free disk space first. `--depth 1` skips the database's change history. Run `stocks` first so the underlying close can be joined. Without `--clone-dir` it falls back to the SQL API (slow, but it resumes by year). A `--depth 1` clone cannot `dolt pull` later; for daily updates make a full clone (see Go live).
 
 ## Everything in one command (chunk 1e)
 ```
@@ -112,11 +112,17 @@ powershell -ExecutionPolicy Bypass -File C:\Users\<you>\...\crowd-data\setup_sch
 It saves `CROWD_DATA_ROOT` and the keys as user variables. It asks, with hidden input, only for a key that's missing, and it never prints one. It checks the `.venv-crowd` Python and registers the hidden weekday 6 PM task "Crowd Signal daily". `-Test` also runs it once and shows the log. Other switches: `-Uninstall` removes the task, `-Push` really sends to /signals (default is a dry run), and `-DataRoot`, `-Venv` and `-At` change the defaults. Re-running it is safe.
 
 ## Go live (paper only)
-1. Test `dolt pull` by hand in your options clone.
+1. Make a **full** options clone once (no `--depth`), so the daily run can `dolt pull` just the new days. A `--depth 1` clone can't pull ("Ghost commit encountered unexpectedly"); the daily run then rebuilds it shallow every day instead (~10 GB, ~30 min). Keep the old clone until the new one works:
+```
+cd C:\Users\<you>\...\stock
+dolt clone post-no-preference/options dolt-options-full
+cd dolt-options-full
+dolt pull
+```
 2. Set the dials you want in config.yaml, then `python crowd-data\run_all.py --skip-download` and `python crowd-data\train.py`.
 3. Admin PowerShell, once:
 ```
-powershell -ExecutionPolicy Bypass -File C:\Users\<you>\...\crowd-data\setup_schedule.ps1 -Push -OptionsCloneDir C:\Users\<you>\...\dolt-options -Test
+powershell -ExecutionPolicy Bypass -File C:\Users\<you>\...\crowd-data\setup_schedule.ps1 -Push -OptionsCloneDir C:\Users\<you>\...\dolt-options-full -Test
 ```
 This registers the hidden weekday task with real pushes, runs it once (newest quote day, real picks + scoreboard) and shows the log.
 4. Once real picks show on /signals, remove `CROWD_SIGNAL_SHOW_SAMPLES` on Render (samples already hide when a real run exists).

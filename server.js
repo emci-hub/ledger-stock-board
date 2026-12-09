@@ -1424,6 +1424,7 @@ async function start() {
     await require("./services/deskPrices").ensureDeskPriceTable();
     await require("./services/deskBoard").ensureDeskBoardTable();
     await require("./services/proposals").ensureProposalTables();
+    await require("./services/deskOptions").ensureDeskOptionsTables();
   } catch (err) {
     console.warn("[startup] assessment tables:", err.message);
   }

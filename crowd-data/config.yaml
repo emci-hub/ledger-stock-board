@@ -277,6 +277,8 @@ signals:
                                   #   (coach round 2: fixed 40%/25% cuts left Low and Medium empty); fixed = levels below
     quantiles: [0.33, 0.67]       # quantile mode: thirds
     quantile_names: [High, Medium, Low]   # quantile mode: lowest chance of a double first
+    yolo: true                    # 4th tier (emci 2026-12-09): every CALL/PUT signal, no filter = control group + risk shown
+    yolo_name: YOLO
     min_expected_profit_pct: null # optional floor for every tier; null = every bet counts (paper, to learn the direction)
     levels:                       # fixed mode only; double chance in %. First match wins.
       - {name: Low, min_double_chance: 40}

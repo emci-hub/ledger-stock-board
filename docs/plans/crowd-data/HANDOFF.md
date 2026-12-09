@@ -203,6 +203,9 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - coach/round2.md. Verdict NOT YET. Round 3 change: `strategies.retired: [cp_volume_breakout]` (config.py drops retired names from enabled).
 - Tier fix: `signals.tiers.split: quantile` (thirds of past setups' double chance, `quantile_names` lowest first), no profit floor by default; run docs carry `risk_tier_cuts`. Tier luck bar counts baseline rows + tier rows. Tests pin their own strategy list (fixtures.all_strategies_cfg).
 
+## YOLO tier (1z, 2026-12-09)
+- `signals.tiers.yolo` (on): every CALL/PUT is also a YOLO bet (control group). Backtest + scoreboard payload carry it (tier UI = UI thread) beside Low/Medium/High, with risk numbers (worst losing streak, deepest drop, lost 90%+). See RISK_TIERS.md.
+
 ## Later (ideas, not in scope)
 - Live tickets use the suite's winning engine (save the fitted model per run; ticket names its engine). Only after the suite picks a model on unseen years.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

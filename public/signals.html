@@ -1,16 +1,97 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="robots" content="noindex" />
-  <title>Ledger — Signals</title>
-  <link rel="stylesheet" href="/theme.css" />
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<title>Ledger — Signals</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/practice.css">
+<link rel="stylesheet" href="/site-nav.css">
+<link rel="stylesheet" href="/theme.css">
+<script src="/site-nav.js" defer></script>
+<script src="/signals.js" defer></script>
+<style>
+  .sig-banner{border:1px solid var(--line);border-radius:10px;padding:.8rem 1rem;margin:1rem 0;background:var(--surface)}
+  .sig-banner.bad{border-color:var(--loss);background:var(--rust-bg)}
+  .sig-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem}
+  .sig-card{border:1px solid var(--line);border-radius:12px;padding:1rem;background:var(--surface)}
+  .sig-card h3{margin:0 0 .3rem;font-size:1.25rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+  .badge{font:600 .75rem/1 "IBM Plex Mono",monospace;padding:.3rem .5rem;border-radius:6px;border:1px solid var(--line)}
+  .badge.call{color:var(--gain);border-color:var(--gain)} .badge.put{color:var(--loss);border-color:var(--loss)}
+  .badge.none{color:var(--muted)} .badge.tag{color:var(--accent-2)}
+  .odds{font-family:"IBM Plex Mono",monospace;margin:.6rem 0;line-height:1.6}
+  .fire{color:var(--warn);font-size:.92rem}
+  .muted{color:var(--muted-dim);font-size:.88rem}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:.15rem .8rem;font-size:.92rem}
+  .kv dt{color:var(--muted-dim)} .kv dd{margin:0}
+  table.sig{width:100%;border-collapse:collapse;font-size:.9rem}
+  table.sig th,table.sig td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid var(--line-soft)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:1rem} @media(max-width:700px){.two{grid-template-columns:1fr}}
+  .gain{color:var(--gain)} .loss{color:var(--loss)}
+  details.gloss summary{cursor:pointer;color:var(--accent)}
+</style>
 </head>
-<body style="font-family:system-ui;padding:2rem">
-  <h1>Signals</h1>
-  <p>Owner-only. Crowd Signal paper results will show here once that build lands.</p>
-  <p>Paper only. Nothing on this page places a trade.</p>
+<body>
+<div class="wrap">
+  <nav class="site-nav" aria-label="Ledger">
+    <span class="nav-brand">Ledger</span>
+    <a href="/">Overview</a>
+    <a href="/watchlist">GOD-Tier watchlist</a>
+    <a href="/lab">Strategy Lab</a>
+    <a href="/accounts">Accounts</a>
+    <a href="/signals" aria-current="page">Signals</a>
+  </nav>
+
+  <header class="page-head">
+    <p class="kicker">Crowd Signal desk · owner only</p>
+    <h1>Signals</h1>
+    <p class="muted"><strong>Paper only.</strong> Nothing on this page places a trade. Every number comes from stored quotes and counted past cases; anything missing says "unavailable".</p>
+  </header>
+
+  <div id="banner" class="sig-banner">Loading…</div>
+
+  <section>
+    <h2>Today's picks</h2>
+    <p class="muted">One per ticker at most: the ticket with the best expected profit after costs. No pick means NO TRADE.</p>
+    <div id="picks" class="sig-grid"></div>
+  </section>
+
+  <section>
+    <h2>Not picked (shadow trades) and NO TRADE</h2>
+    <p class="muted">Every signal is kept. These are graded too, so we can see whether the judge was right to skip them.</p>
+    <div id="shadows"></div>
+  </section>
+
+  <section>
+    <h2>Track record</h2>
+    <p class="muted">Closed tickets only, after costs. Paper and backtest are never mixed.</p>
+    <div id="record"></div>
+    <div class="two">
+      <div><h3 class="gain">Wins</h3><div id="wins"></div></div>
+      <div><h3 class="loss">Losses</h3><div id="losses"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <details class="gloss"><summary>What the words mean</summary>
+      <dl class="kv">
+        <dt>Breakeven</dt><dd>Stock price at expiry where the option is worth what you paid (ask plus fee).</dd>
+        <dt>Doubles (+100%)</dt><dd>The target and the exit: sell when the option is worth 2x what it cost (sell-on-double).</dd>
+        <dt>Loses most</dt><dd>The option ends up worth half or less of what it cost.</dd>
+        <dt>🔥 If you'd held</dt><dd>How often past cases went on to 2x, 3x, 5x before expiry. Display only: it never changes the exit.</dd>
+        <dt>Premium above intrinsic</dt><dd>The part of the price that is only time and hope. It melts as expiry gets closer.</dd>
+        <dt>Calm / Mover</dt><dd>How much the stock usually moves in a day. Describes the stock; never decides a trade.</dd>
+        <dt>Shadow trade</dt><dd>A signal the judge did not pick, still graded as if taken.</dd>
+        <dt>Claude-proposed</dt><dd>A strategy Claude picked from published research, standing in until emci's own setups replace it.</dd>
+      </dl>
+    </details>
+  </section>
+
   <form method="post" action="/logout"><button type="submit">Sign out</button></form>
+</div>
 </body>
 </html>

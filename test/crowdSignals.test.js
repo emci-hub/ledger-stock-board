@@ -289,3 +289,24 @@ test("/api/session tells the nav who is signed in, and needs a login", async () 
   const family = await login(FAMILY_PW);
   assert.equal((await (await fetch(base + "/api/session", { headers: { Cookie: family } })).json()).role, "family");
 });
+
+test("samples: the sample scoreboard carries risk tiers with YOLO, and only shows in sample mode", async () => {
+  const sb = samples.sampleScoreboard();
+  assert.equal(sb.sample, true);
+  for (const sp of sb.specialists) {
+    const tiers = sp.risk_tiers.map((r) => r.tier);
+    assert.ok(tiers.includes("YOLO"));
+    for (const r of sp.risk_tiers) for (const k of ["n", "expectancy_pct", "worst_losing_streak", "max_drawdown_pct", "lose_all_pct", "verdict"]) assert.ok(k in r);
+  }
+  const owner = await login(OWNER_PW);
+  let sum = await (await fetch(base + "/api/signals/summary", { headers: { Cookie: owner } })).json();
+  assert.ok(!sum.scoreboard || !sum.scoreboard.sample);                       // dial off: never the sample board
+  process.env.CROWD_SIGNAL_SHOW_SAMPLES = "1";
+  try {
+    sum = await (await fetch(base + "/api/signals/summary?sample=1", { headers: { Cookie: owner } })).json();
+    assert.ok(sum.scoreboard);
+    assert.ok(sum.groups.paper.byTier.expiry_30_45.YOLO.trades > 0);             // live YOLO counted beside each tier
+  } finally {
+    delete process.env.CROWD_SIGNAL_SHOW_SAMPLES;
+  }
+});

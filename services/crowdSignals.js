@@ -15,6 +15,9 @@ const crypto = require("crypto");
 const { dbExecute } = require("../db/schema");
 
 const RUN_SCHEMA = "crowd-signal-run/1";
+const SCOREBOARD_SCHEMA = "crowd-signal-scoreboard/1";
+const MAX_SPECIALISTS = 20;
+const MAX_SCOREBOARD_BYTES = 512 * 1024;
 const CALLS = new Set(["CALL", "PUT", "NO TRADE"]);
 const MAX_TICKETS = 1000;
 const MAX_NOTE = 280;
@@ -82,6 +85,24 @@ function validateRun(doc) {
   return { tickets, updates: updates || [] };
 }
 
+/** Pure check of a pushed model scoreboard (display only: numbers come from the PC, never computed here). */
+function validateScoreboard(doc) {
+  const errors = [];
+  if (!isObj(doc)) throw new CrowdSignalError(["body must be a JSON object"]);
+  if (doc.schema !== SCOREBOARD_SCHEMA) errors.push(`schema must be "${SCOREBOARD_SCHEMA}"`);
+  if (doc.paper_only !== true) errors.push("paper_only must be true");
+  if (Buffer.byteLength(JSON.stringify(doc)) > MAX_SCOREBOARD_BYTES) errors.push("scoreboard is too big");
+  const sp = Array.isArray(doc.specialists) ? doc.specialists : null;
+  if (!sp) errors.push("specialists must be an array");
+  else if (sp.length > MAX_SPECIALISTS) errors.push(`more than ${MAX_SPECIALISTS} specialists`);
+  (sp || []).forEach((x, i) => {
+    if (!isObj(x)) return errors.push(`specialists[${i}] must be an object`);
+    if (typeof x.name !== "string" || !x.name) errors.push(`specialists[${i}].name is required`);
+    if (x.strategies != null && !Array.isArray(x.strategies)) errors.push(`specialists[${i}].strategies must be an array`);
+  });
+  if (errors.length) throw new CrowdSignalError(errors);
+}
+
 let tablesReady = null;
 function ensureTables(exec = dbExecute) {
   if (tablesReady && exec === dbExecute) return tablesReady;
@@ -99,6 +120,9 @@ function ensureTables(exec = dbExecute) {
       status TEXT NOT NULL, body_json TEXT NOT NULL,
       outcome_json TEXT, note TEXT,
       received_at TEXT NOT NULL, closed_at TEXT, reviewed_at TEXT)`);
+    await exec(`CREATE TABLE IF NOT EXISTS crowd_signal_scoreboards (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      settings_id TEXT, created_at TEXT, body_json TEXT NOT NULL, received_at TEXT NOT NULL)`);
     await exec(`CREATE INDEX IF NOT EXISTS idx_crowd_signal_tickets_date
       ON crowd_signal_tickets(signal_date DESC, ticker)`);
   })();
@@ -154,6 +178,25 @@ async function saveRun(doc, { exec = dbExecute, now = () => new Date().toISOStri
     tickets: tickets.length, inserted, duplicates: tickets.length - inserted,
     updates: updates.length, closed, reviewed, ignoredUpdates: updates.length - closed - reviewed,
   };
+}
+
+/** Store one pushed scoreboard. Append-only: the newest row is shown, older ones stay as history. */
+async function saveScoreboard(doc, { exec = dbExecute, now = () => new Date().toISOString() } = {}) {
+  validateScoreboard(doc);
+  await ensureTables(exec);
+  const received = now();
+  const r = await exec(
+    `INSERT INTO crowd_signal_scoreboards (settings_id, created_at, body_json, received_at) VALUES (?, ?, ?, ?)`,
+    [doc.settings_id || null, doc.created_at || null, JSON.stringify(doc), received]);
+  return { ok: true, kind: "scoreboard", id: Number(r.lastInsertRowid), receivedAt: received,
+    specialists: doc.specialists.length };
+}
+
+async function latestScoreboard({ exec = dbExecute } = {}) {
+  await ensureTables(exec);
+  const r = await exec(`SELECT * FROM crowd_signal_scoreboards ORDER BY id DESC LIMIT 1`);
+  const row = r.rows[0];
+  return row ? { ...JSON.parse(row.body_json), received_at: row.received_at } : null;
 }
 
 function rowToTicket(row) {
@@ -264,5 +307,5 @@ function calibration(tickets) {
   return out;
 }
 
-module.exports = { RUN_SCHEMA, CrowdSignalError, validateRun, ensureTables, saveRun, listTickets, latestRun, trackRecord,
-  calibration };
+module.exports = { RUN_SCHEMA, SCOREBOARD_SCHEMA, CrowdSignalError, validateRun, validateScoreboard, ensureTables, saveRun,
+  saveScoreboard, latestScoreboard, listTickets, latestRun, trackRecord, calibration };

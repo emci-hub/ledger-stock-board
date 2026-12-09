@@ -191,6 +191,25 @@ model:
                                 #   models are still reported beside them ("<model>+recency" rows), so you can compare
     half_life_years: 2.0        # a signal this many years older than the newest training signal counts half
   oi_feature_tickers: [SPY, QQQ, IWM]   # the only free data with real open interest
+  suite:                        # which odds engine fits each specialist, judged walk-forward. Dial, default off.
+    enabled: false              # true = train.py also writes reports/model_suite.md and the scoreboard's engine rows
+    walk_forward_start: "2021-01-01"   # first test fold; each fold trains only on labels that exited before it
+    fold_months: 12
+    models: [logistic, boosting]
+    calibrate: true             # sigmoid (Platt) calibration on later slices of the training years
+    calibration_min_rows: 150   # fewer training rows than this: no calibration step (too few to fit it)
+    calibration_splits: 3
+    logistic_C: 0.1             # strong L2 (small data); larger = weaker
+    boosting:                   # deliberately small: the baseline's depth-3/200-tree model hit 100% train wins
+      max_depth: 2
+      max_iter: 150
+      learning_rate: 0.05
+      min_samples_leaf: 40
+      l2_regularization: 1.0
+      validation_fraction: 0.2  # early stopping holds out this share of the (latest) training rows
+    shrink_prior_cases: 20      # counted_shrunk: a thin group counts as if it had this many extra cases at the wider rate
+    ece_bins: 10
+    min_brier_skill: 0.01       # a model must beat counted odds' Brier by 1% on unseen years to be used
 
 # ---- Adding data later: no code needed ----
 # Tickers: add the symbol to a list under `tickers` above. The next run_all.py fetches it everywhere,

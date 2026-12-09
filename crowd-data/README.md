@@ -111,6 +111,9 @@ powershell -ExecutionPolicy Bypass -File C:\Users\<you>\...\crowd-data\setup_sch
 ```
 It saves `CROWD_DATA_ROOT` and the keys as user variables. It asks, with hidden input, only for a key that's missing, and it never prints one. It checks the `.venv-crowd` Python and registers the hidden weekday 6 PM task "Crowd Signal daily". `-Test` also runs it once and shows the log. Other switches: `-Uninstall` removes the task, `-Push` really sends to /signals (default is a dry run), and `-DataRoot`, `-Venv` and `-At` change the defaults. Re-running it is safe.
 
+## Model suite and scoreboard
+`train.py` always writes `reports/scoreboard.json` (each specialist's job, the stocks it covers, its test record) and `reports/coach_report.md` (facts for the teacher loop). Send the scoreboard to /signals with `python crowd-data\push_signals.py --scoreboard`. Set `model.suite.enabled: true` to also compare odds engines walk-forward (`reports/model_suite.md`). See docs/plans/crowd-data/MODEL_SUITE.md and TEACHER_LOOP.md.
+
 ## Spin-offs
 `adjust.spinoffs` in config lists the parent, the child and the ratio from the company's filing (WDC→SanDisk, DELL→VMware). The child's prices must be in the store. SNDK already is. For VMware, run `python crowd-data\fetch.py stocks --tickers VMW` once; if Twelve Data has no VMW history, DELL stays unadjusted and the log says so. The ex-date is matched from prices within `adjust.spinoff_search_days`.
 

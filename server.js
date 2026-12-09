@@ -907,7 +907,8 @@ app.get("/api/session", (req, res) => {
 /** Crowd Signal home — owner-only (site gate ownerPathPrefixes). Placeholder until that build lands. */
 /* ---------------------------------------------------------------------------
  * Crowd Signal (paper only) — see services/crowdSignals.js.
- * POST /api/signals/sync     push from emci's PC (bearer CROWD_SIGNAL_SYNC_TOKEN);
+ * POST /api/signals/sync     push from emci's PC (bearer CROWD_SIGNAL_SYNC_TOKEN): a run, or a
+ *                            model scoreboard (schema crowd-signal-scoreboard/1);
  *                            the site gate lets it through, this check closes it
  * GET  /api/signals          owner-only (site gate): latest run + tickets
  * GET  /api/signals/summary  owner-only: track record from stored outcomes
@@ -916,6 +917,9 @@ app.post("/api/signals/sync", async (req, res) => {
   const auth = bearerAuth(req, "CROWD_SIGNAL_SYNC_TOKEN");
   if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
   try {
+    if (req.body && req.body.schema === crowdSignals.SCOREBOARD_SCHEMA) {
+      return res.status(201).json(await crowdSignals.saveScoreboard(req.body));   // model scoreboard, same token
+    }
     return res.status(201).json(await crowdSignals.saveRun(req.body));
   } catch (err) {
     if (err instanceof crowdSignals.CrowdSignalError) {
@@ -956,8 +960,9 @@ app.get("/api/signals/summary", async (req, res) => {
     const tickets = sample
       ? crowdSignalSamples.sampleData(String(req.query.look || "")).tickets
       : await crowdSignals.listTickets({ limit: 2000 });
+    const scoreboard = sample ? null : await crowdSignals.latestScoreboard().catch(() => null);
     return res.json({ paperOnly: true, sample, groups: crowdSignals.trackRecord(tickets),
-      calibration: crowdSignals.calibration(tickets) });
+      calibration: crowdSignals.calibration(tickets), scoreboard });
   } catch (err) {
     console.error("[GET /api/signals/summary]", err.message);
     return res.status(500).json({ error: "Track record is unavailable right now." });

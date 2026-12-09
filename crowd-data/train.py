@@ -12,6 +12,8 @@ import pandas as pd  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
 from crowd_data.labels import build_dataset  # noqa: E402
 from crowd_data.train_baseline import evaluate, fire_line, log_trial, to_markdown  # noqa: E402
+from crowd_data import coach, model_suite, scoreboard  # noqa: E402
+from crowd_data.core.specialists import SPECIALISTS  # noqa: E402
 from crowd_data import data_check  # noqa: E402
 from crowd_data.strategies import REGISTRY  # noqa: E402
 import json  # noqa: E402
@@ -45,5 +47,18 @@ if __name__ == "__main__":
     verdict = data_check.decide(checks, labels, results, tiers, events, map_tickers, cfg)
     placeholder = all(s.startswith(("stub_", "cp_")) for s in cfg["strategies"]["enabled"])
     (reports / "data_check.md").write_text(data_check.to_markdown(verdict, placeholder), encoding="utf-8")
+    suite = None
+    if cfg["model"]["suite"]["enabled"] and len(labels):
+        suite = model_suite.run(labels, tiers, cfg)
+        (reports / "model_suite.md").write_text(model_suite.to_markdown(suite, cfg), encoding="utf-8")
+        for b, v in suite.items():
+            print(f"model suite {b}: {v['winner']} ({v['why']})")
+    specs = {n: SPECIALISTS[n].bucket for n in cfg["signals"]["specialists"]}
+    board = scoreboard.build(labels, tiers, cfg, key, specs, suite)
+    (reports / "scoreboard.json").write_text(json.dumps(board, indent=1), encoding="utf-8")
+    lines = coach.facts(results, verdict, suite, coach.trials_so_far(reports / "trial_log.csv"), key,
+                        cfg["data_check"]["strict"]["min_test_trades"])
+    (reports / "coach_report.md").write_text(coach.to_markdown(lines), encoding="utf-8")
     print(f"{len(labels)} labelled signals -> {reports / 'baseline_results.md'} (trial {key})")
     print(f"data check: {verdict['verdict']} -> {reports / 'data_check.md'}")
+    print(f"scoreboard -> {reports / 'scoreboard.json'} (send with: python crowd-data/push_signals.py --scoreboard)")

@@ -142,13 +142,16 @@ def run(cfg: dict, data_root: Path, reader, only: list[str] | None = None, log=p
                     if len(part):
                         yield part.rename(columns={"vol": "iv", "call_put": "type"})
 
-            counts = write_clean(batches(), t, SOURCE, store_root, cfg, closes)
+            stats = {}
+            counts = write_clean(batches(), t, SOURCE, store_root, cfg, closes, stats)
             if not counts:
-                results[t] = {"ok": False, "error": "no option rows in DoltHub"}
-                log(f"{t}: no options in DoltHub")
+                results[t] = {"ok": True, "skipped": "no options in DoltHub"}
+                log(f"{t}: no options in DoltHub (skipped)")
                 continue
-            results[t] = {"ok": True, "years": counts, "underlying_joined": closes is not None}
+            results[t] = {"ok": True, "years": counts, "underlying_joined": closes is not None,
+                          "bad_rows_dropped": stats.get("bad_rows", 0)}
             log(f"{t}: {sum(counts.values())} option rows, years {list(counts)}"
+                + (f" | dropped {stats['bad_rows']} rows with expiry before the quote date" if stats.get("bad_rows") else "")
                 + ("" if closes is not None else " | no stock file yet: underlying_close left null"))
         except Exception as exc:
             results[t] = {"ok": False, "error": str(exc)}

@@ -56,13 +56,19 @@ def underlying_closes(underlying: pd.DataFrame) -> pd.Series:
 
 
 def clean_batch(raw: pd.DataFrame, ticker: str, source: str, closes: pd.Series | None,
-                store_start: str) -> pd.DataFrame:
+                store_start: str, stats: dict | None = None) -> pd.DataFrame:
+    """stats (optional): counts rows dropped as impossible (expiry before the quote date) under 'bad_rows'."""
     df = rename_raw(raw)
     df["ticker"] = ticker
     df = df[pd.to_datetime(df["date"]) >= pd.Timestamp(store_start)]
     if closes is not None:
         df["underlying_close"] = pd.to_datetime(df["date"]).map(closes)   # unmatched dates stay null
     clean = to_clean(df, source)
+    if stats is not None:
+        bad = clean["expiry"] < clean["date"]
+        stats["bad_rows"] = stats.get("bad_rows", 0) + int(bad.sum())
+        stats["rows"] = stats.get("rows", 0) + len(clean)
+        clean = clean[~bad].reset_index(drop=True)
     problems = validate(clean)
     if problems:
         raise ValueError(f"{source} {ticker}: schema problems {problems}")
@@ -70,9 +76,11 @@ def clean_batch(raw: pd.DataFrame, ticker: str, source: str, closes: pd.Series |
 
 
 def write_clean(raw_batches, ticker: str, source: str, store_root: Path, cfg: dict,
-                closes: pd.Series | None = None) -> dict:
+                closes: pd.Series | None = None, stats: dict | None = None) -> dict:
     """Clean raw DataFrame batches into per-year store files, replacing the previous build
-    only once the new one is complete. Returns {year: rows}."""
+    only once the new one is complete. Returns {year: rows}.
+    stats: pass a dict to drop impossible rows (expiry before quote date) instead of failing the ticker; the
+    build still fails if they are more than config options_bad_row_max_pct of the rows (then the source is suspect)."""
     out_dir = store_root / "options" / source / ticker.upper()
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp_dir = out_dir / ".building"
@@ -81,7 +89,7 @@ def write_clean(raw_batches, ticker: str, source: str, store_root: Path, cfg: di
     counts: dict[int, int] = {}
     try:
         for raw in raw_batches:
-            clean = clean_batch(raw, ticker.upper(), source, closes, cfg["options_store_start"])
+            clean = clean_batch(raw, ticker.upper(), source, closes, cfg["options_store_start"], stats)
             for year, part in clean.groupby(clean["date"].dt.year):
                 if year not in writers:
                     writers[year] = pq.ParquetWriter(tmp_dir / f"{year}.parquet", ARROW_SCHEMA)
@@ -90,6 +98,12 @@ def write_clean(raw_batches, ticker: str, source: str, store_root: Path, cfg: di
     finally:
         for w in writers.values():
             w.close()
+    if stats and stats.get("rows") and 100 * stats["bad_rows"] / stats["rows"] > cfg["options_bad_row_max_pct"]:
+        for f in tmp_dir.glob("*.parquet"):
+            f.unlink()
+        tmp_dir.rmdir()
+        raise ValueError(f"{source} {ticker}: {stats['bad_rows']} of {stats['rows']} rows have expiry before the "
+                         f"quote date (> {cfg['options_bad_row_max_pct']}%): source looks broken, store left as it was")
     for old in out_dir.glob("*.parquet"):
         old.unlink()
     for f in tmp_dir.glob("*.parquet"):

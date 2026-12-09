@@ -170,6 +170,12 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - Dial `data_check.strict` (default off): an edge row needs `min_test_trades` (50) and, if `require_train_profit`, a profit for the same strategy/bucket/model in the train years. "Still learning" only counts once test AUC ≥ `learning_curve_min_auc` (0.52). data_check.md now lists each edge row with its n (always on, display only).
 - emci flips `strict.enabled: true` after merge if they agree.
 
+## Options load fixes (1s, 2026-12-09)
+- First DoltHub options load from the clone: 36 ok, but 20 tickers failed on "expiry before quote date" (AMKR APH ASML CDNS CEG CIEN COHR DLR EQIX ETN FIX FN HPE KLAC LITE MPWR PWR SAP SNPS TSM UMC). The whole ticker was rejected for a few impossible rows.
+- Now those rows are dropped and counted (logged per ticker, `bad_rows_dropped` in the result). A ticker fails only if they are over `options_bad_row_max_pct` (1%) of its rows; then the old store files stay as they were.
+- "no options in DoltHub" is now skipped, not failed (same as earnings). fetch.py prints a ready `--tickers ...` rerun line for real failures.
+- Rerun of only those tickers re-cleans from the saved raw years. Only the current year is read from the clone again.
+
 ## Later (ideas, not in scope)
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
 - Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).

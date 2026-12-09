@@ -38,7 +38,8 @@ def test_options_clean_schema_iv_and_nulls(tmp_path):
     stock_file(tmp_path)
     out = dolthub_options.run(CFG, tmp_path, fake_reader, only=["NVDA", "AMD", "NOPE"],
                               log=lambda *_: None, today=date(2024, 12, 31))
-    assert out["results"]["NVDA"]["ok"] and out["results"]["AMD"]["ok"] and not out["results"]["NOPE"]["ok"]
+    assert out["results"]["NVDA"]["ok"] and out["results"]["AMD"]["ok"]
+    assert out["results"]["NOPE"] == {"ok": True, "skipped": "no options in DoltHub"}   # nothing there: not a failure
     df = read_options(tmp_path / "store", "NVDA", CFG)
     assert validate(df) == []
     assert set(df["source"]) == {"dolthub_options"}
@@ -163,3 +164,37 @@ def test_earnings_join_and_surprise(tmp_path):
     assert first["reported"] == 6.12 and first["surprise"] == pytest.approx(0.53)
     assert first["surprise_pct"] == pytest.approx(0.53 / 5.59 * 100)
     assert pd.isna(df.iloc[2]["reported"])                 # no period within the window: left null, not guessed
+
+
+def _chain_with_bad(n_good, n_bad):
+    good = [{**CHAIN[0], "strike": 100.0 + i} for i in range(n_good)]
+    bad = [{**CHAIN[0], "strike": 500.0 + i, "expiration": "2024-06-01"} for i in range(n_bad)]   # expired before quote
+    rows = good + bad
+
+    def read(tickers, start, end):
+        return pd.DataFrame([r for r in rows if str(start) <= r["date"] <= str(end)], columns=dolthub_options.COLS)
+    return read
+
+
+def test_options_few_impossible_rows_are_dropped_and_counted(tmp_path):
+    cap = CFG["options_bad_row_max_pct"]
+    n_good = int(100 / cap) * 2                       # bad share stays at half the limit
+    logs = []
+    out = dolthub_options.run(CFG, tmp_path, _chain_with_bad(n_good, 1), only=["NVDA"], log=logs.append,
+                              today=date(2024, 12, 31))
+    r = out["results"]["NVDA"]
+    assert r["ok"] and r["bad_rows_dropped"] == 1
+    assert any("dropped 1 rows" in m for m in logs)
+    df = read_options(tmp_path / "store", "NVDA", CFG)
+    assert validate(df) == [] and len(df) == n_good
+
+
+def test_options_mostly_impossible_rows_fail_and_keep_the_old_store(tmp_path):
+    dolthub_options.run(CFG, tmp_path, _chain_with_bad(4, 0), only=["NVDA"], log=lambda *_: None,
+                        today=date(2024, 12, 31))
+    import shutil
+    shutil.rmtree(tmp_path / "raw")                   # fresh download with a broken source
+    out = dolthub_options.run(CFG, tmp_path, _chain_with_bad(4, 4), only=["NVDA"], log=lambda *_: None,
+                              today=date(2024, 12, 31))
+    assert not out["results"]["NVDA"]["ok"] and "source looks broken" in out["results"]["NVDA"]["error"]
+    assert len(read_options(tmp_path / "store", "NVDA", CFG)) == 4          # previous build untouched

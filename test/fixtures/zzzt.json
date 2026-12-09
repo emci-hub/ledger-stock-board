@@ -1,0 +1,30 @@
+{
+  "_fixture": "Synthetic merger (not a real ticker) — Section A chunk 1b: below-zone flag, NO-GO −15, between-bands 0, ±1 notch, priced >1yr, stale quote, no reversion layer.",
+  "_now": "2026-12-08T16:00:00Z",
+  "ticker": "ZZZT",
+  "company": "Synthetic Merger Co",
+  "story": "synthetic merger",
+  "state": "ASSESSING",
+  "tier": "PASS",
+  "assessedAt": "2026-12-07T21:00:00Z",
+  "price": { "value": 18.0, "asOf": "2026-12-08T16:00:00Z", "delayed": true },
+  "gates": [{ "name": "shareholder vote", "date": "2026-12-15", "confirmed": true }],
+  "assessment": {
+    "casePct": 70,
+    "anchor": 30.0,
+    "earningsPowerVerified": false,
+    "longTermBands": {
+      "GREAT": { "low": 20, "high": 22 },
+      "GOOD": { "low": 23, "high": 25 },
+      "NO-GO": { "low": 28 }
+    },
+    "totalNotch": { "delta": 1, "reason": "+1: no expiry — the backup layer" },
+    "optionsUnder1yr": {
+      "pDoublePct": 20,
+      "priced": true,
+      "quoteAsOf": "2026-12-05T20:00:00Z",
+      "iv": { "ivPercentile": 91, "goodNewsCatalyst": false, "evPositive": true }
+    },
+    "optionsOver1yr": { "priced": true, "quoteAsOf": "2026-12-08T15:00:00Z", "premium": 9.0, "strike": 15.0, "yearsToExpiry": 1.5 }
+  }
+}

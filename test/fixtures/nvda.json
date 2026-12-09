@@ -1,0 +1,53 @@
+{
+  "_fixture": "Locked golden test — docs/stock-desk-handoff.md Part 2 §5 (sample inputs, not current views). F1 price 159.00; F10 now pinned to Dec 1, 2026.",
+  "_now": "2026-12-01T17:00:00Z",
+  "ticker": "NVDA",
+  "company": "NVIDIA",
+  "story": "the Jensen person-story",
+  "state": "WATCHING",
+  "tier": "YELLOW",
+  "boardRank": 1,
+  "author": "owner",
+  "assessedAt": "2026-12-01T17:00:00Z",
+  "price": { "value": 159.0, "asOf": "2026-12-01T17:00:00Z", "delayed": true },
+  "gates": [
+    { "name": "House interview", "date": "2026-12-01", "passed": true, "confirmed": true },
+    { "name": "10-Q", "date": "2026-12-04", "confirmed": true }
+  ],
+  "assessment": {
+    "casePct": 80,
+    "anchor": 239.24,
+    "trough": 125.53,
+    "earningsPowerVerified": true,
+    "longTermBands": {
+      "GREAT": { "low": 125, "high": 140 },
+      "GOOD": { "low": 150, "high": 165 },
+      "NO-GO": { "low": 190 }
+    },
+    "optionsUnder1yr": {
+      "pDoublePct": null,
+      "_pDoubleNote": "F2 OPEN — owner supplies the flagship contract's P(double before expiry); never invented.",
+      "priced": true,
+      "locked": true,
+      "quoteAsOf": "2026-11-25T20:00:00Z",
+      "iv": { "ivPercentile": null, "goodNewsCatalyst": true, "evPositive": null }
+    },
+    "optionsOver1yr": { "priced": false }
+  },
+  "expect": {
+    "totalLetter": "A−",
+    "score": 83,
+    "band": "GOOD",
+    "pricePct": -34,
+    "snapbackGapPct": 50,
+    "longTermLetter": "A−",
+    "under1yrLetter": "B+",
+    "over1yrLetter": "B",
+    "over1yrFlags": ["grade set at quote"],
+    "breakevenGoodMaxDollars": 287,
+    "rentGreatMaxDollars": 6,
+    "rentNoGoAboveDollars": 13,
+    "nextGate": "10-Q",
+    "daysToGate": 3
+  }
+}

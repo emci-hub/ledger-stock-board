@@ -136,8 +136,13 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - Recency weighting dial `model.recency_weighting` (default off) adds `<model>+recency` rows beside the unweighted ones.
 - Known gap: spin-offs (WDC/SanDisk 2025, HPE 2017) are not split-adjusted by any free source here. Cross-check keeps flagging them.
 
+## CI, spin-offs, daily script (1l, 2026-12-09)
+- `.github/workflows/crowd-data.yml` runs `python crowd-data/check.py` on 3.11 for PRs that touch crowd-data/.
+- Spin-offs: config `adjust.spinoffs` (WDC→SNDK 1/3, DELL→VMW 0.440626). Applied after every stocks run as `spinoff_factor`, recomputed each time so a rerun never doubles it. Skipped and noted when the child's prices are missing or the vendor already adjusted for it. HPE's 2017 spins are before the 2019 window and its 1-year warm-up, so they're left alone.
+- `crowd-data/daily_run.ps1`: fetch → signals → push (dry run unless -Push). Not scheduled. It wasn't run here (no PowerShell in the sandbox), so emci's first manual run is the test.
+
 ## Later (ideas, not in scope)
-- Spin-off adjustment (WDC, HPE): a hand-kept factor list in config, or mark spin-off days so labels skip them.
+- Incremental Twelve Data refresh (only recent days) so the daily run costs 1 credit per ticker, not 3.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
 - Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).
 - Alpha Vantage HISTORICAL_OPTIONS as the top paid candidate if the data check says BUY.

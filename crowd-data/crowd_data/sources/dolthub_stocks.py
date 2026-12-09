@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..adjust import adjust
+from ..adjust import adjust, apply_spinoffs
 from ..dolthub import Dolt, JsonGetter, use_local_windows
 from ..tickers import build_ticker_table
 
@@ -178,4 +178,6 @@ def run(cfg: dict, data_root: Path, get: JsonGetter, only: list[str] | None = No
                                extra_paths=[backup_path(data_root, SOURCE, t)],
                                main=primary == SOURCE or not main_is_primary(out_dir, t, primary), cfg=cfg)
                for t in tickers}
+    if primary == SOURCE:
+        apply_spinoffs(out_dir, cfg["adjust"].get("spinoffs"), cfg["adjust"]["spinoff_search_days"], log)
     return {"results": results, "api_calls": dolt.calls}

@@ -160,3 +160,71 @@ def _finish(df: pd.DataFrame) -> pd.DataFrame:
         df[f"adj_{c}"] = df[c] * total
     df["adj_volume"] = df["volume"] / df["split_factor"]
     return df
+
+
+def spinoff_factors(parent: pd.DataFrame, child: pd.DataFrame | None, event: dict, search_days: int) -> tuple[pd.Series | None, str]:
+    """One spin-off -> per-date factor for the parent (1.0 on/after the ex-date), like a dividend paid in shares:
+    factor = 1 - ratio * child's first raw close on/after ex_date / parent's last raw close before ex_date.
+    parent/child: store frames (date, close, div_factor). Returns (None, reason) when it can't be done honestly."""
+    ex = pd.Timestamp(event["ex_date"])
+    dates = pd.DatetimeIndex(pd.to_datetime(parent["date"]))
+    if child is None or child.empty:
+        return None, f"spin-off {event['child']} on {ex.date()}: no {event['child']} prices in the store, not adjusted"
+    cd = pd.Series(pd.to_numeric(child["close"]).values, index=pd.to_datetime(child["date"])).dropna()
+    pc = pd.Series(pd.to_numeric(parent["close"]).values, index=dates).dropna()
+    # Filings give the distribution date; the exchange's ex-date can be a day either side. Try the trading days
+    # near it and keep the one where the parent's own drop best matches the value handed out.
+    best = None
+    win = pd.Timedelta(days=search_days)
+    for day in pc.index[(pc.index >= ex - win) & (pc.index <= ex + win)]:
+        child_px, prev_px = cd[cd.index >= day], pc[pc.index < day]
+        if child_px.empty or prev_px.empty:
+            continue
+        f = 1 - event["ratio"] * child_px.iloc[0] / prev_px.iloc[-1]
+        if not 0 < f < 1:
+            continue
+        miss = abs(math.log((pc[day] / prev_px.iloc[-1]) / f))
+        if best is None or miss < best[0]:
+            best = (miss, day, f)
+    if best is None:
+        return None, f"spin-off {event['child']} near {ex.date()}: no usable prices, not adjusted"
+    _, ex, f = best
+    if "div_factor" in parent.columns:                      # vendor's own adjusted series already took it out?
+        dv = pd.Series(parent["div_factor"].values, index=dates)
+        before, on = dv[dv.index < ex].iloc[-1], dv[dv.index >= ex].iloc[0]
+        if before / on < 1 - (1 - f) / 2:
+            return None, f"spin-off {event['child']} on {ex.date()}: already in the vendor's adjustment"
+    s = pd.Series(1.0, index=dates)
+    s[dates < ex] = f
+    return s, f"spin-off {event['child']} on {ex.date()}: factor {f:.4f}"
+
+
+def apply_spinoffs(store_dir, spinoffs: dict, search_days: int, log=print) -> dict:
+    """Rewrite each parent's store file with a spinoff_factor column (recomputed from scratch, so running it
+    again changes nothing) and adj_* = raw * split_factor * div_factor * spinoff_factor."""
+    from pathlib import Path
+    store_dir = Path(store_dir)
+    out = {}
+    for parent, events in (spinoffs or {}).items():
+        p = store_dir / f"{parent}.parquet"
+        if not p.exists():
+            continue
+        df = pd.read_parquet(p)
+        total = pd.Series(1.0, index=pd.DatetimeIndex(pd.to_datetime(df["date"])))
+        notes = []
+        for ev in events:
+            cp = store_dir / f"{ev['child']}.parquet"
+            f, note = spinoff_factors(df, pd.read_parquet(cp) if cp.exists() else None, ev, search_days)
+            notes.append(note)
+            if f is not None:
+                total *= f
+        df["spinoff_factor"] = total.values
+        all_f = df["split_factor"] * df["div_factor"] * df["spinoff_factor"]
+        for c in PRICE_COLS:
+            df[f"adj_{c}"] = df[c] * all_f
+        tmp = p.with_suffix(".tmp")
+        df.to_parquet(tmp, index=False)
+        tmp.replace(p)
+        out[parent] = notes
+        log(f"{parent}: " + "; ".join(notes))
+    return out

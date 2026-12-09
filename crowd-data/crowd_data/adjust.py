@@ -20,7 +20,8 @@ import pandas as pd
 PRICE_COLS = ("open", "high", "low", "close")
 # Library files stamped with an older basis are redone on the next run (raw downloads are reused, so it's cheap).
 # v2 (2026-12-09): spin-offs in a vendor's split series no longer scale volume.
-VENDOR_BASIS = "vendor_factors_v2"
+# v3 (2026-12-09): dividends Twelve Data didn't rescale for a later split are scaled back.
+VENDOR_BASIS = "vendor_factors_v3"
 
 
 def _event_factors(dates: pd.DatetimeIndex, events: pd.DataFrame) -> pd.Series:
@@ -79,8 +80,45 @@ def is_split_ratio(r: float, max_den: int, tol_pct: float) -> bool:
     return any(abs(round(x * m) / m / x - 1) * 100 <= tol_pct for m in range(1, max_den + 1))
 
 
+def _fix_unscaled_dividends(pure_div: pd.Series, split_f: pd.Series, rc: pd.Series, events: list[tuple],
+                            min_drop_pct: float, compare_n: int, notes: list[str]) -> pd.Series:
+    """Twelve Data sometimes applies dividends paid before a recent split at their old per-share amount against
+    split-adjusted prices, so each looks k times too big (2026-12-09 cross-check: KLAC 10:1 split 2026-06 -> 2017
+    prices 3.5x low; APH 2:1 2026-09 -> 20% low). Test: in split-adjusted dollars a company's dividend is about the
+    same on both sides of a split. If the dividends before look about k times the ones after, divide them by k."""
+    idx = pure_div.index
+    prev, cur = pure_div.shift(1), pure_div
+    drop = 1 - prev / cur                                         # dividend fraction taken out on each ex-date
+    ev = drop[(drop * 100 > min_drop_pct)].dropna()
+    if ev.empty:
+        return pure_div
+    f = ev.copy()
+    pos = idx.get_indexer(f.index)
+    amount = pd.Series([f.iloc[j] * rc.iloc[p - 1] * split_f.iloc[p - 1] for j, p in enumerate(pos)], index=f.index)
+    changed = False
+    for d, k in sorted(events, key=lambda e: e[0], reverse=True):  # latest split first; earlier ones see the fix
+        before, after = amount[amount.index < d].tail(compare_n), amount[amount.index >= d].head(compare_n)
+        if before.empty or after.empty or k <= 0 or abs(math.log(k)) < 1e-9:
+            continue
+        r = before.median() / after.median()
+        if r > 0 and abs(math.log(r / k)) < abs(math.log(r)):
+            f[f.index < d] /= k
+            amount[amount.index < d] /= k
+            changed = True
+            notes.append(f"dividends before the x{k:.4g} event on {d.date()} were {r:.3g}x too big in Twelve Data's "
+                         "adjusted prices: scaled back")
+    if not changed:
+        return pure_div                                           # untouched: no rounding noise added
+    # Rebuild from the corrected events, keeping the vendor's own small day-to-day ratio drift out of it.
+    fixed = pd.Series(1.0, index=idx)
+    for d, x in f.items():
+        fixed[idx < d] *= (1 - x)
+    return fixed
+
+
 def factors_from_adjusted(raw: pd.DataFrame, by_splits: pd.DataFrame, by_all: pd.DataFrame,
-                          step_pct: float, max_den: int = 10, tol_pct: float = 0.05) -> tuple[pd.DataFrame, list[str]]:
+                          step_pct: float, max_den: int = 10, tol_pct: float = 0.05,
+                          div_min_drop_pct: float | None = None, div_compare_n: int = 4) -> tuple[pd.DataFrame, list[str]]:
     """Vendor's own adjusted closes -> per-date split_factor and div_factor (adj = raw * factor).
     raw / by_splits / by_all: frames with date + close (raw, split-adjusted, split+dividend-adjusted)."""
     notes: list[str] = []
@@ -103,14 +141,19 @@ def factors_from_adjusted(raw: pd.DataFrame, by_splits: pd.DataFrame, by_all: pd
     # the vendor's split series is a spin-off or similar: it stays in the price adjustment (div_factor), never volume.
     true_split = pd.Series(1.0, index=idx)
     steps = split_f[split_f.ne(split_f.shift())].iloc[1:]
+    events = []
     for d, f in steps.items():
         r = f / split_f[split_f.index < d].iloc[-1]
+        events.append((d, r))
         if is_split_ratio(r, max_den, tol_pct):
             true_split[idx < d] /= r
             notes.append(f"split x{r:.4g} on {d.date()} (from Twelve Data)")
         else:
             notes.append(f"spin-off or other event x{r:.4g} on {d.date()} (from Twelve Data): prices adjusted, volume not")
-    div_f = (total / true_split).clip(upper=1.0)
+    pure_div = (total / split_f).clip(upper=1.0)                  # dividends only, as the vendor applied them
+    if div_min_drop_pct is not None and events:
+        pure_div = _fix_unscaled_dividends(pure_div, split_f, rc, events, div_min_drop_pct, div_compare_n, notes)
+    div_f = (pure_div * split_f / true_split).clip(upper=1.0)      # + spin-offs (price-only events)
     return pd.DataFrame({"split_factor": true_split.values, "div_factor": div_f.values}, index=idx), notes
 
 

@@ -1,0 +1,2 @@
+# Copy to config.local.yaml (git-ignored) and set your own data folder, outside the repo.
+data_root: "C:/Users/<you>/Desktop/stock/data"

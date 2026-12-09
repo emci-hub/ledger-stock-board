@@ -1,0 +1,47 @@
+# crowd-data config. Every number, path, list and cut-off lives here, never in code.
+# Machine-specific values (the data folder) go in config.local.yaml, which git ignores.
+
+data_root: null            # set in config.local.yaml or the CROWD_DATA_ROOT env var; must be OUTSIDE the repo
+
+training:
+  window_start: "2019-01-01"     # models train from here (PROJECT_CONTEXT section 8, decision 3)
+  stock_history_start: "2017-01-01"  # stock prices pulled from here for warm-up
+  holdout_start: "2025-12-01"    # locked holdout: never read before Phase 4
+  holdout_end: "2026-11-30"
+
+tiers:
+  new_max_years: 1.0             # under this much trading history = NEW
+  full_min_stock_years: 3.0      # FULL needs at least this much clean daily stock history
+  full_min_option_years: 3.0     # ...and at least this much options history inside the training window
+  max_missing_day_pct: 5.0       # more missing trading days than this (%) caps a ticker at PARTIAL
+  new_label: "NEW – no track record"
+  thin_sample_label: "thin sample"
+
+options_schema_source_priority:  # when two sources cover the same contract and day, models read the first
+  - philippdubach
+  - lambdaclass
+  - dolthub
+
+tickers:
+  # Stock-Desk-Watch-List-v3 (2026-12-03), US-listed only. Layer is the watch-list layer.
+  etf_base: [SPY, QQQ, IWM]
+  layers:
+    L0: [MSFT, AMZN, GOOGL, META, ORCL, CRWV, ANT]
+    L1: [NVDA, AMD]
+    L2: [AVGO, MRVL, QCOM, INTC, HIMX]
+    L3: [ARM, SNPS, CDNS]
+    L4: [ASML, AMAT, LRCX, KLAC]
+    L5: [TSM, INTC, UMC]
+    L6: [ASX, AMKR]
+    L7: [MU, SKHY, SNDK, WDC, STX]
+    L8: [CRDO, ALAB, ANET, LITE, COHR, GLW, FN, APH, CIEN, AAOI, POET]
+    L9: [DELL, HPE, SMCI]
+    L10: [MPWR, VRT, ETN, GEV, CEG, VST, PWR, FIX, MOD]
+    L11: [NBIS, IREN, APLD, EQIX, DLR, CIFR, WULF, CORZ]
+  story: [TSLA, SPCX]
+  rocket_watch: [SOUN, BBAI, APP]
+  context_ring: [PLTR, AAPL, NFLX, CRM, ADBE, NOW, SAP, BABA, BIDU]   # tracked, not traded
+  rocket_star: [HIMX, UMC, ASX, AMKR, STX, CIEN, AAOI, POET, PWR, FIX, MOD, CIFR, WULF, CORZ]
+  permanent_caution: [SMCI]
+  # On the watch list but with no US listing: skipped and logged, never downloaded.
+  not_us_listed: [SMIC, Cambricon, Huawei, Tencent, Samsung]

@@ -1,0 +1,134 @@
+# HANDOFF — crowd-data
+
+## Chunk status
+| Chunk | Status |
+|---|---|
+| Step 0 plan | done (approved 2026-12-09) |
+| 1a Scaffold, config, schema, tiers | done — fast check 17 passed (3.11) |
+| 1b Options (lambdaclass) | done — fast check 23 passed (3.11); philippdubach dropped (host gone) |
+| 1c Stocks S4 | done — fast check 31 passed (3.11); fixed after first real run (API timeout) |
+| 1d DoltHub options + earnings | done — fast check 37 passed (3.11) |
+| 1e Checks, report, run_all | done — fast check 41 passed (3.11) |
+| 1f Training scaffold | done with placeholder strategies — fast check 53 passed (3.11); real strategies a–g still needed |
+| 1g Vendor overlap check + 8c data check | done — fast check 56 passed (3.11) |
+| 1g fix: stocks fetch progress + weekly checkpoint | done — fast check 57 passed (3.11); emci's 2018 download looked frozen with no output |
+| 1g fix: options progress + checkpoint, status.py | done — fast check 60 passed (3.11) |
+| 1i Fast stock prices: Twelve Data main, DoltHub clone backup | done — fast check 79 passed (3.11); DoltHub API ran ~2.5 min per week of data |
+| 1h Claude-proposed strategies a–g | done — fast check 73 passed (3.11); emci said go with recommendations (2026-12-09) |
+
+## Done
+- PLAN.md written.
+- emci approved (2026-12-09): philippdubach main options source, lambdaclass backup; yfinance check-only for gaps, never stored; at future forks Claude researches and goes with its recommendation.
+- 1a: `crowd-data/` scaffold. `config.yaml` (tickers from Watch List v3, tier cut-offs, holdout, source priority), `config.local.example.yaml`, `crowd_data/config.py` (refuses a data folder inside the repo), `schema.py` (clean options schema, mid only on valid quotes, nulls never filled), `tickers.py` (ticker table, non-US names skipped and logged), `tiers.py` (FULL/PARTIAL/NEW/NO_DATA + change log), `check.py`, 17 tests. `.gitignore` blocks data, local config and all Parquet.
+- Tier detail chosen in 1a: FULL also needs 3 years of options inside the training window (config `full_min_option_years`); more than 5% missing trading days caps a ticker at PARTIAL; tickers with no stock data at all get NO_DATA and are logged, not tiered.
+- Correction: ANT listed on Nasdaq in Nov 2026, so it is a US-listed L0 name tagged NEW, not Context ring.
+
+- 1b: `crowd_data/download.py` (polite, atomic, resumable downloads; raw files untouched; `raw/manifest.json` with url, bytes, sha256, time), `crowd_data/clean_options.py` (batch cleaner, one Parquet per year, source priority reader), `crowd_data/sources/philippdubach.py`, `crowd_data/sources/lambdaclass.py`, `fetch.py` CLI, 7 new tests on synthetic fixtures (built in a temp folder, never committed).
+- 1b decisions: store layout is `store/options/<source>/<TICKER>/<year>.parquet` (a source folder level added so SPY from two sources never overwrites); the read side picks by `options_schema_source_priority`. Underlying is joined on the **raw** close because strikes are unadjusted. S1's underlying file is also saved to `store/underlying/philippdubach/` for the 1c cross-check. Options before `options_store_start` (2017) stay in raw only. VIX skipped (index). Source code lives under `crowd-data/crowd_data/sources/` (the plan said `crowd-data/sources/`; moved so it imports as a package).
+- Not verifiable from Claude's sandbox: the real hosts are blocked there, so column names come from the publisher's README. If a real file has other column names, the cleaner stops with the actual list (no guessing), and that is a one-line alias fix.
+
+- Requirements are minimum versions now (pandas kept below 3), so installing never downgrades other tools. Checked on pandas 2.3.3 / pyarrow 26 / requests 2.34: 24 passed.
+
+- 1b fix after emci's first real run: `static.philippdubach.com` returned 404. The original host and repo went offline in 2026 (lambdaclass DATA_NOTICE.md). The philippdubach adapter and its tests are deleted; lambdaclass is now primary for SPY/QQQ/IWM; DoltHub becomes the only free single-stock options source; the control-group rule now picks by stock dollar volume.
+
+- 1b verified on emci's PC 2026-12-09: SPY 18.1M, QQQ 12.9M, IWM 9.2M option rows, 2017–2025, 0 failed.
+- 1c: `crowd_data/dolthub.py` (SQL API client: date-paged so no page hits the row cap, 1 s between requests, retries with back-off on 429/5xx, stops loudly on any non-Success status), `crowd_data/adjust.py` (backward split + dividend adjustment, raw columns kept), `crowd_data/sources/dolthub_stocks.py`, `crowd_data/crosscheck.py`, `fetch.py stocks`, 7 tests. Table and column names confirmed live on DoltHub 2026-12-09 (`ohlcv`, `split`, `dividend`, `symbol`). NVDA test uses the real rows: 2024-06-07 raw 1208.88 adjusts to 120.888, lining up with 2024-06-10 raw 121.79; the 2021 4:1 split compounds to 1/40.
+- 1c decisions: a dividend on the same day as a split is skipped with a note (units are ambiguous); implausible dividends (factor outside 0–1) are skipped with a note. yfinance added to requirements as a check-only reference (never stored).
+
+- 1c fix after emci's first real run: the API timed out ("context deadline exceeded") on a ticker-only query. `ohlcv` is keyed (date, act_symbol) (confirmed with SHOW CREATE TABLE), so a ticker filter scans the whole table. Reads are now a 7-day date window plus a list of up to 100 tickers (about 500 rows max); a window that is too big or times out is halved automatically; connection errors retry with back-off. All tickers download together, and finished past years are saved raw per year and skipped on a re-run.
+
+- 1d: `crowd_data/sources/dolthub_options.py` (local `dolt` clone reader, recommended; or SQL API reader at one day per request; both date-first; raw kept per year, finished years skipped; `vol` renamed `iv`; open interest and volume stay null; underlying joined from the stocks store on raw close), `crowd_data/sources/dolthub_earnings.py` (earnings_calendar + eps_history joined by latest fiscal period within 120 days; surprise and surprise %), `write_clean` shared cleaner, symbol-list halving on RowLimit for small tables, `fetch.py earnings|options --clone-dir`, 6 tests. Table layouts confirmed live 2026-12-09: option_chain keyed (date, act_symbol, expiration, strike, call_put); earnings_calendar (act_symbol, date, when); eps_history (act_symbol, period_end_date, reported, estimate).
+- 1d decision: options default to a local `dolt clone --depth 1` because the SQL API would need tens of thousands of requests (hundreds of rows per ticker per day). The API path stays as a resumable fallback. Source name in the store is `dolthub_options`.
+
+- 1e: `crowd_data/checks.py` (NYSE calendar via exchange_calendars; missing days; per source rows, days, days inside the training window with the holdout excluded, expiries per day, bid=0 %, crossed %, stale % = same bid/ask 5+ days running), `crowd_data/report.py` (data_report.md: tiers, stocks, options, cross-check, tier changes, skipped, flags, missing-by-design), `run_all.py` (download → check → tier → report; a failed download does not stop the report), tier table `store/tickers.parquet` and append-only `store/tier_log.parquet`, 4 tests.
+
+- 1f: `crowd_data/strategies.py` (pluggable registry; two placeholder strategies, volume breakout and trend continuation, from PROJECT_CONTEXT's detector line), `features.py` (stock features known at the close; IV and open interest of the nearest-the-money contract, OI only for SPY/QQQ/IWM), `labels.py` (entry next trading day at ask + fee, marks at bid − fee, +100% target / −50% stop / half-DTE time-out, max multiple "if held" for the 2x/3x/5x line), `split.py` (train = labels exiting before 2024-01-01; test from 2024-01-01; holdout dropped), `train_baseline.py` (logistic + scikit-learn gradient boosting as a meta-label filter; FULL trains, PARTIAL is out-of-sample, NEW excluded; win rate, avg win/loss, expectancy after costs, train vs test; trial log), `train.py`, 12 tests including look-ahead tests for every registered strategy and the features.
+- 1f decisions: scikit-learn's gradient boosting instead of LightGBM (one fewer install, same family). The 7–14 day bucket will be thin because DoltHub only carries expiries about 2–7 weeks out.
+- Easy-add: tickers are one line in `config.yaml`; a new options source is one `extra_sources` entry (generic adapter, CSV or Parquet, local or URL, column map); a strategy is one decorated function. See crowd-data/README.md "Adding data later".
+
+- 1g: `crowd_data/vendor_check.py` compares lambdaclass vs DoltHub on SPY/QQQ/IWM (same day, expiry, strike, type): overlap count, how often bid/ask/IV agree within config tolerances, verdict per ticker. `run_all.py` writes `reports\vendor_check.md` and saves `store\checks.json`. `crowd_data/data_check.py` is the built-in "do we need the $600" check (PROJECT_CONTEXT 8c): coverage, signals per bucket, learning curve still rising, holdout second source, quality gaps; no edge after costs on free data overrides to DON'T BUY. `train.py` writes `reports\data_check.md`. All thresholds in config (`vendor_check`, `data_check`).
+
+- Stocks fetch now prints one line per finished week (rows, requests, clock time), prints each retry, and saves a checkpoint after every week (`raw\dolthub_stocks\ohlcv_<year>.partial.*`). Ctrl+C and the same command resumes at the last finished week. Every request already had a 120 s timeout with 3 retries.
+
+- Options download (clone or API) now reads each year in `dolthub.options_progress_days` slices (14), printing a line and saving a checkpoint after each, so Ctrl+C resumes there too. `python crowd-data\status.py` lists finished years, years in progress (with checkpoint date), store counts and the last write time. Read-only, safe while a download runs.
+
+- 1h: the two stubs are replaced by seven **Claude-proposed** (`cp_`) crowd setups, each from published research: a volume breakout, b near 52-week high, c capitulation in an uptrend, d post-earnings drift, e pre-earnings run-up, f call-minus-put IV spread, g put/call volume extreme (contrarian; only where option volume exists, so SPY/QQQ/IWM on free data). Sources are in `crowd_data/strategies.py`. Strategies now get `ctx` (options + earnings for the ticker); the look-ahead test changes future stock, options and earnings for every strategy. DoltHub `when` values checked live: "After market close", "Before market open", or null (counted as same day). emci's originals can be swapped in at any time.
+
+- 1i: `fetch.py stocks` now uses Twelve Data (`sources/twelvedata_stocks.py`): one request per ticker from 2017, `adjust=none` (raw), rolling 8-a-minute window plus a 300/day research budget kept in `raw\twelvedata\usage.json`. Splits and dividends still from DoltHub. DoltHub stays as backup: `stocks-dolthub` (API) or `stocks --clone-dir` (local `dolt clone`, one query per year). Ready-made bulk packages were checked and not used: Stooq's bulk zip is adjusted prices behind a manual download (option strikes need raw), and Kaggle / Hugging Face dumps have unclear licences and are usually yfinance copies (not allowed in Crowd Signal).
+
+- 1i (same day): both stock sources can run at once. Twelve Data is primary (`stocks_primary`); DoltHub always writes `store\stocks_backup\dolthub_stocks\` and only fills the main store where Twelve Data has no file. Files are written temp-then-swap. Each run keeps its own raw split/dividend copy. The DoltHub run's cross-check compares Twelve Data against DoltHub (a vendor is never checked against itself).
+
+- 1j: DoltHub's SQL API refused emci's PC (403). Every DoltHub read now has a local-clone path (`--clone-dir` for stocks, earnings, options; `--splits-clone-dir` for the Twelve Data run's splits). New backup earnings source `earnings-av` (Alpha Vantage EARNINGS, 10/day research slice, resumes daily, same store shape; report time mapped to before/after market, missing = null). 86 tests.
+
+## emci checks (chunk 1i)
+`python crowd-data\fetch.py stocks --tickers NVDA` then check the first date printed is 2017 (if Twelve Data's free plan gives less history, use the clone backup).
+
+## emci checks (chunk 1h)
+After the downloads: `python crowd-data\train.py`. `reports\baseline_results.md` lists results per cp_ strategy and bucket. Expect most to show no edge after costs; that is an honest result, not a bug.
+
+## emci checks (chunk 1g)
+After the downloads: `python crowd-data\run_all.py --skip-download`, open `reports\vendor_check.md` (expect agreement verdicts for SPY/QQQ/IWM, or "no overlap" until the DoltHub clone is in). Then `python crowd-data\train.py`, open `reports\data_check.md` (BUY / DON'T BUY / NOT YET with reasons).
+
+## emci checks (chunk 1f)
+After `run_all.py --skip-download`: `python crowd-data\train.py`, then open `reports\baseline_results.md`. Numbers come from placeholder strategies: they test the plumbing, not the idea.
+
+## emci checks (chunk 1e)
+Once the downloads are done (venv active, in `crowd-work`, after `git fetch origin` + `git checkout origin/claude/crowd-data-plan`):
+```
+python -m pip install -r crowd-data\requirements.txt
+python crowd-data\run_all.py --skip-download
+```
+Open `reports\data_report.md` in your data folder.
+
+## emci checks (chunk 1d)
+After `fetch.py stocks` finishes, in `crowd-work` (venv active):
+```
+git fetch origin
+git checkout origin/claude/crowd-data-plan
+python crowd-data\fetch.py earnings
+winget install --id DoltHub.Dolt --exact
+```
+Then open a new PowerShell, check free disk space, and follow "Single-stock options" in crowd-data/README.md.
+
+## emci checks (chunk 1c)
+In `crowd-work`, PowerShell, one per line (first time only: the venv + setx lines from crowd-data/README.md):
+```
+git fetch origin
+git checkout origin/claude/crowd-data-plan
+.venv-crowd\Scripts\Activate.ps1
+python crowd-data\fetch.py stocks --tickers NVDA
+```
+Expect `ohlcv 2017: ...` lines per year, then `NVDA: ... days 2017-... to 2026-...` and a cross-check line with 0 flags. It walks 2017 to today one week at a time (about 500 requests, 10–15 minutes) whatever the ticker count, so run the full list right away: `python crowd-data\fetch.py stocks`. A re-run skips finished years.
+
+## emci checks (chunk 1b)
+In `crowd-work`, PowerShell:
+```
+git pull
+$env:CROWD_DATA_ROOT = "C:\Users\<you>\Desktop\stock\data"
+python crowd-data\fetch.py lambdaclass
+```
+About 1.3 GB. Expect `SPY: ... option rows`, then QQQ and IWM lines.
+
+## emci checks (chunk 1a)
+On the PC, in the repo folder (PowerShell, one per line):
+```
+git fetch origin
+git checkout claude/crowd-data-plan
+py -3.11 -m venv .venv-crowd
+.venv-crowd\Scripts\Activate.ps1
+pip install -r crowd-data\requirements.txt
+copy crowd-data\config.local.example.yaml crowd-data\config.local.yaml
+notepad crowd-data\config.local.yaml
+python crowd-data\check.py
+```
+Set `data_root` to a folder outside the repo, then expect `17 passed`.
+
+## Next
+- Optional: emci's original a–g, if they exist, go in beside or instead of the cp_ set.
+- emci runs: full stocks fetch, earnings, dolt clone + options, then run_all --skip-download and train.py. Read the three reports for the Phase 1 gate.
+
+## Later (ideas, not in scope)
+- Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
+- Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).
+- Alpha Vantage HISTORICAL_OPTIONS as the top paid candidate if the data check says BUY.
+- Ledger's CLAUDE.md still lists the old revamp as the current job; updating it belongs to the Stock Desk plan PR, not this one.

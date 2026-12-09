@@ -1,0 +1,179 @@
+# crowd-data config. Every number, path, list and cut-off lives here, never in code.
+# Machine-specific values (the data folder) go in config.local.yaml, which git ignores.
+
+data_root: null            # set in config.local.yaml or the CROWD_DATA_ROOT env var; must be OUTSIDE the repo
+
+training:
+  window_start: "2019-01-01"     # models train from here (PROJECT_CONTEXT section 8, decision 3)
+  stock_history_start: "2017-01-01"  # stock prices pulled from here for warm-up
+  holdout_start: "2025-12-01"    # locked holdout: never read before Phase 4
+  holdout_end: "2026-11-30"
+
+tiers:
+  new_max_years: 1.0             # under this much trading history = NEW
+  full_min_stock_years: 3.0      # FULL needs at least this much clean daily stock history
+  full_min_option_years: 3.0     # ...and at least this much options history inside the training window
+  max_missing_day_pct: 5.0       # more missing trading days than this (%) caps a ticker at PARTIAL
+  new_label: "NEW – no track record"
+  thin_sample_label: "thin sample"
+
+options_schema_source_priority:  # when two sources cover the same contract and day, models read the first
+  - lambdaclass
+  - dolthub_options
+
+tickers:
+  # Stock-Desk-Watch-List-v3 (2026-12-03), US-listed only. Layer is the watch-list layer.
+  etf_base: [SPY, QQQ, IWM]
+  layers:
+    L0: [MSFT, AMZN, GOOGL, META, ORCL, CRWV, ANT]
+    L1: [NVDA, AMD]
+    L2: [AVGO, MRVL, QCOM, INTC, HIMX]
+    L3: [ARM, SNPS, CDNS]
+    L4: [ASML, AMAT, LRCX, KLAC]
+    L5: [TSM, INTC, UMC]
+    L6: [ASX, AMKR]
+    L7: [MU, SKHY, SNDK, WDC, STX]
+    L8: [CRDO, ALAB, ANET, LITE, COHR, GLW, FN, APH, CIEN, AAOI, POET]
+    L9: [DELL, HPE, SMCI]
+    L10: [MPWR, VRT, ETN, GEV, CEG, VST, PWR, FIX, MOD]
+    L11: [NBIS, IREN, APLD, EQIX, DLR, CIFR, WULF, CORZ]
+  story: [TSLA, SPCX]
+  rocket_watch: [SOUN, BBAI, APP]
+  context_ring: [PLTR, AAPL, NFLX, CRM, ADBE, NOW, SAP, BABA, BIDU]   # tracked, not traded
+  rocket_star: [HIMX, UMC, ASX, AMKR, STX, CIEN, AAOI, POET, PWR, FIX, MOD, CIFR, WULF, CORZ]
+  permanent_caution: [SMCI]
+  # On the watch list but with no US listing: skipped and logged, never downloaded.
+  not_us_listed: [SMIC, Cambricon, Huawei, Tencent, Samsung]
+
+download:
+  polite_delay_seconds: 2        # pause between files from the same host
+  timeout_seconds: 120
+  chunk_bytes: 8388608
+  user_agent: "crowd-data research downloader"
+
+options_store_start: "2017-01-01"   # clean store keeps options quotes from this date; raw files keep everything
+clean_batch_rows: 1000000           # rows per batch when cleaning big files (keeps memory low)
+
+sources:
+  # philippdubach/options-data (104 symbols) went offline in 2026; only its SPY/QQQ/IWM files survive,
+  # in the lambdaclass release below (now the primary copy). Single-stock options come from DoltHub (chunk 1d).
+  lambdaclass:
+    release_api: "https://api.github.com/repos/lambdaclass/options_portfolio_backtester/releases/tags/data-v1"
+
+stocks_primary: twelvedata   # whose prices go in store/stocks; the other vendor keeps a copy in store/stocks_backup for the cross-check
+twelvedata:              # main stock-price source (fast: one request per ticker); DoltHub is the backup
+  api: "https://api.twelvedata.com/time_series"
+  key_env: TWELVE_DATA_API_KEY   # same variable as the site; read from the environment, never stored
+  outputsize: 5000        # max bars per request (2017 to today is ~2,500)
+  max_per_minute: 8       # free plan limit (lib/dataSources.js)
+  daily_budget: 300       # research slice of the 800/day plan, so the site keeps the rest (rev 18)
+  fresh_days: 4           # a ticker whose stored prices reach within this many days is skipped
+
+dolthub:
+  api: "https://www.dolthub.com/api/v1alpha1"
+  branch: master
+  stocks_repo: "post-no-preference/stocks"   # tables: ohlcv, split, dividend, symbol (checked 2026-12-09)
+  options_repo: "post-no-preference/options" # option_chain keyed (date, act_symbol, expiration, strike, call_put)
+  earnings_repo: "post-no-preference/earnings" # earnings_calendar (act_symbol, date, when); eps_history (act_symbol, period_end_date, reported, estimate)
+  options_start: "2019-01-01"
+  options_progress_days: 14    # options download: print a line and save a checkpoint every N calendar days
+  options_api_window_days: 1   # option chains are ~100s of rows per ticker per day: one day per request, ticker list halved as needed
+  # Local clone (recommended for options): `dolt clone post-no-preference/options` once, then `dolt pull` to update.
+  # Path of the cloned folder; null = use the SQL API (slow: many hours for the whole list).
+  options_clone_dir: null
+  # Same for stock prices: `dolt clone --depth 1 post-no-preference/stocks`, then fetch.py stocks --clone-dir <folder>.
+  stocks_clone_dir: null
+  local_window_days: 366   # with a local clone: one query per year (no server limits)
+  dolt_exe: dolt
+  # ohlcv's primary key is (date, act_symbol): queries filter by a date window plus a ticker list,
+  # never by ticker alone (that scans the whole table and times out, as emci's first run showed).
+  window_days: 7          # calendar days per request; halved automatically if a window is too big
+  tickers_per_request: 100
+  min_window_days: 1
+  delay_seconds: 1.0      # pause between API requests
+  retries: 3              # on HTTP 429/5xx, with doubling back-off
+  backoff_seconds: 5
+
+crosscheck:
+  dates_per_ticker: 5     # random dates compared per ticker
+  max_gap_pct: 1.0        # adjusted-close gaps above this are logged
+  random_seed: 20261209   # fixed so a re-run checks the same dates
+  # Reference: lambdaclass underlying (SPY/QQQ/IWM) where present, else yfinance as a check-only read.
+
+alphavantage:            # backup earnings source when DoltHub can't be reached (fetch.py earnings-av)
+  api: "https://www.alphavantage.co/query"
+  key_env: ALPHA_VANTAGE_API_KEY  # same variable as the site; never stored
+  max_per_minute: 5
+  daily_budget: 10        # research slice of the site's 25/day (rev 18); reruns continue the next day
+
+earnings:
+  max_days_period_to_report: 120   # a report date is matched to the latest fiscal period that ended within this many days before it
+
+checks:
+  calendar: XNYS                  # NYSE trading days
+  calendar_start: "2016-01-01"
+  stale_quote_days: 5             # same bid and ask on the same contract this many trading days in a row = stale
+
+# ---- Chunk 1f: training scaffold. No result from this is a claim until Phase 2's gate. ----
+strategies:
+  # Seven CLAUDE-PROPOSED setups (cp_ = Claude-proposed, 2026-12-09), each from published research
+  # (sources in crowd_data/strategies.py). They stand in for emci's original a-g until those are supplied:
+  # add a function, list it here. Defaults below are the usual values from the papers / common practice.
+  enabled: [cp_volume_breakout, cp_near_52w_high, cp_capitulation, cp_post_earnings_drift,
+            cp_pre_earnings_runup, cp_iv_spread, cp_put_call_extreme]
+  cp_volume_breakout: {lookback_days: 20, volume_ratio: 2.0, puts: true}       # a
+  cp_near_52w_high: {lookback_days: 252, within_pct: 2.0, reset_days: 10}      # b
+  cp_capitulation: {trend_days: 200, atr_days: 20, drop_days: 3, drop_atr: 3.0, volume_ratio: 1.5}  # c
+  cp_post_earnings_drift: {min_move_pct: 4.0, require_surprise: true}         # d
+  cp_pre_earnings_runup: {days_before: 10, trend_days: 20, min_trend_pct: 0.0} # e
+  cp_iv_spread: {min_dte: 7, max_dte: 60, target_dte: 30, history_days: 60, min_history_days: 40, z_entry: 2.0}  # f
+  cp_put_call_extreme: {min_dte: 0, max_dte: 60, target_dte: 30, history_days: 60, min_history_days: 40, z_entry: 2.0, puts: false}  # g
+
+labels:
+  # Entry: the trading day AFTER the signal (signals are made after the close), at the ask
+  # (= mid + half the spread). Exit at the bid (= mid - half the spread). Fees both ways.
+  target_multiple: 2.0          # sell-on-double: exit value >= 2x entry cost
+  stop_multiple: 0.5            # stop: exit value <= 0.5x entry cost (2:1 reward to risk)
+  timeout_fraction_of_dte: 0.5  # time-out at half the days to expiry at entry
+  fee_per_contract: 0.65        # dollars per contract, each way
+  contract_multiplier: 100
+  fire_multiples: [2, 3, 5]     # the "if you'd held" line: did it ever reach 2x / 3x / 5x before expiry
+  buckets:                      # DoltHub only carries expiries ~2-7 weeks out, so 7-14 will be thin
+    dte_7_14: {min_dte: 7, max_dte: 14}
+    dte_30_45: {min_dte: 30, max_dte: 45}
+
+split:
+  test_start: "2024-01-01"      # train on labels that EXIT before this; test from here to the holdout
+model:
+  random_seed: 7
+  take_threshold: 0.5           # meta-label: take a rule signal only when the model's win chance >= this
+  min_rows: 30                  # fewer labelled rows than this in a group: no model, reported as too thin
+  oi_feature_tickers: [SPY, QQQ, IWM]   # the only free data with real open interest
+
+# ---- Adding data later: no code needed ----
+# Tickers: add the symbol to a list under `tickers` above. The next run_all.py fetches it everywhere,
+#          tiers it from its own data (a new listing starts as NEW), and reports it.
+# A new options source (free or paid), as files you have or can download, one entry each:
+extra_sources: []
+#  - name: my_vendor                 # becomes store/options/my_vendor/; also add it to options_schema_source_priority
+#    kind: options                   # only options for now
+#    files:                          # ticker -> local path or https URL; .parquet or .csv
+#      NVDA: "D:/vendor/nvda_2019_2025.csv"
+#    columns:                        # raw column -> clean column, only where the names differ
+#      quote_date: date
+#      exp: expiry
+#    licence: "read before downloading; note what it allows"
+
+vendor_check:                    # PROJECT_CONTEXT section 4; pass thresholds written down before looking
+  match_on: [date, expiry, strike, type]
+  max_median_mid_gap_pct: 2.0    # median |mid A - mid B| / mid across matched contracts
+  max_share_over_10pct: 5.0      # % of matched contracts whose mids differ by more than 10%
+  min_matched_rows: 1000         # fewer matches than this = not enough overlap to judge
+
+data_check:                      # PROJECT_CONTEXT section 8c: when to spend the ~$600. Frozen before the first run.
+  learning_curve_fractions: [0.5, 0.75, 1.0]
+  learning_curve_min_gain: 0.01  # test AUC gain from 75% -> 100% of training data that counts as "still climbing"
+  min_setups_per_bucket: 300
+  min_earnings_events: 200
+  min_map_coverage_pct: 50       # % of map tickers with options in the training window
+  max_missing_pct: 5             # % trading days or crossed/zero quotes

@@ -1,0 +1,90 @@
+# crowd-data
+
+Free historical data pipeline for Crowd Signal (research only, never trades). Plan: `docs/plans/crowd-data/PLAN.md`.
+
+Data lives **outside** this repo. The repo is public and the data licences are personal use only.
+
+## Set up (Windows PowerShell, Python 3.11), once
+Use a venv so these packages never touch your other Python tools.
+```
+py -3.11 -m venv .venv-crowd
+.venv-crowd\Scripts\Activate.ps1
+python -m pip install -r crowd-data\requirements.txt
+setx CROWD_DATA_ROOT "C:\Users\<you>\Desktop\stock\data"
+```
+`setx` saves the data folder for every new PowerShell window (open a new one after running it). It must be outside the repo. Each new session: `.venv-crowd\Scripts\Activate.ps1`, then run commands. Fast check: `python crowd-data\check.py`.
+
+## Download options (chunk 1b)
+```
+python crowd-data\fetch.py lambdaclass
+```
+SPY, QQQ and IWM, about 1.3 GB. Re-running skips files already downloaded. Raw files stay untouched in `<data_root>\raw\`, with a `manifest.json` (url, size, sha256, time). Clean files go to `<data_root>\store\options\<source>\<TICKER>\<year>.parquet`. Single-stock options come from DoltHub (chunk 1d).
+
+## Download stock prices
+Main source: Twelve Data, one request per ticker (about 7 minutes for the whole list). Uses the site's key from the environment, never a file:
+```
+$env:TWELVE_DATA_API_KEY = "<the site's Twelve Data key>"
+python crowd-data\fetch.py stocks --tickers NVDA
+python crowd-data\fetch.py stocks
+```
+Raw prices (strikes are unadjusted) plus split and dividend adjustment from DoltHub's small tables. A daily research budget (`twelvedata.daily_budget`) leaves the site's quota alone; a rerun skips tickers already up to date.
+
+Backup and cross-check: DoltHub. It can run at the same time in a second window. Twelve Data stays the main copy (`stocks_primary` in config); DoltHub keeps its own copy in `store\stocks_backup\dolthub_stocks\`, fills in only tickers Twelve Data doesn't have, and when it finishes it writes `reports\crosscheck_stocks.csv` comparing the two vendors day by day. (Slow over the internet; fast from a local clone.)
+```
+python crowd-data\fetch.py stocks-dolthub
+winget install --id DoltHub.Dolt --exact
+dolt clone --depth 1 post-no-preference/stocks C:\Users\<you>\Desktop\stock\dolt-stocks
+python crowd-data\fetch.py stocks --clone-dir C:\Users\<you>\Desktop\stock\dolt-stocks
+```
+
+## Earnings dates
+Three ways, same result in `store\earnings\`:
+```
+python crowd-data\fetch.py earnings
+dolt clone --depth 1 post-no-preference/earnings C:\Users\<you>\Desktop\stock\dolt-earnings
+python crowd-data\fetch.py earnings --clone-dir C:\Users\<you>\Desktop\stock\dolt-earnings
+$env:ALPHA_VANTAGE_API_KEY = "<the site's Alpha Vantage key>"
+python crowd-data\fetch.py earnings-av
+```
+The first uses DoltHub's website (can be refused when busy), the second a small local copy, the third Alpha Vantage (10 tickers a day so the site keeps its quota; run it again each day until done). Report time missing means unknown, never guessed.
+
+If DoltHub refuses the splits/dividends lookup during `fetch.py stocks`, add `--splits-clone-dir <your dolt-stocks folder>`.
+
+## Single-stock options (chunk 1d)
+DoltHub's option table holds hundreds of rows per ticker per day, so the SQL API would take most of a day. A local copy is much faster:
+```
+winget install --id DoltHub.Dolt --exact
+cd C:\Users\<you>\Desktop\stock
+dolt clone --depth 1 post-no-preference/options dolt-options
+cd crowd-work
+python crowd-data\fetch.py options --clone-dir C:\Users\<you>\Desktop\stock\dolt-options
+```
+Open a new PowerShell after installing Dolt. The clone can be tens of GB: check free disk space first. `--depth 1` skips the database's change history. Run `stocks` first so the underlying close can be joined. Without `--clone-dir` it falls back to the SQL API (slow, but it resumes by year). Later, `cd dolt-options` then `dolt pull` updates the copy.
+
+## Everything in one command (chunk 1e)
+```
+python crowd-data\run_all.py --clone-dir C:\Users\<you>\Desktop\stock\dolt-options
+python crowd-data\run_all.py --skip-download
+```
+Downloads (skipping what's already there), checks, tags each ticker FULL / PARTIAL / NEW / NO_DATA, logs tier changes, and writes `<data_root>\reports\data_report.md`.
+
+## Training scaffold (chunk 1f)
+```
+python crowd-data\run_all.py --skip-download
+python crowd-data\train.py
+```
+Runs the enabled strategies on FULL and PARTIAL tickers, labels each signal with a real option contract (entry the next trading day at the ask, exits at the bid, fees both ways; +100% target, −50% stop, time-out at half the days to expiry), then trains logistic regression and gradient boosting as a "take it or skip it" filter. Writes `reports\baseline_results.md` (train vs test by tier, plus the 2x/3x/5x "if you'd held" odds) and appends a row to `reports\trial_log.csv`. The seven strategies (`cp_` names) are **Claude-proposed** crowd setups from published research, listed in `crowd_data/strategies.py`. They are hypotheses to test, not claims.
+
+## Vendor check and "do we need to buy data" check (chunk 1g)
+`run_all.py` also writes `reports\vendor_check.md`: lambdaclass vs DoltHub on SPY/QQQ/IWM, same contracts on the same days, and how often their prices agree. `train.py` also writes `reports\data_check.md`: BUY / DON'T BUY / NOT YET on the ~$600 paid data, with the reasons (coverage, samples per bucket, learning curve, holdout source, quality). No edge after costs on free data always means DON'T BUY. Thresholds live in `config.yaml` under `vendor_check` and `data_check`.
+
+## Is it still going? (safe while a download runs)
+```
+python crowd-data\status.py
+```
+Shows finished years, the year in progress and the date it has reached, and the last write time. Stock and options downloads also print a line after every slice. No new line and no "retry" line for 10 minutes means it is stuck: press Ctrl+C and run the same command again. It resumes at the last saved slice.
+
+## Adding data later (no code)
+- **A ticker:** add it to a list under `tickers` in `crowd-data\config.yaml`, then `python crowd-data\run_all.py`. It's fetched from every source, tiered from its own data (a new listing starts as NEW and promotes itself), and shows in the report.
+- **A new options source** (free or paid files): add an entry under `extra_sources` in `config.yaml` (name, ticker → file or URL, any column renames), then `python crowd-data\fetch.py extra`. It lands in `store\options\<name>\` in the same format, and models read it by `options_schema_source_priority`.
+- **A new strategy:** one function in `crowd-data\crowd_data\strategies.py` with `@strategy("name")`, plus its name under `strategies.enabled`. The look-ahead test checks it automatically.

@@ -146,7 +146,13 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - When the TD research budget runs out, `fmp_stocks` (FMP_API_KEY, 100/day slice) does the same three series. Finnhub candles aren't on its free plan and Alpha Vantage full daily history is premium, so neither is a fallback.
 - Unverified: FMP free-plan symbol coverage and history depth. emci tests with `fetch.py stocks-fmp --tickers NVDA` (writes a backup copy only).
 
+## Dividend fix (1n, 2026-12-09)
+- emci's cross-check (yfinance on): 32/386 flags. KLAC (10:1 split, 2026-06) was 3.5x low in 2017, and APH (2:1, 2026-09) was 20% low. Cause: Twelve Data hadn't rescaled dividends paid before those recent splits. `_fix_unscaled_dividends` compares dividends on each side of a split and scales back the ones that are k times too big. The basis is now vendor_factors_v3.
+- WULF history starts 2021-12-14 (it was IKONICS before).
+- Left as is: 1–3% gaps on ADRs (ASX, UMC, TSM, SAP), ETN, AVGO and HIMX. These are vendor differences in dividend adjustment (ADR fees, withholding, specials). HPE 2017-03 is before both 2017 spin-offs and is warm-up only.
+
 ## Later (ideas, not in scope)
+- SPAC years before a merger (VRT before 2020-02, CIFR before 2021-08, BBAI before 2021-12): real prices of the shell, flat near $10. Consider history_start_overrides if they distort labels.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
 - Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).
 - Alpha Vantage HISTORICAL_OPTIONS as the top paid candidate if the data check says BUY.

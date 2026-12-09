@@ -218,3 +218,43 @@ def test_config_spinoff_is_not_applied_again_when_twelve_data_has_it(tmp_path):
                            log=lambda *_: None)
     assert "already" in notes["WDC"][0]
     assert (pd.read_parquet(tmp_path / "WDC.parquet")["spinoff_factor"] == 1).all()
+
+
+def klac_like(bug: bool):
+    """10:1 split on 2026-06-12. Raw price ~600 before, ~70 after; quarterly dividend $1.50 raw before, $0.17 after.
+    Twelve Data's bug: the pre-split dividends taken out at $1.50 against the split-adjusted ~$60 price."""
+    days = pd.bdate_range("2025-01-02", "2026-12-08")
+    split_day = pd.Timestamp("2026-06-12")
+    raw = pd.Series([600.0 if d < split_day else 70.0 for d in days], index=days)
+    sf = pd.Series([0.1 if d < split_day else 1.0 for d in days], index=days)
+    ex = [d for d in days if d.month in (2, 5, 8, 11) and d.day == 14]
+    f_true = {d: (1.5 / 600 if d < split_day else 0.17 / 70) for d in ex}
+    div = pd.Series(1.0, index=days)
+    for d, f in f_true.items():
+        div[days < d] *= 1 - (f * 10 if bug and d < split_day else f)
+    frame = lambda s: pd.DataFrame({"date": days, "close": s.values})
+    return frame(raw), frame(raw * sf), frame(raw * sf * div), f_true, days
+
+
+def run_factors(raw, by_splits, by_all):
+    a = CFG["adjust"]
+    return factors_from_adjusted(raw, by_splits, by_all, STEP, a["split_ratio_max_denominator"],
+                                 a["split_ratio_tolerance_pct"], a["dividend_min_drop_pct"], a["dividend_compare_count"])
+
+
+def test_dividends_not_rescaled_for_a_later_split_are_fixed():
+    raw, by_splits, by_all, f_true, days = klac_like(bug=True)
+    factors, notes = run_factors(raw, by_splits, by_all)
+    want = 1.0
+    for d, f in f_true.items():
+        want *= 1 - f                                                         # every dividend counted once, true size
+    assert factors["div_factor"].iloc[0] == pytest.approx(want, rel=1e-3)
+    assert any("too big" in n for n in notes)
+
+
+def test_correct_vendor_dividends_are_left_alone():
+    raw, by_splits, by_all, _, _ = klac_like(bug=False)
+    factors, notes = run_factors(raw, by_splits, by_all)
+    vendor = (by_all["close"] / by_splits["close"]).values
+    assert factors["div_factor"].values == pytest.approx(vendor, rel=1e-9)
+    assert not any("too big" in n for n in notes)

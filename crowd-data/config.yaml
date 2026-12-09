@@ -110,8 +110,12 @@ adjust:                  # how split/dividend adjustment is built (crowd_data/ad
   factor_step_pct: 3            # Twelve Data: adjusted/raw ratio moving more than this % in a day = an event
   split_ratio_max_denominator: 10   # an event is a split only if its ratio is n/m with m up to this...
   split_ratio_tolerance_pct: 0.05   # ...within this %. Others (spin-offs: WDC x1.323, DELL x1.973) adjust price, not volume
-  dividend_min_drop_pct: 0.003  # Twelve Data: a dividend-only factor step bigger than this % is a dividend ex-date
-  dividend_compare_count: 4     # dividends each side of a split compared to catch ones the vendor didn't rescale
+  dividend_check:               # catches dividends Twelve Data didn't rescale for a later split (KLAC, APH 2026)
+    min_drop_pct: 0.003         # a dividend-only factor step bigger than this % is a dividend ex-date
+    compare_count: 4            # dividends each side of a split compared...
+    window_days: 400            # ...only those within this many days of it
+    min_ratio: 1.5              # only splits/events at least this big (WDC's x1.323 spin-off is left alone)
+    tolerance_pct: 40           # dividends before must look within this % of k times the ones after
   history_start_overrides:      # ticker: first date that belongs to today's company (earlier rows dropped)
     DELL: "2018-12-28"          # Dell Technologies relisted on NYSE 2018-12-28; earlier "DELL" prices are another listing
     WULF: "2021-12-14"          # IKNX (IKONICS) became WULF (TeraWulf) on Nasdaq 2021-12-14 (Nasdaq ECA2021-279)

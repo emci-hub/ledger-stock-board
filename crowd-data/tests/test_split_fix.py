@@ -239,7 +239,7 @@ def klac_like(bug: bool):
 def run_factors(raw, by_splits, by_all):
     a = CFG["adjust"]
     return factors_from_adjusted(raw, by_splits, by_all, STEP, a["split_ratio_max_denominator"],
-                                 a["split_ratio_tolerance_pct"], a["dividend_min_drop_pct"], a["dividend_compare_count"])
+                                 a["split_ratio_tolerance_pct"], a["dividend_check"])
 
 
 def test_dividends_not_rescaled_for_a_later_split_are_fixed():
@@ -257,4 +257,20 @@ def test_correct_vendor_dividends_are_left_alone():
     factors, notes = run_factors(raw, by_splits, by_all)
     vendor = (by_all["close"] / by_splits["close"]).values
     assert factors["div_factor"].values == pytest.approx(vendor, rel=1e-9)
+    assert not any("too big" in n for n in notes)
+
+
+def test_real_dividend_cut_across_a_small_spinoff_is_not_scaled():
+    """WDC: $0.50 dividends until 2020, none, then $0.10 from 2025, with the x1.323 SanDisk spin-off between.
+    The 2026-12-09 v3 run wrongly took the cut for a vendor slip (WDC 2017 went 2.8% high vs yfinance)."""
+    days = pd.bdate_range("2019-01-02", "2025-12-31")
+    spin = pd.Timestamp("2025-02-24")
+    raw = pd.Series([70.0 if d < spin else 52.0 for d in days], index=days)
+    sf = pd.Series([1 / 1.323 if d < spin else 1.0 for d in days], index=days)
+    ex = [d for d in days if d.day == 14 and d.month in (1, 4, 7, 10) and (d.year <= 2019 or d >= spin)]
+    div = pd.Series(1.0, index=days)
+    for d in ex:
+        div[days < d] *= 1 - ((0.5 / 70) / 1.323 if d < spin else 0.10 / 52)
+    frame = lambda s: pd.DataFrame({"date": days, "close": s.values})
+    factors, notes = run_factors(frame(raw), frame(raw * sf), frame(raw * sf * div))
     assert not any("too big" in n for n in notes)

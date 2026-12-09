@@ -2,27 +2,80 @@
   "_note": "Stock Desk face-card arithmetic (docs/stock-desk-handoff.md Part 1 §10, Part 4 F1-F10). Numbers only; names live in lib/faceCard/constants.js. Never change a value here without an owner ruling.",
   "methodVersion": "v2.9",
   "letterCutoffs": [
-    { "min": 88, "letter": "A" },
-    { "min": 83, "letter": "A−" },
-    { "min": 78, "letter": "B+" },
-    { "min": 73, "letter": "B" },
-    { "min": 68, "letter": "B−" },
-    { "min": 60, "letter": "C+" },
-    { "min": 50, "letter": "C" }
+    {
+      "min": 88,
+      "letter": "A"
+    },
+    {
+      "min": 83,
+      "letter": "A−"
+    },
+    {
+      "min": 78,
+      "letter": "B+"
+    },
+    {
+      "min": 73,
+      "letter": "B"
+    },
+    {
+      "min": 68,
+      "letter": "B−"
+    },
+    {
+      "min": 60,
+      "letter": "C+"
+    },
+    {
+      "min": 50,
+      "letter": "C"
+    }
   ],
   "letterFloor": "D",
-  "notchLadder": ["A", "A−", "B+", "B", "B−", "C+", "C", "D"],
-  "bandPoints": { "GREAT": 8, "GOOD": 3, "BETWEEN": 0, "NO-GO": -15 },
-  "longOptionRentPctOfPrice": { "greatMax": 4, "noGoAbove": 8 },
+  "notchLadder": [
+    "A",
+    "A−",
+    "B+",
+    "B",
+    "B−",
+    "C+",
+    "C",
+    "D"
+  ],
+  "bandPoints": {
+    "GREAT": 8,
+    "GOOD": 3,
+    "BETWEEN": 0,
+    "NO-GO": -15
+  },
+  "longOptionRentPctOfPrice": {
+    "greatMax": 4,
+    "noGoAbove": 8
+  },
   "longOptionBreakevenGoodAboveAnchorPct": 20,
   "ivGatePercentile": 80,
   "pDoubleBands": [
-    { "min": 55, "letter": "A" },
-    { "min": 45, "letter": "B+" },
-    { "min": 35, "letter": "B" },
-    { "min": 25, "letter": "C+" }
+    {
+      "min": 55,
+      "letter": "A"
+    },
+    {
+      "min": 45,
+      "letter": "B+"
+    },
+    {
+      "min": 35,
+      "letter": "B"
+    },
+    {
+      "min": 25,
+      "letter": "C+"
+    }
   ],
   "pDoubleFloor": "C",
   "unpricedCap": "B",
-  "marketTimeZone": "America/New_York"
+  "marketTimeZone": "America/New_York",
+  "recordsDir": "data/faceCards",
+  "fixturesDir": "test/fixtures",
+  "delayedBadge": "Delayed 15 min"
 }

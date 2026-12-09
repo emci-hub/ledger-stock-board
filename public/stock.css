@@ -1,0 +1,28 @@
+/* Stock Desk face card (spec §10 anatomy, in order). */
+.fc { display: grid; gap: 14px; margin: 16px 0 40px; }
+.fc section { border: 1px solid var(--line, #22304a); border-radius: 12px; padding: 14px 16px; background: var(--panel, rgba(255,255,255,.02)); }
+.fc h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 8px; color: var(--muted, #8b9bb4); }
+.fc .sample { border-color: #d97706; color: #fbbf24; font-weight: 600; }
+.fc-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.fc-head h1 { margin: 0; font-size: 26px; }
+.fc-head .story { color: var(--muted, #8b9bb4); margin: 2px 0 8px; }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; font-size: 12px; margin-right: 6px; }
+.rank { text-align: right; min-width: 140px; }
+.rank .letter { font-size: 44px; font-weight: 700; line-height: 1; }
+.rank .parts { font-size: 13px; color: var(--muted, #8b9bb4); }
+.flag { color: #fbbf24; font-size: 13px; }
+.tag { font-size: 11px; font-weight: 700; letter-spacing: .05em; padding: 1px 6px; border-radius: 4px; margin-left: 6px; }
+.tag.REAL { background: #14532d; color: #bbf7d0; }
+.tag.PROJECTED { background: #1e3a8a; color: #bfdbfe; }
+.tag.UNV { background: #78350f; color: #fde68a; }
+.fc ul { margin: 0; padding-left: 18px; }
+.fc li { margin: 4px 0; }
+.boxes { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.box h3 { margin: 0 0 6px; font-size: 15px; display: flex; justify-content: space-between; }
+.box table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.box td { padding: 4px 6px; border-top: 1px solid var(--line, #22304a); vertical-align: top; }
+.box td:first-child { font-weight: 600; width: 64px; }
+.box tr.here td { background: rgba(59,130,246,.15); }
+.muted { color: var(--muted, #8b9bb4); }
+.badge { display: inline-block; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #7c2d12; color: #fed7aa; margin-left: 6px; }
+.stale { background: #7f1d1d; color: #fecaca; }

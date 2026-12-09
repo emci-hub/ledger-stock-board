@@ -161,6 +161,10 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - A store file that starts before its ticker's override is redone from the saved raw files on the next `fetch.py stocks` (no credits while raw is fresh), so adding an override later needs no --force.
 - emci checks: after the next stocks run, VRT/CIFR/BBAI store files start on those dates.
 
+## Quiet daily run (1q, 2026-12-09)
+- daily_run.ps1 is silent when all is well. On a failure it writes a Desktop note (`CROWD SIGNAL - daily run FAILED.txt`, which the next good run deletes) and pushes a run with no tickets plus `health.run_failed` (`push_signals.py --failed STEP --reason ...`); /signals shows a red banner for it. It reads user-level variables itself, so a hidden S4U task works. `setup_schedule.ps1` (admin, once) does the whole setup: user variables (hidden prompt for a missing key), venv check, S4U task, `-Test`, `-Uninstall`, `-Push`.
+- emci scheduled it with a yes on 2026-12-09: weekdays 6 PM, dry run (no -Push) until training looks good, no -OptionsCloneDir until `dolt pull` on a --depth 1 clone is confirmed.
+
 ## Later (ideas, not in scope)
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).
 - Twelve Data bars as a second stock-price source (shares the site's quota; needs its own budget slice).

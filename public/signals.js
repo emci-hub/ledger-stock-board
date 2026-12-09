@@ -216,6 +216,11 @@
       return out.join("");
     }
     const h = run.health || {};
+    const failed = h.run_failed || null;
+    if (failed) {
+      out.push(`<div class="ui-banner is-bad"><span class="ui-ico">🛑</span><div class="ui-banner-body"><b>Daily run failed at ${esc(failed.step || NA)}</b> (${day(run.asOf)}): ${esc(failed.reason || NA)}.
+        No new signals from this run. Details are in <code>${esc(failed.log || "the daily log")}</code> on the research PC.</div></div>`);
+    }
     const pause = h.pause || null;
     if (pause && pause.paused) {
       out.push(`<div class="ui-banner is-bad"><span class="ui-ico">⏸️</span><div class="ui-banner-body"><b>Auto-paused: ${esc((pause.reasons || []).join("; "))}.</b>

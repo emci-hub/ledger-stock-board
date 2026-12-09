@@ -119,7 +119,7 @@ dolt clone post-no-preference/options dolt-options-full
 cd dolt-options-full
 dolt pull
 ```
-2. Set the dials you want in config.yaml, then `python crowd-data\run_all.py --skip-download` and `python crowd-data\train.py`.
+2. The recommended dials are already on in config.yaml. To change one, put it in `config.local.yaml` (copy `config.local.example.yaml` once; it is git-ignored, so updates never clash). Then run `python crowd-data\run_all.py --skip-download` and `python crowd-data\train.py`.
 3. Admin PowerShell, once:
 ```
 powershell -ExecutionPolicy Bypass -File C:\Users\<you>\...\crowd-data\setup_schedule.ps1 -Push -OptionsCloneDir C:\Users\<you>\...\dolt-options-full -Test

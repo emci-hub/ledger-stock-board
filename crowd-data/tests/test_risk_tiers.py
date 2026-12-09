@@ -41,7 +41,9 @@ def test_tier_comes_from_config_levels_first_match():
 
 def test_dial_off_leaves_tickets_alone(tmp_path):
     days, _, _ = build_store(tmp_path)
-    doc = engine.run_day(make_cfg(), tmp_path, days[100], history(), log=lambda *_: None)
+    cfg = make_cfg()
+    cfg["signals"]["tiers"]["enabled"] = False
+    doc = engine.run_day(cfg, tmp_path, days[100], history(), log=lambda *_: None)
     assert all("risk_tier" not in t for t in doc["tickets"]) and doc["risk_tiers"] is None
 
 

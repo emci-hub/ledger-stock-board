@@ -9,6 +9,14 @@ from test_training import labelled
 CFG = load_config()
 
 
+def dials_off():
+    """The data check as it was before the strict dials (tests pin the dials they need, not config defaults)."""
+    import copy
+    c = copy.deepcopy(CFG)
+    c["data_check"]["strict"].update(enabled=False, multiple_testing_alpha=None)
+    return c
+
+
 def write(store, source, df):
     d = store / "options" / source / "SPY"
     d.mkdir(parents=True, exist_ok=True)
@@ -51,7 +59,7 @@ def test_data_check_edge_plus_trigger_means_buy():
     results = pd.DataFrame([{"set": "test_FULL", "expectancy_pct": 4.0}])
     checks = {"A": {"stock": {"missing_pct": 0}, "options": {"lambdaclass": {"days_in_training_window": 10, "last": "2026-01-05",
                                                                             "crossed_pct": 0, "bid0_pct": 0}}}}
-    d = data_check.decide(checks, labels, results, tiers, 10, ["A"], CFG)
+    d = data_check.decide(checks, labels, results, tiers, 10, ["A"], dials_off())
     assert d["verdict"] == "BUY"
     assert any(r.startswith("2. too few earnings") for r in d["triggers"])
     assert "Claude-proposed" in data_check.to_markdown(d, True)
@@ -66,8 +74,8 @@ def test_strict_dial_needs_enough_trades_and_a_train_profit():
     row = dict(strategy="s", bucket="b", model="m")
     results = pd.DataFrame([{**row, "set": "test_FULL", "n": big - 1, "expectancy_pct": 20.0},
                             {**row, "set": "train_FULL", "n": 200, "expectancy_pct": 5.0}])
-    assert data_check.decide({}, labels, results, tiers, 0, ["A"], CFG)["verdict"] == "BUY"   # dial off: as before
-    cfg = copy.deepcopy(CFG)
+    assert data_check.decide({}, labels, results, tiers, 0, ["A"], dials_off())["verdict"] == "BUY"   # dial off: as before
+    cfg = dials_off()
     cfg["data_check"]["strict"]["enabled"] = True
     assert data_check.decide({}, labels, results, tiers, 0, ["A"], cfg)["verdict"] == "DON'T BUY"  # too few trades
     results.loc[0, "n"] = big

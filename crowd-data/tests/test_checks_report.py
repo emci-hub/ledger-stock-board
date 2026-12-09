@@ -85,7 +85,9 @@ def test_near_money_dial_ignores_far_strikes_with_no_bid(tmp_path):
                       "strike": [100.0, 102.0, 300.0, 20.0], "type": ["C", "C", "C", "P"],
                       "bid": [1.0, 0.8, 0.0, 0.0], "ask": [1.1, 0.9, 0.05, 0.05], "underlying_close": 100.0})
     d.to_parquet(f)
-    assert checks.option_check([f], CFG, ("2019-01-01", "2025-12-01"))["bid0_pct"] == 50.0   # dial off: all strikes
+    off = copy.deepcopy(CFG)
+    off["checks"]["quality_near_money_pct"] = None
+    assert checks.option_check([f], off, ("2019-01-01", "2025-12-01"))["bid0_pct"] == 50.0   # dial off: all strikes
     cfg = copy.deepcopy(CFG)
     cfg["checks"]["quality_near_money_pct"] = 10
     o = checks.option_check([f], cfg, ("2019-01-01", "2025-12-01"))

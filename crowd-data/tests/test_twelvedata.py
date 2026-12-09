@@ -113,3 +113,37 @@ def test_library_keeps_one_row_per_ticker_per_day(tmp_path):
     td.run(CFG, tmp_path, lambda s, a, e: b, no_actions, only=["AAA"], log=lambda *_: None, today=date(2024, 6, 8))
     df = pd.read_parquet(tmp_path / "store" / "stocks" / "AAA.parquet")
     assert df["date"].is_unique and len(df) == 5
+
+
+def test_dolthub_refusal_still_saves_prices_and_rerun_spends_no_credits(tmp_path):
+    from crowd_data.dolthub import DoltHubRefused
+    calls = []
+
+    def series(sym, start, end):
+        calls.append(sym)
+        return body()
+
+    def refused(url, params):
+        raise DoltHubRefused("HTTP 403")
+
+    kw = dict(only=["AAA"], log=lambda *_: None, today=date(2024, 6, 8))
+    out = td.run(CFG, tmp_path, series, refused, **kw)
+    assert not out["results"]["AAA"]["ok"] and "rerun" in out["results"]["AAA"]["error"]
+    assert (tmp_path / "raw" / "twelvedata" / "AAA.parquet").exists()
+    assert not (tmp_path / "store" / "stocks" / "AAA.parquet").exists()      # never unadjusted posing as adjusted
+    out2 = td.run(CFG, tmp_path, series, no_actions, **kw)
+    assert out2["results"]["AAA"]["ok"] and calls == ["AAA"]                  # finished from the saved file
+
+
+def test_403_is_not_retried(monkeypatch):
+    import requests
+    from crowd_data.dolthub import DoltHubRefused, http_json
+    hits = []
+
+    class R:
+        status_code = 403
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: hits.append(1) or R())
+    with pytest.raises(DoltHubRefused):
+        http_json(CFG)("u", {"q": "x"})
+    assert len(hits) == 1

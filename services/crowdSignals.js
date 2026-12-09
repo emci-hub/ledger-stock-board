@@ -234,7 +234,8 @@ async function latestRun({ exec = dbExecute } = {}) {
 function trackRecord(tickets) {
   const groups = {};
   const blank = () => ({ trades: 0, wins: 0, losses: 0, doubled: 0, avgReturnPct: null, worstReturnPct: null,
-    bestReturnPct: null, open: 0, noTrade: 0, shadow: { trades: 0, wins: 0, avgReturnPct: null }, bySpecialist: {} });
+    bestReturnPct: null, open: 0, noTrade: 0, shadow: { trades: 0, wins: 0, avgReturnPct: null }, bySpecialist: {},
+    byTier: {} });
   const sums = {};
   for (const t of tickets) {
     const g = (groups[t.origin || "paper"] ||= blank());
@@ -243,6 +244,12 @@ function trackRecord(tickets) {
     if (t.status === "open") { g.open += 1; continue; }
     const ret = t.outcome && Number.isFinite(t.outcome.return_pct) ? t.outcome.return_pct : null;
     if (ret == null) continue;
+    if (t.risk_tier) {
+      // Risk tiers (paper forever): every tiered ticket is that tier's bet, picked or not.
+      const bySp = (g.byTier[t.specialist] ||= {});
+      const tr = (bySp[t.risk_tier] ||= { trades: 0, wins: 0, doubled: 0, sum: 0 });
+      tr.trades += 1; tr.sum += ret; if (ret > 0) tr.wins += 1; if (t.outcome.result === "target") tr.doubled += 1;
+    }
     const picked = Boolean(t.judge && t.judge.picked);
     if (!picked) {
       g.shadow.trades += 1;
@@ -267,6 +274,12 @@ function trackRecord(tickets) {
     for (const sp of Object.values(g.bySpecialist)) {
       sp.avgReturnPct = Math.round((sp.sum / sp.trades) * 100) / 100;
       delete sp.sum;
+    }
+    for (const bySp of Object.values(g.byTier)) {
+      for (const tr of Object.values(bySp)) {
+        tr.avgReturnPct = Math.round((tr.sum / tr.trades) * 100) / 100;
+        delete tr.sum;
+      }
     }
   }
   return groups;

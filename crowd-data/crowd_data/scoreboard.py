@@ -35,7 +35,7 @@ def _clean(d: dict) -> dict:
 
 
 def build(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict, settings_id: str, specialists: dict,
-          suite: dict | None = None) -> dict:
+          suite: dict | None = None, tier_bt: dict | None = None) -> dict:
     """specialists: {name: bucket} for the specialists listed in config signals.specialists."""
     tier_of = dict(zip(tiers["ticker"], tiers["tier"]))
     lab = labels.assign(tier=labels["ticker"].map(tier_of)) if len(labels) else labels
@@ -60,10 +60,12 @@ def build(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict, settings_id: str
         tickers = sorted(set(tr.get("ticker", [])) | set(te.get("ticker", []))) if len(lab) else []
         out.append({"name": name, "bucket": bucket, "job": specialist_job(b, cfg["labels"]),
                     "odds_engine": engine, "tickers": tickers, "strategies": strategies,
+                    "risk_tiers": [{"tier": k, **_clean(v)} for k, v in (tier_bt or {}).get("buckets", {}).get(bucket, {}).items()] or None,
                     "train": _clean(metrics(tr["return_pct"] if len(tr) else pd.Series(dtype=float))),
                     "test": _clean(metrics(te["return_pct"] if len(te) else pd.Series(dtype=float)))})
     return {"schema": SCHEMA, "paper_only": True, "settings_id": settings_id,
             "min_trades": cfg["data_check"]["strict"]["min_test_trades"],   # fewer test trades = "still learning"
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "test_period": {"from": cfg["split"]["test_start"], "to": cfg["training"]["holdout_start"]},
+            "risk_tier_luck": (tier_bt or {}).get("luck"),
             "specialists": out}

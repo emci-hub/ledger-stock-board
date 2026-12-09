@@ -13,6 +13,7 @@ from crowd_data.config import data_root, load_config  # noqa: E402
 from crowd_data.labels import build_dataset  # noqa: E402
 from crowd_data.train_baseline import evaluate, fire_line, log_trial, to_markdown  # noqa: E402
 from crowd_data import coach, model_suite, scoreboard  # noqa: E402
+from crowd_data.core import risk_tiers  # noqa: E402
 from crowd_data.core.specialists import SPECIALISTS  # noqa: E402
 from crowd_data import data_check  # noqa: E402
 from crowd_data.strategies import REGISTRY  # noqa: E402
@@ -53,8 +54,13 @@ if __name__ == "__main__":
         (reports / "model_suite.md").write_text(model_suite.to_markdown(suite, cfg), encoding="utf-8")
         for b, v in suite.items():
             print(f"model suite {b}: {v['winner']} ({v['why']})")
+    tier_bt = None
+    if risk_tiers.settings(cfg)["enabled"] and len(labels):
+        tier_bt = risk_tiers.backtest(labels, tiers, cfg)
+        (reports / "tier_backtest.md").write_text(risk_tiers.to_markdown(tier_bt, cfg), encoding="utf-8")
+        print(f"risk tiers -> {reports / 'tier_backtest.md'}")
     specs = {n: SPECIALISTS[n].bucket for n in cfg["signals"]["specialists"]}
-    board = scoreboard.build(labels, tiers, cfg, key, specs, suite)
+    board = scoreboard.build(labels, tiers, cfg, key, specs, suite, tier_bt)
     (reports / "scoreboard.json").write_text(json.dumps(board, indent=1), encoding="utf-8")
     lines = coach.facts(results, verdict, suite, coach.trials_so_far(reports / "trial_log.csv"), key,
                         cfg["data_check"]["strict"]["min_test_trades"])

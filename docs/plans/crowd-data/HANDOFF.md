@@ -13,6 +13,7 @@
 | 1g Vendor overlap check + 8c data check | done — fast check 56 passed (3.11) |
 | 1g fix: stocks fetch progress + weekly checkpoint | done — fast check 57 passed (3.11); emci's 2018 download looked frozen with no output |
 | 1g fix: options progress + checkpoint, status.py | done — fast check 60 passed (3.11) |
+| 1i Fast stock prices: Twelve Data main, DoltHub clone backup | done — fast check 79 passed (3.11); DoltHub API ran ~2.5 min per week of data |
 | 1h Claude-proposed strategies a–g | done — fast check 73 passed (3.11); emci said go with recommendations (2026-12-09) |
 
 ## Done
@@ -52,6 +53,13 @@
 - Options download (clone or API) now reads each year in `dolthub.options_progress_days` slices (14), printing a line and saving a checkpoint after each, so Ctrl+C resumes there too. `python crowd-data\status.py` lists finished years, years in progress (with checkpoint date), store counts and the last write time. Read-only, safe while a download runs.
 
 - 1h: the two stubs are replaced by seven **Claude-proposed** (`cp_`) crowd setups, each from published research: a volume breakout, b near 52-week high, c capitulation in an uptrend, d post-earnings drift, e pre-earnings run-up, f call-minus-put IV spread, g put/call volume extreme (contrarian; only where option volume exists, so SPY/QQQ/IWM on free data). Sources are in `crowd_data/strategies.py`. Strategies now get `ctx` (options + earnings for the ticker); the look-ahead test changes future stock, options and earnings for every strategy. DoltHub `when` values checked live: "After market close", "Before market open", or null (counted as same day). emci's originals can be swapped in at any time.
+
+- 1i: `fetch.py stocks` now uses Twelve Data (`sources/twelvedata_stocks.py`): one request per ticker from 2017, `adjust=none` (raw), rolling 8-a-minute window plus a 300/day research budget kept in `raw\twelvedata\usage.json`. Splits and dividends still from DoltHub. DoltHub stays as backup: `stocks-dolthub` (API) or `stocks --clone-dir` (local `dolt clone`, one query per year). Ready-made bulk packages were checked and not used: Stooq's bulk zip is adjusted prices behind a manual download (option strikes need raw), and Kaggle / Hugging Face dumps have unclear licences and are usually yfinance copies (not allowed in Crowd Signal).
+
+- 1i (same day): both stock sources can run at once. Twelve Data is primary (`stocks_primary`); DoltHub always writes `store\stocks_backup\dolthub_stocks\` and only fills the main store where Twelve Data has no file. Files are written temp-then-swap. Each run keeps its own raw split/dividend copy. The DoltHub run's cross-check compares Twelve Data against DoltHub (a vendor is never checked against itself).
+
+## emci checks (chunk 1i)
+`python crowd-data\fetch.py stocks --tickers NVDA` then check the first date printed is 2017 (if Twelve Data's free plan gives less history, use the clone backup).
 
 ## emci checks (chunk 1h)
 After the downloads: `python crowd-data\train.py`. `reports\baseline_results.md` lists results per cp_ strategy and bucket. Expect most to show no edge after costs; that is an honest result, not a bug.

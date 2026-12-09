@@ -20,12 +20,22 @@ python crowd-data\fetch.py lambdaclass
 ```
 SPY, QQQ and IWM, about 1.3 GB. Re-running skips files already downloaded. Raw files stay untouched in `<data_root>\raw\`, with a `manifest.json` (url, size, sha256, time). Clean files go to `<data_root>\store\options\<source>\<TICKER>\<year>.parquet`. Single-stock options come from DoltHub (chunk 1d).
 
-## Download stock prices (chunk 1c)
+## Download stock prices
+Main source: Twelve Data, one request per ticker (about 7 minutes for the whole list). Uses the site's key from the environment, never a file:
 ```
+$env:TWELVE_DATA_API_KEY = "<the site's Twelve Data key>"
 python crowd-data\fetch.py stocks --tickers NVDA
 python crowd-data\fetch.py stocks
 ```
-DoltHub raw daily OHLCV plus split and dividend tables, 2017 onward, about one request a second. Writes `<data_root>\store\stocks\<TICKER>.parquet` with raw and adjusted columns (raw stays because option strikes are unadjusted). Then cross-checks 5 random adjusted closes per ticker against lambdaclass (SPY/QQQ/IWM) or yfinance, check-only, and writes `<data_root>\reports\crosscheck_stocks.csv`. Gaps over 1% are printed.
+Raw prices (strikes are unadjusted) plus split and dividend adjustment from DoltHub's small tables. A daily research budget (`twelvedata.daily_budget`) leaves the site's quota alone; a rerun skips tickers already up to date.
+
+Backup and cross-check: DoltHub. It can run at the same time in a second window. Twelve Data stays the main copy (`stocks_primary` in config); DoltHub keeps its own copy in `store\stocks_backup\dolthub_stocks\`, fills in only tickers Twelve Data doesn't have, and when it finishes it writes `reports\crosscheck_stocks.csv` comparing the two vendors day by day. (Slow over the internet; fast from a local clone.)
+```
+python crowd-data\fetch.py stocks-dolthub
+winget install --id DoltHub.Dolt --exact
+dolt clone --depth 1 post-no-preference/stocks C:\Users\<you>\Desktop\stock\dolt-stocks
+python crowd-data\fetch.py stocks --clone-dir C:\Users\<you>\Desktop\stock\dolt-stocks
+```
 
 ## Earnings dates (chunk 1d)
 ```

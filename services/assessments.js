@@ -129,7 +129,7 @@ async function submitRecord({ credential, agentName, record, reason, now = new D
 }
 
 /** R2 + R5 + R6: only the owner credential promotes a draft, and the promotion is logged in the same batch. */
-async function approveDraft({ credential, draftId, reason, now = new Date() }) {
+async function approveDraft({ credential, draftId, reason, actor = "owner", now = new Date() }) {
   await ensureAssessmentTables();
   if (credential !== "owner") throw new AssessmentError(403, "Only the owner token can approve a draft.");
   const why = cleanReason(reason);
@@ -151,8 +151,8 @@ async function approveDraft({ credential, draftId, reason, now = new Date() }) {
       },
       {
         sql: `INSERT INTO card_change_log (ticker, event, record_id, draft_id, actor, reason, at)
-              VALUES (?, 'draft_approved', last_insert_rowid(), ?, 'owner', ?, ?)`,
-        args: [draft.ticker, draft.id, why, at],
+              VALUES (?, 'draft_approved', last_insert_rowid(), ?, ?, ?, ?)`,
+        args: [draft.ticker, draft.id, actor, why, at],
       },
     ],
     "write"
@@ -179,13 +179,22 @@ async function getLiveRecord(ticker) {
 
 async function listDrafts() {
   await ensureAssessmentTables();
-  return dbAll(
-    `SELECT d.id, d.ticker, d.version, d.author, d.reason, d.recorded_at
+  const rows = await dbAll(
+    `SELECT d.id, d.ticker, d.version, d.author, d.reason, d.recorded_at, d.record_json
        FROM assessment_records d
       WHERE d.status = 'draft'
         AND NOT EXISTS (SELECT 1 FROM assessment_records l WHERE l.from_draft_id = d.id)
       ORDER BY d.recorded_at DESC`
   );
+  return rows.map(({ record_json, ...r }) => {
+    let record = null;
+    try {
+      record = JSON.parse(record_json);
+    } catch {
+      record = null;
+    }
+    return { ...r, record };
+  });
 }
 
 async function history(ticker) {
@@ -197,8 +206,44 @@ async function history(ticker) {
   );
 }
 
+/** Tickers that have at least one live record (the board's universe from the store). */
+async function listLiveTickers() {
+  await ensureAssessmentTables();
+  const rows = await dbAll(`SELECT DISTINCT ticker FROM assessment_records WHERE status = 'live' ORDER BY ticker`);
+  return rows.map((r) => r.ticker);
+}
+
+/**
+ * When the ticker's current state began: the assessedAt (else recorded time) of the
+ * oldest live version in the newest unbroken run of that state. Fact, not judgment.
+ */
+async function stateSince(ticker) {
+  await ensureAssessmentTables();
+  const rows = await dbAll(
+    `SELECT record_json, assessed_at, recorded_at FROM assessment_records
+      WHERE ticker = ? AND status = 'live' ORDER BY version DESC LIMIT ?`,
+    [ticker, RULES.historyLimit]
+  );
+  let since = null;
+  let state = null;
+  for (const row of rows) {
+    let s;
+    try {
+      s = JSON.parse(row.record_json).state;
+    } catch {
+      break;
+    }
+    if (state === null) state = s;
+    if (s !== state) break;
+    since = row.assessed_at || row.recorded_at;
+  }
+  return since;
+}
+
 module.exports = {
   AssessmentError,
+  listLiveTickers,
+  stateSince,
   ensureAssessmentTables,
   submitRecord,
   approveDraft,

@@ -11,6 +11,8 @@ const fixtureDir = path.join(__dirname, "fixtures");
 const codeFiles = [
   ...fs.readdirSync(path.join(root, "lib/faceCard")).map((f) => path.join(root, "lib/faceCard", f)),
   path.join(root, "routes/faceCard.js"),
+  path.join(root, "routes/deskBoard.js"),
+  path.join(root, "services/deskBoard.js"),
 ].filter((f) => fs.existsSync(f) && f.endsWith(".js"));
 
 function needles() {

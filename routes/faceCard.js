@@ -11,7 +11,7 @@ const fs = require("fs");
 const path = require("path");
 const express = require("express");
 
-const { RULES, METHOD_VERSION, STATE, LABELS } = require("../lib/faceCard/constants");
+const { RULES, METHOD_VERSION, STATE, LABELS, UNKNOWN } = require("../lib/faceCard/constants");
 const { computeCard } = require("../lib/faceCard/card");
 const { validateRecord, normalizeTicker } = require("../lib/faceCard/record");
 const { roundPct, roundWhole } = require("../lib/faceCard/score");
@@ -19,6 +19,12 @@ const { currentSessionDate, lastClosedSessionDate, marketDate, marketParts } = r
 const { getLiveRecord } = require("../services/assessments");
 const deskPrices = require("../services/deskPrices");
 const PRICE_RULES = require("../config/deskPrices.json");
+const BOARD = require("../config/deskBoard.json");
+const deskBoard = require("../services/deskBoard");
+
+function boardRankDialOn() {
+  return ON.has(String(process.env[BOARD.liveRankDialEnv] || "").trim().toLowerCase());
+}
 
 function livePricesOn() {
   return ON.has(String(process.env[PRICE_RULES.liveCardPricesDialEnv] || "").trim().toLowerCase());
@@ -79,6 +85,38 @@ async function loadRecord(ticker) {
     if (fx && fx.ticker === ticker) return { record: fx, sample: true, meta: null };
   }
   return null;
+}
+
+/** Every ticker with a record: live DB records, record files, and (dial on) fixtures. */
+async function listRecordTickers() {
+  const { listLiveTickers } = require("../services/assessments");
+  const out = new Set(await listLiveTickers());
+  const fileTickers = (dir, upper) => {
+    try {
+      return fs.readdirSync(path.join(ROOT, dir))
+        .filter((f) => f.endsWith(".json"))
+        .map((f) => normalizeTicker(upper ? f.slice(0, -5).toUpperCase() : f.slice(0, -5)))
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  };
+  fileTickers(RULES.recordsDir, false).forEach((t) => out.add(t));
+  if (showFixtures()) fileTickers(RULES.fixturesDir, true).forEach((t) => out.add(t));
+  return [...out].sort();
+}
+
+/** The price block the card and board both print (value, as-of, delay, Stale, pushed-close stamp). */
+function priceView(record, pushed, { sample, now }) {
+  if (!record.price) return null;
+  const asOf = record.price.asOf || null;
+  const view = {
+    value: record.price.value ?? null,
+    asOf,
+    delayed: Boolean(record.price.delayed),
+    stale: !sample && Boolean(asOf) && marketDate(asOf) < currentSessionDate(now),
+  };
+  return pushed ? { ...view, ...pushed, asOf: null } : view;
 }
 
 function roundRows(rows) {
@@ -188,6 +226,17 @@ router.get("/api/card/:ticker", async (req, res) => {
     const { record, pushed } = applyPushedClose(found.record, history, now);
     const card = buildView(record, { sample: found.sample, now });
     card.recordMeta = found.meta;
+    if (boardRankDialOn() && !found.sample) {
+      // Dial (default off): the header rank comes from the live board, not the record.
+      let rank = null;
+      try {
+        rank = await deskBoard.rankOf(ticker);
+      } catch (err) {
+        console.warn("[GET /api/card] board rank:", err.message);
+      }
+      card.header.boardRank = rank ?? UNKNOWN;
+      card.header.boardRankSource = "board";
+    }
     card.history = history;
     if (pushed) {
       card.price = { ...card.price, ...pushed };
@@ -203,3 +252,7 @@ router.get("/api/card/:ticker", async (req, res) => {
 
 module.exports = router;
 module.exports.buildView = buildView;
+module.exports.loadRecord = loadRecord;
+module.exports.listRecordTickers = listRecordTickers;
+module.exports.applyPushedClose = applyPushedClose;
+module.exports.priceView = priceView;

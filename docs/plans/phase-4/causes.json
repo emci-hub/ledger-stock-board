@@ -1,0 +1,4 @@
+[
+  {"file": "test/fixtures/nvda.json", "test": "test/deskBoard.test.js golden board", "what": "added materialNews (Dec 1 House interview statement) and expect.boardRank / expect.boardChips", "why": "Part 2 §5 board line expects the chip 'material news today'; the record must carry it (P4-6). No existing expected value changed.", "chunk": "4"},
+  {"file": "test/fixtures/tsla.json", "test": "test/deskBoard.test.js golden board", "what": "added expect.boardRank / expect.boardChips", "why": "Part 2 §5: TSLA × SpaceX at #2 in FOUND. No existing expected value changed.", "chunk": "4"}
+]

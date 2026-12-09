@@ -40,6 +40,19 @@
   const apiQs = ["sample", "look"].filter((k) => params.has(k)).map((k) => `${k}=${encodeURIComponent(params.get(k))}`).join("&");
   const withQs = (u) => (apiQs ? `${u}?${apiQs}` : u);
 
+  /* SAMPLE tags: every section, card and row built from preview data says so. Real data stays untagged. */
+  let ticketsSample = false;
+  const TAG = `<span class="ui-pill is-warn sig-sample" title="Made-up preview data, not real results">🧪 SAMPLE</span>`;
+  const tagIf = (on) => (on ? ` ${TAG}` : "");
+  function headTag(id, on) {
+    const h = document.getElementById(id);
+    if (!h) return;
+    h.querySelectorAll(".sig-sample").forEach((x) => x.remove());
+    if (on) h.insertAdjacentHTML("beforeend", TAG);
+    const sec = h.closest("section");
+    if (sec) sec.classList.toggle("sig-is-sample", Boolean(on));
+  }
+
   function meter(label, v, cls) {
     const n = num(v);
     return `<div class="ui-meter ${cls}${n == null ? " is-na" : ""}"><div class="ui-meter-top"><span>${esc(label)}</span><b>${pct(n)}</b></div>
@@ -119,7 +132,7 @@
     return `<div class="ui-rows" style="${cols}">
       <div class="ui-rows-head"><span>Ticker</span><span>Call</span><span>Expiry</span><span>Setup</span><span>Odds</span><span>Why not picked</span></div>
       ${rows.map((t) => `<div class="ui-rows-row">
-        <strong data-label="Ticker" style="font-size:var(--ui-fs-md)">${esc(t.ticker)}</strong>
+        <strong data-label="Ticker" style="font-size:var(--ui-fs-md)">${esc(t.ticker)}${tagIf(ticketsSample)}</strong>
         <span data-label="Call">${callPill(t.call)}${t.judge && t.judge.conflict ? ` <span title="conflict">⚠</span>` : ""}${t.risk_tier ? ` <span title="${esc(t.risk_tier)} risk tier">${TIER_ICON[t.risk_tier] || ""}</span>` : ""}</span>
         <span data-label="Expiry">${specName(t.specialist)}</span>
         <span data-label="Setup">${stratName(t.strategy)}</span>
@@ -146,7 +159,7 @@
     if (!r) return `<div class="ui-empty"><b>No closed tickets yet.</b>The record fills in as tickets close.</div>`;
     const rate = r.trades ? (r.wins / r.trades) * 100 : null;
     const spec = Object.entries(r.bySpecialist || {});
-    return `<div class="ui-card">
+    return `<div class="ui-card${ticketsSample ? " is-sample" : ""}">
       <div class="ui-tiles">
         <div class="ui-tile"><small>Win rate</small><b>${pct(rate)}</b><span>${r.wins} of ${r.trades} picks</span></div>
         <div class="ui-tile ${num(r.avgReturnPct) > 0 ? "is-good" : num(r.avgReturnPct) < 0 ? "is-bad" : ""}"><small>Average after costs</small><b>${signed(r.avgReturnPct)}</b><span>per closed pick</span></div>
@@ -166,7 +179,7 @@
     const NAMES = { breakeven: "Clears breakeven", double: "Doubles" };
     const entries = Object.entries(lines || {});
     if (!entries.length) return `<div class="ui-empty"><b>Not enough closed tickets yet.</b>This fills in once stated chances can be checked.</div>`;
-    return entries.map(([line, rows]) => `<div class="ui-card">
+    return entries.map(([line, rows]) => `<div class="ui-card${ticketsSample ? " is-sample" : ""}">
       <h3>${esc(NAMES[line] || line)}</h3>
       <div class="ui-compare-legend"><span><i style="background:rgba(197,208,224,.55)"></i>Said</span><span><i style="background:var(--accent)"></i>Happened</span></div>
       <div class="ui-compare">${rows.map((r) => `<div class="ui-compare-row">
@@ -182,7 +195,7 @@
     if (!rows.length) return `<div class="ui-empty">None yet.</div>`;
     const shown = rows.slice(0, 6);
     const rest = rows.slice(6, 30);
-    const item = (t) => `<div class="sig-feed-item"><div><strong>${esc(t.ticker)}</strong> ${callPill(t.call)} <span class="ui-muted">· ${esc(t.signal_date)} · ${specName(t.specialist)}</span>
+    const item = (t) => `<div class="sig-feed-item"><div><strong>${esc(t.ticker)}</strong> ${callPill(t.call)}${tagIf(ticketsSample)} <span class="ui-muted">· ${esc(t.signal_date)} · ${specName(t.specialist)}</span>
       ${t.note ? `<q>${esc(t.note)}</q>` : ""}</div><span class="sig-result">${resultText(t.outcome)}</span></div>`;
     return shown.map(item).join("") + (rest.length ? `<details class="ui-details"><summary>${rest.length} more</summary><div class="ui-details-body">${rest.map(item).join("")}</div></details>` : "");
   }
@@ -216,7 +229,7 @@
       const sc = e.scores || null;
       const lv = (live || {})[sp.name];
       const strategies = sp.strategies || [];
-      return `<div class="ui-card">
+      return `<div class="ui-card${board.sample ? " is-sample" : ""}">
         <div class="ui-row-wrap"><h3>⏱ ${specName(sp.name)}</h3>${badge(t, min)}<span class="ui-pill is-info" title="${esc(e.why || "")}">Odds: ${esc(ENGINE[e.name] || e.name || NA)}</span></div>
         <p class="ui-muted">${esc(sp.job || "")}</p>
         ${testTiles(t)}
@@ -240,6 +253,7 @@
   let arenaMode = null;
   let arenaSpec = null;
   const MEDAL = ["🥇", "🥈", "🥉"];
+  let arenaSample = false;
 
   function arenaRows(mode, spec, board, liveTiers) {
     if (mode === "test") {
@@ -294,7 +308,7 @@
     } else if (!darts) {
       call = "YOLO isn't in this record yet, so there's nothing to race.";
     }
-    return `<div class="ui-card"><div class="arena-vs">${vsSide(brain, "brain", brainWins, min)}<div class="arena-mid">VS</div>${vsSide(darts, "darts", dartsWin, min)}</div>
+    return `<div class="ui-card${arenaSample ? " is-sample" : ""}"><div class="arena-vs">${vsSide(brain, "brain", brainWins, min)}<div class="arena-mid">VS</div>${vsSide(darts, "darts", dartsWin, min)}</div>
       ${call ? `<div class="arena-call">${call}</div>` : ""}</div>`;
   }
 
@@ -320,7 +334,7 @@
         num(min) != null && r.n < min ? `<span class="ui-pill is-warn">🌱 Still learning</span>` : "",
         r.verdict && r.verdict !== "still learning" ? `<span class="ui-pill ${TIER_VERDICT[r.verdict] || ""}">${esc(r.verdict)}</span>` : "",
       ].join("");
-      return `<article class="ui-card arena-card${yolo ? " is-yolo" : ""}${i === 0 && r.per != null ? " is-hot" : ""}">
+      return `<article class="ui-card arena-card${arenaSample ? " is-sample" : ""}${yolo ? " is-yolo" : ""}${i === 0 && r.per != null ? " is-hot" : ""}">
         <div class="ui-card-head"><div class="ui-row-wrap"><span class="arena-medal">${MEDAL[i] || `#${i + 1}`}</span>
           <span class="arena-name">${TIER_ICON[r.tier] || ""} ${esc(r.tier)}</span></div></div>
         <div><div class="arena-per ${tone(r.per)}">${signed(r.per)}</div><div class="ui-muted ui-small">per bet after costs · ${esc(r.n)} bets</div></div>
@@ -344,6 +358,7 @@
     const modes = [testSpecs.length ? "test" : null, liveSpecs.length ? "live" : null].filter(Boolean);
     if (!modes.length) {
       $("arena-controls").innerHTML = "";
+      headTag("h-arena", false);
       $("arena").innerHTML = `<div class="ui-empty"><b>No tier bets yet.</b>The arena fills in once the research PC pushes a scoreboard with risk tiers, or tiered paper bets close.</div>`;
       return;
     }
@@ -354,10 +369,12 @@
     const luck = (board && board.risk_tier_luck) || null;
     const min = num(luck && luck.min_trades) ?? num(board && board.min_trades);
     const rows = arenaRows(arenaMode, arenaSpec, board, liveTiers);
+    arenaSample = arenaMode === "test" ? Boolean(board && board.sample) : ticketsSample;
+    headTag("h-arena", arenaSample);
     const label = arenaMode === "test"
       ? `<span class="ui-pill">📚 Test years ${esc(((board && board.test_period) || {}).from || NA)} to ${esc(((board && board.test_period) || {}).to || NA)}</span>`
       : `<span class="ui-pill is-ok">📝 Live paper, closed bets only</span>`;
-    $("arena").innerHTML = `<div class="ui-row-wrap">${label}<span class="ui-pill is-info">⏱ ${specName(arenaSpec)}</span>${board && board.sample ? `<span class="ui-pill is-warn">🧪 SAMPLE</span>` : ""}</div>
+    $("arena").innerHTML = `<div class="ui-row-wrap">${label}<span class="ui-pill is-info">⏱ ${specName(arenaSpec)}</span>${arenaSample ? TAG : ""}</div>
       ${arenaVs(rows, arenaMode, min)}
       ${arenaBoard(rows, arenaMode, min)}
       <p class="ui-muted ui-small">Ranked by profit per bet after costs. Same-size paper bets, never real money. ${arenaMode === "test" && luck
@@ -434,6 +451,9 @@
       : `<span class="ui-pill is-ok">📝 Paper only</span>`;
     const tickets = data.tickets || [];
     ticketsCache = tickets;
+    ticketsSample = Boolean(data.sample);
+    ["h-picks", "h-others", "h-record", "h-honest", "h-results"].forEach((id) => headTag(id, ticketsSample));
+    headTag("h-board", Boolean(summaryCache.scoreboard && summaryCache.scoreboard.sample));
     const latest = run ? tickets.filter((t) => t.signal_date === run.asOf && (t.origin || "paper") === (run.origin || "paper")) : [];
     const picks = latest.filter((t) => t.judge && t.judge.picked);
     const others = latest.filter((t) => !(t.judge && t.judge.picked));

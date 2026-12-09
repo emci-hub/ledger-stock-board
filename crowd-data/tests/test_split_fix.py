@@ -190,3 +190,31 @@ def test_spinoff_already_in_the_vendor_adjustment_is_not_applied_twice():
                               {"child": "SNDK", "ratio": 1 / 3, "ex_date": "2025-02-24"},
                               CFG["adjust"]["spinoff_search_days"])
     assert s is None and "already" in note
+
+
+def test_twelve_data_spinoff_step_adjusts_price_not_volume():
+    """Real run 2026-12-09: Twelve Data's split series had WDC x1.323 on 2025-02-24 (SanDisk spin-off)."""
+    raw, by_splits, by_all = td_frames(WDC, [1.323, 1.323, 1.323, 1, 1])
+    factors, notes = factors_from_adjusted(raw, by_splits, by_all, STEP, CFG["adjust"]["split_ratio_max_denominator"],
+                                           CFG["adjust"]["split_ratio_tolerance_pct"])
+    assert (factors["split_factor"] == 1.0).all()                             # volume untouched
+    assert factors["div_factor"].iloc[0] == pytest.approx(1 / 1.323, rel=1e-4)
+    assert "spin-off" in notes[0] and "2025-02-24" in notes[0]
+
+
+@pytest.mark.parametrize("r,is_split", [(20, True), (0.1, True), (1.5, True), (8, True),
+                                        (1.323, False), (1.973, False), (1.335, False), (1.086, False), (1.806, False)])
+def test_split_ratio_check_on_the_real_events(r, is_split):
+    from crowd_data.adjust import is_split_ratio
+    a = CFG["adjust"]
+    assert is_split_ratio(r, a["split_ratio_max_denominator"], a["split_ratio_tolerance_pct"]) is is_split
+
+
+def test_config_spinoff_is_not_applied_again_when_twelve_data_has_it(tmp_path):
+    from crowd_data.adjust import apply_spinoffs
+    parent = store_frame(WDC, div=[1 / 1.323] * 3 + [1.0, 1.0])
+    write_store(tmp_path, {"WDC": parent, "SNDK": store_frame(SNDK)})
+    notes = apply_spinoffs(tmp_path, {"WDC": CFG["adjust"]["spinoffs"]["WDC"]}, CFG["adjust"]["spinoff_search_days"],
+                           log=lambda *_: None)
+    assert "already" in notes["WDC"][0]
+    assert (pd.read_parquet(tmp_path / "WDC.parquet")["spinoff_factor"] == 1).all()

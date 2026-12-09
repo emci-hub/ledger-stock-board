@@ -161,6 +161,10 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - A store file that starts before its ticker's override is redone from the saved raw files on the next `fetch.py stocks` (no credits while raw is fresh), so adding an override later needs no --force.
 - emci checks: after the next stocks run, VRT/CIFR/BBAI store files start on those dates.
 
+## Quiet daily run (1q, 2026-12-09)
+- daily_run.ps1 is silent when all is well. On a failure it writes a Desktop note (`CROWD SIGNAL - daily run FAILED.txt`, which the next good run deletes) and pushes a run with no tickets plus `health.run_failed` (`push_signals.py --failed STEP --reason ...`); /signals shows a red banner for it. It reads user-level variables itself, so a hidden S4U task works. `setup_schedule.ps1` (admin, once) does the whole setup: user variables (hidden prompt for a missing key), venv check, S4U task, `-Test`, `-Uninstall`, `-Push`.
+- emci scheduled it with a yes on 2026-12-09: weekdays 6 PM, dry run (no -Push) until training looks good, no -OptionsCloneDir until `dolt pull` on a --depth 1 clone is confirmed.
+
 ## Stricter data check (1r, 2026-12-09)
 - First real train.py (ETFs only): BUY. That was premature. Triggers 2–5 fired because single-stock options weren't loaded yet. Trigger 1 fired on noise (test AUC 0.47 → 0.50, a coin flip). The edge counted any positive test row, including rows with 4–16 trades.
 - Dial `data_check.strict` (default off): an edge row needs `min_test_trades` (50) and, if `require_train_profit`, a profit for the same strategy/bucket/model in the train years. "Still learning" only counts once test AUC ≥ `learning_curve_min_auc` (0.52). data_check.md now lists each edge row with its n (always on, display only).

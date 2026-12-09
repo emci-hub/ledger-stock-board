@@ -258,3 +258,4 @@ signals:
     endpoint: "/api/signals/sync"
     token_env: CROWD_SIGNAL_SYNC_TOKEN    # read from the environment, never stored
     timeout_seconds: 60
+    failure_reason_max_chars: 300   # a failed daily run's note on /signals is cut to this length

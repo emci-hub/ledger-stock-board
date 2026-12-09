@@ -40,7 +40,7 @@ git checkout origin/claude/crowd-data-plan
 .venv-crowd\Scripts\Activate.ps1
 python crowd-data\fetch.py stocks --tickers NVDA
 ```
-Expect `NVDA: ... days 2017-... to 2026-...` and a cross-check line with 0 flags. Then the full list: `python crowd-data\fetch.py stocks` (about 85 tickers, a few minutes).
+Expect `ohlcv 2017: ...` lines per year, then `NVDA: ... days 2017-... to 2026-...` and a cross-check line with 0 flags. It walks 2017 to today one week at a time (about 500 requests, 10–15 minutes) whatever the ticker count, so run the full list right away: `python crowd-data\fetch.py stocks`. A re-run skips finished years.
 
 ## emci checks (chunk 1b)
 In `crowd-work`, PowerShell:

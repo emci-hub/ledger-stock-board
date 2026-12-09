@@ -119,6 +119,10 @@ Before any work, re-read docs/stock-desk-handoff.md. It is the source of truth; 
 - Owner token (`ASSESSMENT_OWNER_TOKEN`) writes live records and is the only thing that approves a draft. Agent token (`ASSESSMENT_AGENT_TOKEN`) only creates drafts. Author comes from the token, never the body.
 - The card reads the newest live record; drafts never render. Decisions D1–D12 and the F2 status: `docs/plans/phase-2/PLAN.md`.
 
+### Prices + chart (Phase 3) — `services/deskPrices.js`, `routes/deskPrices.js`, `public/stock-chart.js`
+- EOD closes are pushed from emci's PC (`scripts/push_desk_prices.py`, yfinance) to `POST /api/desk/prices` (`DESK_PRICE_TOKEN`). The server never runs yfinance. Own table `desk_price_closes` with a `source` column.
+- Dial `DESK_LIVE_PRICES` (default off) lets a pushed close price the card. The chart draws only numeric bands the record gives.
+
 ## Rules that don't change
 1. Real data or a clear "unavailable" label — never an AI-guessed number presented as real.
 2. Plain-English first; jargon behind tap-to-reveal, one shared glossary file.

@@ -66,13 +66,16 @@
 
   function chart(c) {
     var ch = c.chart;
+    var svg = window.drawFaceCardChart ? window.drawFaceCardChart(c) : null;
+    var src = c.history && c.history.source
+      ? "History: " + c.history.sourceLabel + ", " + c.history.closes.length + " daily closes."
+      : "History: recorded points only (no pushed closes yet).";
     return section("Chart", [
-      el("p", { cls: "muted", text: ch.note }),
-      el("p", { text: "Pre-story anchor " + money(ch.anchor) + " · trough " + money(ch.trough) }),
+      svg || el("p", { cls: "muted", text: "Not enough numbers to draw yet." }),
+      el("p", { cls: "muted", text: src + " Scenario chances are the record's stated odds (judgment)." }),
       el("ul", null, ch.branches.map(function (b) {
         return el("li", { text: b.name + ": " + b.priceBand + " · " + b.chance + (b.leg ? " (leg " + b.leg + " on the climb)" : "") });
       })),
-      el("p", { cls: "muted", text: "Dates: " + ch.dates.map(function (d) { return (d.date || "") + " " + d.label; }).join(" · ") }),
     ]);
   }
 
@@ -131,7 +134,7 @@
   function footer(c) {
     var f = c.footer;
     var kids = [
-      "Card " + f.cardVersion + " · as of " + when(f.asOf),
+      "Card " + f.cardVersion + " · as of " + (f.closeDate ? f.closeDate + " close (" + f.source + ")" : when(f.asOf)),
       f.delayedBadge ? el("span", { cls: "badge", text: f.delayedBadge }) : null,
       c.price && c.price.stale ? el("span", { cls: "badge stale", text: "Stale" }) : null,
       f.expiry ? " · grade " + f.expiry : null,

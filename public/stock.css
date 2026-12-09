@@ -26,3 +26,16 @@
 .muted { color: var(--muted, #8b9bb4); }
 .badge { display: inline-block; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #7c2d12; color: #fed7aa; margin-left: 6px; }
 .stale { background: #7f1d1d; color: #fecaca; }
+.fc-chart { width: 100%; height: auto; display: block; }
+.fc-chart .proj-bg { fill: rgba(59,130,246,.06); }
+.fc-chart .hist { fill: none; stroke: #e6edf6; stroke-width: 2; }
+.fc-chart .anchor { stroke: #fbbf24; stroke-dasharray: 6 5; stroke-width: 1.5; }
+.fc-chart .now { fill: #3b82f6; }
+.fc-chart .branch { fill: none; stroke-width: 2; stroke-dasharray: 3 3; }
+.fc-chart .band { opacity: .55; }
+.fc-chart .b0 { stroke: #22c55e; fill: #22c55e; } .fc-chart path.b0 { fill: none; }
+.fc-chart .b1 { stroke: #eab308; fill: #eab308; } .fc-chart path.b1 { fill: none; }
+.fc-chart .b2 { stroke: #ef4444; fill: #ef4444; } .fc-chart path.b2 { fill: none; }
+.fc-chart .tick { stroke: rgba(255,255,255,.08); }
+.fc-chart .lbl { font-size: 11px; fill: #cbd5e1; }
+.fc-chart .lbl.muted { fill: #8b9bb4; }

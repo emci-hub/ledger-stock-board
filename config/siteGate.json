@@ -33,6 +33,7 @@
     "saltBytes": 16
   },
   "tokenPathPrefixes": [
-    "/api/assessments"
+    "/api/assessments",
+    "/api/desk"
   ]
 }

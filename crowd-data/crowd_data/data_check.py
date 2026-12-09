@@ -64,7 +64,15 @@ def decide(checks: dict, labels: pd.DataFrame, results: pd.DataFrame, tiers: pd.
     gaps = [t for t, v in checks.items() if (v["stock"].get("missing_pct") or 0) > c["max_missing_pct"]
             or any(o.get("crossed_pct", 0) + o.get("bid0_pct", 0) > c["max_missing_pct"] for o in v["options"].values())]
     if gaps:
-        reasons.append(f"4. quality gaps in {len(gaps)} tickers: {', '.join(sorted(gaps)[:10])}")
+        def why(t):
+            v = checks[t]
+            bits = [f"stock {v['stock'].get('missing_pct')}% days missing"] if (v["stock"].get("missing_pct") or 0) > c["max_missing_pct"] else []
+            bits += [f"{src} zero-bid {o.get('bid0_pct', 0)}% crossed {o.get('crossed_pct', 0)}%"
+                     + (f" (strikes within {o['quality_near_money_pct']}%)" if o.get("quality_near_money_pct") is not None else " (all strikes)")
+                     for src, o in v["options"].items() if o.get("crossed_pct", 0) + o.get("bid0_pct", 0) > c["max_missing_pct"]]
+            return f"{t} [{'; '.join(bits)}]"
+        reasons.append(f"4. quality gaps in {len(gaps)} tickers: {', '.join(why(t) for t in sorted(gaps)[:5])}"
+                       + (f" and {len(gaps) - 5} more" if len(gaps) > 5 else ""))
 
     holdout = pd.Timestamp(cfg["training"]["holdout_start"])
     covered = [t for t in map_tickers if any(o.get("last") and pd.Timestamp(o["last"]) >= holdout
@@ -81,11 +89,19 @@ def decide(checks: dict, labels: pd.DataFrame, results: pd.DataFrame, tiers: pd.
             pos = _strict_edge(pos, results, c["strict"])
             info.append(f"strict edge rule on: needs >= {c['strict']['min_test_trades']} test trades"
                         + (" and a profit in the train years too" if c["strict"]["require_train_profit"] else ""))
+        alpha = c["strict"].get("multiple_testing_alpha") if strict else None
+        borderline = pd.DataFrame()
+        if alpha and not pos.empty:
+            pos, borderline = _multiple_testing(pos, t, c["strict"]["min_test_trades"], alpha, info)
         edge = not pos.empty
         for _, r in pos.sort_values("expectancy_pct", ascending=False).iterrows():
             parts = [str(r[k]) for k in ("strategy", "bucket", "model") if k in r and pd.notna(r[k])]
             n = f", n={int(r['n'])}" if "n" in r and pd.notna(r["n"]) else ""
             info.append(f"edge row: {' / '.join(parts) or 'row'}: {r['expectancy_pct']:+.2f}% per trade{n}")
+        if not edge and not borderline.empty:
+            return {"verdict": "NOT YET", "triggers": reasons, "info": info, "edge_after_costs": False,
+                    "lead": ("A possible edge clears the plain bar but not the bar for the number of rows tried. "
+                             "Don't spend yet: collect more unseen trades (paper or more free history) and re-check.")}
     if not edge:
         verdict = "DON'T BUY"
         lead = "No specialist shows an edge after costs on the free data (kill criterion 1). More history is not bought to rescue it."
@@ -94,6 +110,22 @@ def decide(checks: dict, labels: pd.DataFrame, results: pd.DataFrame, tiers: pd.
     else:
         verdict, lead = "DON'T BUY", "Edge seen, and the free data is enough: no trigger fired."
     return {"verdict": verdict, "lead": lead, "triggers": reasons, "info": info, "edge_after_costs": edge}
+
+
+def _multiple_testing(pos: pd.DataFrame, tested: pd.DataFrame, min_n: int, alpha: float, info: list):
+    """Split positive rows into (survive Bonferroni over every test row tried, only clear the plain bar).
+    t = average return / (spread of returns / sqrt(n)). Rows without a spread can't be tested: borderline."""
+    from scipy.stats import norm
+    m = int((tested["n"] >= min_n).sum()) if "n" in tested else len(tested)
+    m = max(m, 1)
+    z_plain, z_bonf = norm.ppf(1 - alpha / 2), norm.ppf(1 - alpha / (2 * m))
+    std = pos["std_pct"] if "std_pct" in pos else pd.Series(np.nan, index=pos.index)
+    tstat = pos["expectancy_pct"] / (std / np.sqrt(pos["n"]))
+    info.append(f"luck bar: {m} test rows tried, so an edge needs t >= {z_bonf:.2f} (plain bar {z_plain:.2f})")
+    for (_, r), tv in zip(pos.iterrows(), tstat):
+        parts = " / ".join(str(r[k]) for k in ("strategy", "bucket", "model") if k in r)
+        info.append(f"t-check: {parts}: t = {tv:.2f}" if pd.notna(tv) else f"t-check: {parts}: no spread recorded")
+    return pos[tstat >= z_bonf], pos[(tstat >= z_plain) & ~(tstat >= z_bonf) | tstat.isna()]
 
 
 def _strict_edge(pos: pd.DataFrame, results: pd.DataFrame, sc: dict) -> pd.DataFrame:

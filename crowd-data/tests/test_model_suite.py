@@ -110,3 +110,15 @@ def test_feature_missing_everywhere_does_not_crash_any_model():
     assert (res["model"] == "gradient_boosting").any()
     suite = model_suite.run(lab, TIERS, cfg_on())
     assert all(b["engines"] for b in suite.values())
+
+
+def test_expected_value_take_rule_takes_low_chance_high_payoff_signals():
+    from crowd_data.train_baseline import take_mask
+    cfg = copy.deepcopy(CFG)
+    p = np.array([0.30, 0.40, 0.55])
+    assert take_mask(p, cfg, (100.0, -45.0)).tolist() == [False, False, True]          # default: chance >= 0.5
+    cfg["model"]["take_rule"] = "expected_value"
+    assert take_mask(p, cfg, (100.0, -45.0)).tolist() == [False, True, True]           # 0.4x100 - 0.6x45 = +13
+    assert not take_mask(p, cfg, None).any()                                            # no history: take nothing
+    suite = model_suite.run(synth_labels(n=2000, signal=1.0), TIERS, {**cfg_on(), "model": {**cfg_on()["model"], "take_rule": "expected_value"}})
+    assert any(e["taken_n"] for b in suite.values() for e in b["engines"].values())

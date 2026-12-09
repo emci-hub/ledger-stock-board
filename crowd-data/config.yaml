@@ -151,6 +151,9 @@ checks:
   calendar: XNYS                  # NYSE trading days
   calendar_start: "2016-01-01"
   stale_quote_days: 5             # same bid and ask on the same contract this many trading days in a row = stale
+  quality_near_money_pct: null    # dial (off = all strikes). A number = count zero bids / crossed quotes only for
+                                  # strikes within this % of the stock price: far-out strikes with no bid are normal
+                                  # market structure, not bad data, and the labels never trade them (coach round 1)
 
 # ---- Chunk 1f: training scaffold. No result from this is a claim until Phase 2's gate. ----
 strategies:
@@ -185,6 +188,10 @@ split:
 model:
   random_seed: 7
   take_threshold: 0.5           # meta-label: take a rule signal only when the model's win chance >= this
+  take_rule: probability       # dial: probability = take when win chance >= take_threshold (default);
+                                #   expected_value = take when chance x avg win + (1 - chance) x avg loss > take_min_expected_pct,
+                                #   with avg win/loss from the training rows of that setup (coach round 1)
+  take_min_expected_pct: 0.0
   min_rows: 30                  # fewer labelled rows than this in a group: no model, reported as too thin
   recency_weighting:            # emci 2026-12-09: recent years should count more. Dial, default off.
     enabled: false              # true = also train each model with recent signals weighted up; the unweighted
@@ -243,6 +250,8 @@ data_check:                      # PROJECT_CONTEXT section 8c: when to spend the
     min_test_trades: 50          # an edge row needs at least this many trades in the test years
     require_train_profit: true   # ...and the same strategy/bucket/model must also make money in the train years
     learning_curve_min_auc: 0.52 # "still learning" only counts when the model already beats a coin flip (0.5)
+    multiple_testing_alpha: null # dial (off). A number (e.g. 0.05) = an edge row must also clear a Bonferroni bar
+                                 # over every test row tried; a row that only clears the plain bar = NOT YET (coach round 1)
 
 # ---- Core engine: daily signal run, tickets, judge (PROJECT_CONTEXT sections 2, 2c, 4b, 8b) ----
 signals:

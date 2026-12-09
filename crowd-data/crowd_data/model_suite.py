@@ -26,7 +26,7 @@ from sklearn.model_selection import TimeSeriesSplit
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .train_baseline import FEATURES, boosting, metrics
+from .train_baseline import FEATURES, boosting, metrics, take_mask, win_loss
 
 COUNTED = ("counted", "counted_shrunk")
 
@@ -124,9 +124,9 @@ def ece(p: np.ndarray, y: np.ndarray, bins: int) -> float:
                      for b in range(bins) if (idx == b).any()) / len(p))
 
 
-def score(p: np.ndarray, y: np.ndarray, returns: pd.Series, cfg: dict) -> dict:
+def score(p: np.ndarray, y: np.ndarray, returns: pd.Series, cfg: dict, take: np.ndarray | None = None) -> dict:
     s = cfg["model"]["suite"]
-    take = p >= cfg["model"]["take_threshold"]
+    take = p >= cfg["model"]["take_threshold"] if take is None else take
     out = {"n": int(len(y)), "brier": round(float(brier_score_loss(y, p)), 4),
            "log_loss": round(float(log_loss(y, p, labels=[0, 1])), 4),
            "auc": round(float(roc_auc_score(y, p)), 4) if len(set(y)) == 2 else None,
@@ -146,6 +146,7 @@ def run(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> dict:
     for bucket in cfg["labels"]["buckets"]:
         d = df[df["bucket"] == bucket]
         preds = {e: [] for e in COUNTED + tuple(s["models"])}
+        takes = {e: [] for e in preds}
         ys, rets, fold_names = [], [], []
         for start, tr, te in folds(d, cfg):
             fold_names.append(str(start.date()))
@@ -155,12 +156,18 @@ def run(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> dict:
             preds["counted_shrunk"].append(_counted(tr, te, cfg, shrink=True))
             for name in s["models"]:
                 preds[name].append(_fit_predict(name, tr, te, strategies, cfg))
+            wl = {st: win_loss(g["return_pct"]) for st, g in tr.groupby("strategy")}
+            bucket_wl = win_loss(tr["return_pct"])
+            for e in preds:                       # take rule per signal, avg win/loss from its setup's training rows
+                p = preds[e][-1]
+                takes[e].append(np.concatenate([take_mask(p[i:i + 1], cfg, wl.get(st) or bucket_wl)
+                                                for i, st in enumerate(te["strategy"])]) if len(te) else np.array([], bool))
         if not ys:
             out[bucket] = {"engines": {}, "winner": "counted", "folds": [],
                            "why": "too few labelled signals for a walk-forward test: counted odds stay"}
             continue
         y, r = np.concatenate(ys), pd.concat(rets).reset_index(drop=True)
-        engines = {e: score(np.concatenate(p), y, r, cfg) for e, p in preds.items()}
+        engines = {e: score(np.concatenate(p), y, r, cfg, np.concatenate(takes[e])) for e, p in preds.items()}
         base = min(COUNTED, key=lambda e: engines[e]["brier"])
         best = min(engines, key=lambda e: engines[e]["brier"])
         skill = 1 - engines[best]["brier"] / engines[base]["brier"]

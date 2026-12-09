@@ -59,7 +59,7 @@ def send(cfg: dict, doc: dict) -> int:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--date", default=str(date.today()))
+    ap.add_argument("--date", default=str(date.today()), help="YYYY-MM-DD, or 'latest' = newest saved run")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--failed", metavar="STEP", help="report that the daily run failed at STEP (no tickets sent)")
     ap.add_argument("--reason", default="")
@@ -78,6 +78,11 @@ def main():
         sys.exit(0 if send(cfg, doc) < 300 else 1)
     if a.failed:
         sys.exit(0 if send(cfg, failure_payload(cfg, a.date, a.failed, a.reason)) < 300 else 1)
+    if a.date == "latest":                      # the newest run signal_run.py wrote (pairs with --date latest)
+        runs = sorted((data_root(cfg) / "signals" / "runs").glob("*.json"))
+        if not runs:
+            sys.exit("no signal runs yet: run signal_run.py first")
+        a.date = runs[-1].stem
     doc = build_payload(data_root(cfg), a.date)
     errs = [f"{t.get('id')}: {e}" for t in doc.get("tickets", []) for e in validate(t)]
     if errs:

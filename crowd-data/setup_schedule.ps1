@@ -3,6 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_schedule.ps1            (install / update)
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_schedule.ps1 -Test      (install + run once now)
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_schedule.ps1 -Uninstall (remove the task)
+# Go live (paper): add -Push -OptionsCloneDir <your dolt options clone> -Test
 # What it does: saves CROWD_DATA_ROOT and the keys as user variables (asks, hidden, only for a missing key;
 # never prints one), checks the venv, and registers daily_run.ps1 as a hidden task (no window, runs whether or
 # not you're logged in). It is quiet unless a run fails: then a Desktop note + a red banner on /signals.
@@ -13,6 +14,7 @@ param(
     [string]$At = "6:00PM",
     [string]$TaskName = "Crowd Signal daily",
     [switch]$Push,
+    [string]$OptionsCloneDir = "",
     [switch]$Test,
     [switch]$Uninstall
 )
@@ -81,6 +83,13 @@ Say "OK  python: $python" Green
 # 4. The hidden weekday task.
 $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$runner`" -Python `"$python`""
 if ($Push) { $arg += " -Push" }
+if ($OptionsCloneDir) {
+    if (-not (Test-Path (Join-Path $OptionsCloneDir ".dolt"))) {
+        Say "Not a dolt clone: $OptionsCloneDir" Red
+        exit 1
+    }
+    $arg += " -OptionsCloneDir `"$OptionsCloneDir`""
+}
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arg -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday -At $At
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 3) `
@@ -88,7 +97,8 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Limited
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
     -Principal $principal -Force | Out-Null
-$mode = if ($Push) { "sends picks to /signals" } else { "dry run: nothing sent to /signals" }
+$mode = if ($Push) { "sends picks + scoreboard to /signals" } else { "dry run: nothing sent to /signals" }
+if ($OptionsCloneDir) { $mode += ", updates options from the dolt clone" } else { $mode += ", NO options update (picks go stale)" }
 Say "OK  task '$TaskName' set: weekdays at $At, hidden, $mode" Green
 
 if (-not $Test) {

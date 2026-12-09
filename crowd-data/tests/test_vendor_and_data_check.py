@@ -75,3 +75,22 @@ def test_strict_dial_needs_enough_trades_and_a_train_profit():
     results.loc[1, "expectancy_pct"] = -5.0                                                       # lost in train years
     d = data_check.decide({}, labels, results, tiers, 0, ["A"], cfg)
     assert d["verdict"] == "DON'T BUY" and any("strict edge rule" in i for i in d["info"])
+
+
+def test_multiple_testing_bar_turns_a_borderline_edge_into_not_yet():
+    import copy
+    labels = labelled(400)
+    tiers = pd.DataFrame({"ticker": ["A", "B"], "tier": ["FULL", "PARTIAL"]})
+    cfg = copy.deepcopy(CFG)
+    cfg["data_check"]["strict"].update(enabled=True, multiple_testing_alpha=0.05)
+    n = cfg["data_check"]["strict"]["min_test_trades"]
+    rows = []
+    for i in range(14):                                   # 14 rows tried; one looks good at t ~ 2.7
+        mean = 21.5 if i == 0 else -5.0
+        rows += [{"strategy": f"s{i}", "bucket": "b", "model": "m", "set": "test_FULL", "n": n, "expectancy_pct": mean,
+                  "std_pct": 21.5 / 2.7 * np.sqrt(n)},
+                 {"strategy": f"s{i}", "bucket": "b", "model": "m", "set": "train_FULL", "n": 200, "expectancy_pct": 3.0}]
+    d = data_check.decide({}, labels, pd.DataFrame(rows), tiers, 0, ["A"], cfg)
+    assert d["verdict"] == "NOT YET" and any("luck bar: 14 test rows" in i for i in d["info"])
+    rows[0]["std_pct"] = 21.5 / 4.0 * np.sqrt(n)          # same edge, much steadier: survives the bar
+    assert data_check.decide({}, labels, pd.DataFrame(rows), tiers, 0, ["A"], cfg)["verdict"] == "BUY"

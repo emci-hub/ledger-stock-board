@@ -255,22 +255,26 @@ def refresh_watchlist():
 
 def main():
     refresh_watchlist()
-    st, txt = http("GET", "/api/paper")
+    # The site is behind a login now; the paper token also opens GET /api/paper.
+    try:
+        token = open(os.path.expanduser("~/.secrets/paper_sync_token")).read().strip()
+    except OSError:
+        token = None  # --dry-run without a token still builds the document
+    st, txt = http("GET", "/api/paper", None, token)
     if st is None or (st and st >= 500):
-        time.sleep(60); st, txt = http("GET", "/api/paper")
+        time.sleep(60); st, txt = http("GET", "/api/paper", None, token)
     prev = json.loads(txt) if st == 200 else None
     doc = build(prev)
     body = json.dumps(doc).encode()
     if "--dry-run" in sys.argv:
         print(json.dumps(doc, indent=1)[:4000]); return
-    token = open(os.path.expanduser("~/.secrets/paper_sync_token")).read().strip()
     st, txt = http("POST", "/api/paper/sync", body, token)
     if st is None or st in (502, 503, 504):
         print(f"POST got {st}; site may be asleep, retrying in 60s"); time.sleep(60)
         st, txt = http("POST", "/api/paper/sync", body, token)
     print("POST", st, txt[:300])
     if st != 201: sys.exit(1)
-    g, gt = http("GET", "/api/paper")
+    g, gt = http("GET", "/api/paper", None, token)
     live = json.loads(gt) if g == 200 else {}
     print("GET", g, "meta", live.get("meta"))
     for a in live.get("accounts", []):

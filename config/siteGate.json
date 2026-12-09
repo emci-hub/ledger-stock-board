@@ -1,0 +1,10 @@
+{
+  "_note": "Site login gate settings (Stock Desk chunk 1a). Secrets never live here: they are env vars on Render.",
+  "cookieName": "ledger_session",
+  "sessionHours": { "family": 720, "owner": 168 },
+  "loginThrottle": { "windowMinutes": 15, "maxAttempts": 10 },
+  "allowedOrigins": ["https://stocks.emgens.com"],
+  "openPaths": ["/healthz", "/login", "/logout"],
+  "ownerPathPrefixes": ["/signals", "/api/signals", "/dev-status", "/api/dev/", "/api/admin/", "/api/discovery/run"],
+  "scrypt": { "N": 16384, "r": 8, "p": 1, "keyLen": 64, "saltBytes": 16 }
+}

@@ -144,6 +144,47 @@ async function prefetchBoardNewsAndPrices(tickers, options = {}) {
 }
 
 /**
+ * Price-only pull for a ticker list (Stock Desk chunk 1a). One Twelve Data
+ * batch, written into the cache + price_history_log exactly like the price
+ * half of prefetchBoardNewsAndPrices. No news, no AI. Runs whether AI is on
+ * or off. Call inside runWithBudget() so the quota reserve applies.
+ */
+async function prefetchBoardPrices(tickers, options = {}) {
+  const list = (Array.isArray(tickers) ? tickers : [])
+    .map((t) => String(t || "").trim().toUpperCase())
+    .filter(Boolean);
+
+  const priceTickers = [];
+  for (const t of list) {
+    const entry = await getStockCacheEntry(t);
+    if (options.force || !isPriceFresh(entry?.data)) priceTickers.push(t);
+  }
+
+  let httpCalls = 0;
+  let twelveCredits = 0;
+  let priceWritten = 0;
+  const missing = [];
+
+  if (priceTickers.length) {
+    const { byTicker, httpCalls: tdHttp, credits } =
+      await getPriceHistoryFromTwelveDataBatch(priceTickers);
+    httpCalls += Number(tdHttp || 0);
+    twelveCredits += Number(credits || 0);
+    for (const t of priceTickers) {
+      const quote = byTicker[t];
+      if (quote && (await applyQuoteToCache(t, quote))) priceWritten += 1;
+      else missing.push(t);
+    }
+  }
+
+  const summary = { tickers: list.length, priceTickers, priceWritten, missing, httpCalls, twelveCredits };
+  console.log(
+    `[boardBatchPrefetch] price-only — ${priceWritten}/${priceTickers.length} written · TD http=${httpCalls} credits=${twelveCredits}`
+  );
+  return summary;
+}
+
+/**
  * Structural before/after HTTP call counts for a cold top-N board refresh
  * (news + price only — ignores target/earnings/peers/Gemini).
  */
@@ -174,6 +215,7 @@ function estimateBoardBatchCallSavings(tickerCount = 15) {
 }
 
 module.exports = {
+  prefetchBoardPrices,
   prefetchBoardNewsAndPrices,
   estimateBoardBatchCallSavings,
   applyNewsCombinedToCache,

@@ -33,8 +33,8 @@ A fixed two-week paper test (Oct 15–29, 2026, pretend money, **never real trad
 **Endpoints**
 | Route | Auth | What it does |
 |---|---|---|
-| `GET /api/paper` | public | Latest snapshot, plus a `meta` block (`snapshotId`, `receivedAt`, `source`, `docHash`). 404 before the first sync. |
-| `GET /api/paper/history?limit=30` | public | Snapshot metadata only, newest first — no documents. |
+| `GET /api/paper` | site login, or `Bearer $PAPER_SYNC_TOKEN` | Latest snapshot, plus a `meta` block (`snapshotId`, `receivedAt`, `source`, `docHash`). 404 before the first sync. |
+| `GET /api/paper/history?limit=30` | site login | Snapshot metadata only, newest first — no documents. |
 | `POST /api/paper/sync` | `Authorization: Bearer $PAPER_SYNC_TOKEN` | Stores one snapshot as the new latest. Older rows stay as the history (rolling 500). |
 
 `POST /api/paper/sync` answers **401** without a valid token (compared timing-safely after hashing both sides), **503** when `PAPER_SYNC_TOKEN` is unset — an unset env var closes the endpoint, it never opens it — **400** with a `fields` array when the document shape is wrong, and **201** with `{ok, receivedAt, updatedAt, day, accounts, docHash, unchanged}` on success.
@@ -93,6 +93,27 @@ While paused:
 
 To resume: set `AI_ENABLED=1` on Render and redeploy. Do not set it unless you mean to spend Gemini/Claude tokens again.
 
+## Stock Desk — read first
+Before any work, re-read docs/stock-desk-handoff.md. It is the source of truth; on any conflict, STOP and ask the owner.
+
+### Ground rules (Stock Desk handoff, Section A, word for word)
+1. Spec is law. Canonical names copied character-for-character: FOUND/ASSESSING/WATCHING/RESOLVED · STRONG PASS/PASS/YELLOW/SOFT FAIL/HARD FAIL · LONG HOLD/SWING/LEAP/PASS · LONG-TERM STOCK / OPTIONS < 1 YR / OPTIONS > 1 YR · GREAT/GOOD/NO-GO · REAL/PROJECTED. Define once in lib/faceCard/constants.js, import everywhere.
+2. No hard-coding. Code = rules + constants + names only. Every stock value comes from the stored record. No ticker, price, date or dollar threshold in lib/ or routes. No `if (ticker === ...)`.
+3. Judgment is never computed. Case %, odds, pros/cons chances and dips, bands, modifiers are read from a versioned assessment record (author, timestamp, reason). Code only does the arithmetic the spec defines.
+4. Missing input renders "unknown" / UNVERIFIED. Never a default number.
+5. Never: place trades, send offers, write to a brokerage, render personal-tier data on an ungated page, hard-code a credential, silently change a number/label/rule.
+6. One draft PR per piece of work, built one chunk per session. Do not start the next piece until the owner merges.
+7. Tests first: write the failing golden test before the code.
+
+### Site login gate (chunk 1a) — `lib/siteGate.js`, `config/siteGate.json`
+- Mounted before `express.static`; every page, static file and API needs a login except `/healthz`, `/login`, `/logout`.
+- Two passwords on one login page. Family (`STOCKS_GATE_PASSWORD_HASH`) opens the site. Owner (`STOCKS_OWNER_PASSWORD_HASH`) also opens `/signals`, `/dev-status`, `/api/dev/*`, `/api/admin/*`, `/api/discovery/run`. The family password never opens an owner path (rule R5).
+- `STOCKS_SESSION_SECRET` signs a stateless cookie (role + expiry). Secret or family hash unset → 503 everywhere (fail closed). Owner hash unset → owner paths 503.
+- Hashes come from `node scripts/hashGatePassword.js`. The old dev-status password is gone and burned.
+- `POST /api/paper/sync` keeps its own bearer auth. The same `PAPER_SYNC_TOKEN` also reads `GET /api/paper`, and nothing else.
+- While AI is paused, the 07:00 and 13:00 UTC crons still run a price-only refresh (`jobs/priceRefresh.js`); no discovery, no AI.
+- Tests: `npm test` (adds `node --test "test/**/*.test.js"`), run on PRs by `.github/workflows/test.yml`.
+
 ## Rules that don't change
 1. Real data or a clear "unavailable" label — never an AI-guessed number presented as real.
 2. Plain-English first; jargon behind tap-to-reveal, one shared glossary file.
@@ -103,7 +124,7 @@ To resume: set `AI_ENABLED=1` on Render and redeploy. Do not set it unless you m
 7. Finnhub free-tier is personal/non-commercial use only — Ledger qualifies, family-use only.
 8. Never build Track B (trailing-stop bots, auto-execute copy-trading, options wheel). Ledger informs, it doesn't trade. If a "call" is ever asked for, build what informs the decision, not the decision itself.
 
-## THE CURRENT JOB — full revamp, in progress
+## THE CURRENT JOB — full revamp — PAUSED (Stock Desk ruling B6: paused, not deleted, while the Stock Desk is built)
 
 Three spec files define the target behavior. Full text of each lives at the repo root (or ask emci to re-paste if missing): `stock-alert-spec.md`, `stock-short-and-penny.md`, `stock-pipeline.md`. Do not guess their contents from memory of this file — read them directly before rewriting a screen.
 

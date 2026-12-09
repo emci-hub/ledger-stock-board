@@ -4,6 +4,7 @@ const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
+const { createSiteGate } = require("./lib/siteGate");
 const cron = require("node-cron");
 
 const { initSchema, dbGet, dbAll, dbRun } = require("./db/schema");
@@ -100,6 +101,7 @@ const {
   getLastCallByProvider,
 } = require("./services/apiCallLog");
 const { listJobStatuses, recordJobRun } = require("./services/jobRuns");
+const { runPriceRefresh } = require("./jobs/priceRefresh");
 const {
   PaperSnapshotError,
   ensurePaperRunTables,
@@ -125,60 +127,38 @@ const DAILY_MARKETAUX_LIMIT = DATA_SOURCES.marketaux.rateLimit.limit;
 /** Typical Twelve Data cost per search: time_series only (target is Alpha Vantage OVERVIEW). */
 const TWELVE_CALLS_PER_SEARCH = 1;
 
-/** Dev-status gate — separate from SEARCH_PASSWORD. Never sent to the client. */
-function expectedDevPassword() {
-  return process.env.DEV_STATUS_PASSWORD || "lazyemci";
-}
+/*
+ * Site login gate (Stock Desk chunk 1a) — see lib/siteGate.js.
+ * Mounted BEFORE express.static so it also protects files in public/.
+ * The old hard-coded dev-status password is gone: /dev-status, /api/dev/* and
+ * /api/admin/* now need the owner login (config/siteGate.json ownerPathPrefixes).
+ */
+const siteGate = createSiteGate();
 
-function parseCookies(req) {
-  const header = req.headers.cookie || "";
-  const out = {};
-  for (const part of header.split(";")) {
-    const idx = part.indexOf("=");
-    if (idx === -1) continue;
-    const k = part.slice(0, idx).trim();
-    const v = part.slice(idx + 1).trim();
-    if (!k) continue;
-    try {
-      out[k] = decodeURIComponent(v);
-    } catch {
-      out[k] = v;
-    }
-  }
-  return out;
-}
-
-function makeDevToken() {
-  return crypto
-    .createHmac("sha256", expectedDevPassword())
-    .update("ledger-dev-status-v1")
-    .digest("hex");
-}
-
-function providedDevPassword(req) {
-  return (
-    req.headers["x-dev-password"] ||
-    req.body?.password ||
-    req.query?.password ||
-    ""
-  );
-}
-
+/** Owner check kept on the dev/admin handlers as a second layer behind the gate. */
 function devAuthOk(req) {
-  const cookies = parseCookies(req);
-  if (cookies.ledger_dev && cookies.ledger_dev === makeDevToken()) return true;
-  return String(providedDevPassword(req)) === expectedDevPassword();
+  return siteGate.isOwner(req);
 }
 
 function rejectDevUnauthorized(res) {
   return res.status(401).json({ error: "unauthorized" });
 }
 
-app.use(cors());
+// Render terminates TLS one proxy hop in front of us; needed for req.secure / req.ip.
+app.set("trust proxy", 1);
+app.use(cors({ origin: siteGate.config.allowedOrigins }));
 // 2mb matches the paper-run snapshot ceiling in services/paperRun.js — a full
 // 10-day Practice Run document (curves, trades, picks, scorecards) outgrows the
 // 100kb express default.
 app.use(express.json({ limit: "2mb" }));
+
+app.get("/login", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "login.html"));
+});
+app.post("/login", express.urlencoded({ extended: false, limit: "4kb" }), siteGate.handleLogin);
+app.post("/logout", siteGate.handleLogout);
+
+app.use(siteGate.gate);
 app.use(express.static(path.join(__dirname, "public")));
 
 function parseJsonSafe(text) {
@@ -906,33 +886,18 @@ app.get("/account", (req, res) => {
   res.redirect(302, "/accounts");
 });
 
+/** Crowd Signal home — owner-only (site gate ownerPathPrefixes). Placeholder until that build lands. */
+app.get("/signals", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "signals.html"));
+});
+
 app.get("/archive", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "archive.html"));
 });
 
-/** Dev-only status page (password gated via API; HTML itself has no password). */
+/** Dev-only status page (owner login, enforced by the site gate). */
 app.get("/dev-status", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "dev-status.html"));
-});
-
-app.post("/api/dev/login", (req, res) => {
-  if (String(req.body?.password || "") !== expectedDevPassword()) {
-    return rejectDevUnauthorized(res);
-  }
-  const token = makeDevToken();
-  res.setHeader(
-    "Set-Cookie",
-    `ledger_dev=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`
-  );
-  return res.json({ ok: true });
-});
-
-app.post("/api/dev/logout", (req, res) => {
-  res.setHeader(
-    "Set-Cookie",
-    "ledger_dev=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
-  );
-  return res.json({ ok: true });
 });
 
 async function buildDevStatusPayload() {
@@ -1425,11 +1390,14 @@ async function start() {
       (async () => {
         if (isAiPaused()) {
           logPausedOnce("cron.07:00");
-          console.log(`[cron 07:00] skipped — ${aiPausedReason()}`);
+          console.log(`[cron 07:00] AI work skipped — ${aiPausedReason()}`);
           await recordJobRun("daily_board_refresh", {
             ok: true,
             summary: `skipped — ${AI_PAUSED_LABEL}`,
           }).catch(() => {});
+          // Prices are plumbing, not AI: pull them anyway (Stock Desk ruling B1).
+          const prices = await runPriceRefresh({ jobId: "price_refresh_0700", force: true });
+          console.log("[cron 07:00 price-only]", prices.summary);
           return;
         }
         // Discover first (board membership), then forced refresh fills/analyzes
@@ -1509,11 +1477,14 @@ async function start() {
       (async () => {
         if (isAiPaused()) {
           logPausedOnce("cron.13:00");
-          console.log(`[cron 13:00] skipped — ${aiPausedReason()}`);
+          console.log(`[cron 13:00] AI retry skipped — ${aiPausedReason()}`);
           await recordJobRun("news_catchup_1pm", {
             ok: true,
             summary: `skipped — ${AI_PAUSED_LABEL}`,
           }).catch(() => {});
+          // Retry only prices the 07:00 run missed (stale ones), no AI.
+          const prices = await runPriceRefresh({ jobId: "price_refresh_1300", force: false });
+          console.log("[cron 13:00 price-only]", prices.summary);
           return;
         }
         const result = await retryMorningFailures();
@@ -1668,7 +1639,12 @@ async function start() {
   });
 }
 
-start().catch((err) => {
-  console.error("[startup] Failed to start server:", err.message);
-  process.exit(1);
-});
+// Tests require this file for `app` without starting the server or crons.
+if (require.main === module) {
+  start().catch((err) => {
+    console.error("[startup] Failed to start server:", err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { app };

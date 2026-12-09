@@ -19,7 +19,9 @@ class QueryTooBig(IOError):
     """The API cut the result short or timed out: ask for a smaller window."""
 
 
-def http_json(cfg: dict) -> JsonGetter:
+def http_json(cfg: dict, log: Callable[[str], None] = print) -> JsonGetter:
+    """Every request has a timeout (download.timeout_seconds), so a dead connection can't hang forever.
+    Each retry prints a line, so a slow DoltHub is visible instead of silent."""
     d = cfg["dolthub"]
     ua = cfg["download"]["user_agent"]
 
@@ -29,13 +31,15 @@ def http_json(cfg: dict) -> JsonGetter:
             try:
                 r = requests.get(url, params=params, timeout=cfg["download"]["timeout_seconds"],
                                  headers={"User-Agent": ua})
-            except (requests.ConnectionError, requests.Timeout):
+            except (requests.ConnectionError, requests.Timeout) as exc:
                 if attempt == d["retries"]:
                     raise
+                log(f"  DoltHub not answering ({type(exc).__name__}); retry {attempt + 1}/{d['retries']} in {wait}s")
                 time.sleep(wait)
                 wait *= 2
                 continue
             if r.status_code in (429, 500, 502, 503, 504) and attempt < d["retries"]:
+                log(f"  DoltHub HTTP {r.status_code}; retry {attempt + 1}/{d['retries']} in {wait}s")
                 time.sleep(wait)
                 wait *= 2
                 continue
@@ -87,18 +91,21 @@ class Dolt:
             return self.window(table, symbols, start, mid, columns) + self.window(table, symbols, mid + timedelta(days=1), end, columns)
 
     def range(self, table: str, symbols: list[str], start: date, end: date, columns: str = "*",
-              progress: Callable[[date], None] | None = None) -> list[dict]:
-        """All rows in [start, end], walked in config-sized windows and ticker batches."""
+              progress: Callable[[date, list[dict]], None] | None = None) -> list[dict]:
+        """All rows in [start, end], walked in config-sized windows and ticker batches.
+        progress(window_end, rows_of_that_window) runs after each finished window."""
         rows: list[dict] = []
         step = timedelta(days=self.cfg["window_days"])
         n = self.cfg["tickers_per_request"]
         cur = start
         while cur <= end:
             stop = min(cur + step - timedelta(days=1), end)
+            got: list[dict] = []
             for i in range(0, len(symbols), n):
-                rows += self.window(table, symbols[i:i + n], cur, stop, columns)
+                got += self.window(table, symbols[i:i + n], cur, stop, columns)
+            rows += got
             if progress:
-                progress(stop)
+                progress(stop, got)
             cur = stop + timedelta(days=1)
         return rows
 

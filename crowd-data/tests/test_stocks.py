@@ -137,3 +137,33 @@ def test_crosscheck_flags_gaps():
     assert all(r["flag"] for r in check_ticker(df, "NVDA", [("ref", off)], CFG))
     empty = lambda t, dates: pd.Series(dtype=float)
     assert check_ticker(df, "NVDA", [("none", empty)], CFG)[0]["reference_name"] == "none"
+
+
+def test_stopped_year_resumes_from_last_week(tmp_path):
+    """A run killed mid-year keeps its finished weeks and restarts after the last one."""
+    from datetime import date
+    rows = [{"date": f"2024-0{m}-{d:02d}", "act_symbol": "X", "open": 1, "high": 1, "low": 1, "close": 1, "volume": 1}
+            for m in (1, 2, 3) for d in (3, 17)]
+
+    class Dies(FakeDolt):
+        def __call__(self, url, params):
+            if "2024-02-" in params["q"] and self.die:
+                raise IOError("network gone")
+            return super().__call__(url, params)
+
+    fake = Dies({"ohlcv": rows})
+    fake.die = True
+    dolt = Dolt(CFG, "r", fake, sleep=lambda s: None)
+    raw = tmp_path / "raw"
+    with pytest.raises(IOError):
+        dolthub_stocks.fetch_ohlcv(dolt, ["X"], date(2024, 1, 1), date(2024, 3, 31), raw, lambda *_: None)
+    assert (raw / "ohlcv_2024.partial.json").exists()
+
+    fake.die, logs = False, []
+    first = len(fake.calls)
+    df = dolthub_stocks.fetch_ohlcv(dolt, ["X"], date(2024, 1, 1), date(2024, 3, 31), raw, logs.append)
+    assert len(df) == len(rows)                                         # nothing lost, nothing doubled
+    again = [re.search(r"date >= '([\d-]+)'", c).group(1) for c in fake.calls[first:]]
+    assert again and min(again) > "2024-01-03"                         # finished weeks not asked again
+    assert any("resuming" in m for m in logs) and any("through" in m for m in logs)
+    assert not (raw / "ohlcv_2024.partial.json").exists()               # checkpoint cleared once the year is done

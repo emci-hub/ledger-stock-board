@@ -2,13 +2,16 @@
 
 Downloads every requested ticker together, one date window at a time (the table is keyed by date).
 Raw results are kept per year in <data_root>/raw/dolthub_stocks/ohlcv_<year>.parquet with a sidecar
-listing the tickers asked for, so a re-run skips finished past years. Clean output:
+listing the tickers asked for, so a re-run skips finished past years. While a year is downloading, a
+checkpoint (ohlcv_<year>.partial.parquet + .partial.json) is saved after every window, so a stopped
+run picks up at the last finished week instead of restarting the year. Clean output:
 <data_root>/store/stocks/<TICKER>.parquet with raw and adjusted columns.
 """
 from __future__ import annotations
 
 import json
-from datetime import date
+import time
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -28,6 +31,26 @@ def _year_done(raw_dir: Path, year: int, tickers: list[str], today: date) -> boo
     return set(tickers) <= set(json.loads(side.read_text())["tickers"])
 
 
+def _load_partial(raw_dir: Path, year: int, tickers: list[str]) -> tuple[list[dict], date | None]:
+    side = raw_dir / f"ohlcv_{year}.partial.json"
+    data = raw_dir / f"ohlcv_{year}.partial.parquet"
+    if not side.exists() or not data.exists():
+        return [], None
+    meta = json.loads(side.read_text())
+    if not set(tickers) <= set(meta["tickers"]):
+        return [], None
+    return pd.read_parquet(data).to_dict("records"), date.fromisoformat(meta["through"])
+
+
+def _save_partial(raw_dir: Path, year: int, tickers: list[str], rows: list[dict], through: date) -> None:
+    data = raw_dir / f"ohlcv_{year}.partial.parquet"
+    tmp = data.with_suffix(".tmp")
+    pd.DataFrame(rows, columns=OHLCV_COLS).to_parquet(tmp, index=False)
+    tmp.replace(data)
+    (raw_dir / f"ohlcv_{year}.partial.json").write_text(
+        json.dumps({"tickers": sorted(tickers), "through": through.isoformat()}))
+
+
 def fetch_ohlcv(dolt: Dolt, tickers: list[str], start: date, today: date, raw_dir: Path, log) -> pd.DataFrame:
     raw_dir.mkdir(parents=True, exist_ok=True)
     frames = []
@@ -37,10 +60,25 @@ def fetch_ohlcv(dolt: Dolt, tickers: list[str], start: date, today: date, raw_di
             frames.append(pd.read_parquet(path))
             continue
         lo, hi = max(start, date(year, 1, 1)), min(today, date(year, 12, 31))
-        rows = dolt.range("ohlcv", tickers, lo, hi)
+        rows, through = _load_partial(raw_dir, year, tickers)
+        if through:
+            log(f"ohlcv {year}: resuming after {through} ({len(rows)} rows already saved)")
+            lo = through + timedelta(days=1)
+        t0 = time.monotonic()
+
+        def progress(stop: date, got: list[dict], rows=rows) -> None:
+            rows += got
+            _save_partial(raw_dir, year, tickers, rows, stop)
+            log(f"  ohlcv {year} through {stop}: {len(rows)} rows, {dolt.calls} requests, "
+                f"{time.strftime('%H:%M:%S')} ({time.monotonic() - t0:.0f}s this year)")
+
+        if lo <= hi:
+            dolt.range("ohlcv", tickers, lo, hi, progress=progress)
         df = pd.DataFrame(rows, columns=OHLCV_COLS)
         df.to_parquet(path, index=False)
         (raw_dir / f"ohlcv_{year}.json").write_text(json.dumps({"tickers": sorted(tickers)}))
+        for f in (raw_dir / f"ohlcv_{year}.partial.parquet", raw_dir / f"ohlcv_{year}.partial.json"):
+            f.unlink(missing_ok=True)
         log(f"ohlcv {year}: {len(df)} rows, {df['act_symbol'].nunique()} tickers")
         frames.append(df)
     out = pd.concat(frames, ignore_index=True)

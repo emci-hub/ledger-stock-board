@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..adjust import adjust, apply_spinoffs
+from ..adjust import VENDOR_BASIS, adjust, apply_spinoffs
 from ..dolthub import Dolt, JsonGetter, use_local_windows
 from ..tickers import build_ticker_table
 
@@ -131,7 +131,7 @@ def write_ticker(t: str, rows: pd.DataFrame, splits: pd.DataFrame, divs: pd.Data
         else:
             df, notes = adjust(rows, splits[splits["act_symbol"] == t], divs[divs["act_symbol"] == t],
                                tolerance_pct=a.get("split_gap_tolerance_pct"))    # one row per day
-        df["adjust_basis"] = "vendor_factors" if factors is not None else "tables_checked"
+        df["adjust_basis"] = VENDOR_BASIS if factors is not None else "tables_checked"
         df = df.drop(columns=["act_symbol"], errors="ignore")
         df.insert(1, "ticker", t)
         df["source"] = source

@@ -110,7 +110,7 @@ def run(cfg: dict, data_root: Path, series, dolt_get: JsonGetter, only: list[str
     log(f"Twelve Data: {len(todo)} to fetch, {len(tickers) - len(todo)} already up to date, "
         f"{budget.left()} research credits left today")
     dolt = Dolt(cfg, cfg["dolthub"]["stocks_repo"], dolt_get)
-    splits, divs = corporate_actions(dolt, todo, data_root / "raw" / "dolthub_stocks") if todo else (None, None)
+    splits, divs = corporate_actions(dolt, todo, raw_dir) if todo else (None, None)   # own copy: no clash with a DoltHub run
     results = {t: {"ok": True, "skipped": "up to date"} for t in tickers if t not in todo}
     for i, t in enumerate(todo, 1):
         try:

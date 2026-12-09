@@ -80,3 +80,28 @@ def test_budget_used_up_marks_the_rest_for_tomorrow(tmp_path):
                  today=date(2024, 6, 8), budget=b)
     assert out["results"]["A"]["ok"]
     assert out["results"]["B"]["error"] == "daily budget used up" == out["results"]["C"]["error"]
+
+
+def test_both_sources_at_once_never_clobber_and_feed_the_crosscheck(tmp_path):
+    from crowd_data.crosscheck import backup_reference
+    from crowd_data.sources import dolthub_stocks
+
+    td.run(CFG, tmp_path, lambda s, a, e: body(), no_actions, only=["AAA"], log=lambda *_: None,
+           today=date(2024, 6, 8))
+    rows = [{"date": str(d.date()), "act_symbol": "AAA", "open": "1", "high": "1", "low": "1", "close": "99",
+             "volume": "5"} for d in pd.bdate_range("2024-06-03", periods=5)]
+
+    def dolt(url, params):
+        q = params["q"]
+        if "`ohlcv`" in q and "2024-" in q:
+            return {"query_execution_status": "Success", "rows": rows}
+        return {"query_execution_status": "Success", "rows": []}
+
+    dolthub_stocks.run(CFG, tmp_path, dolt, only=["AAA"], log=lambda *_: None, sleep=lambda s: None,
+                       today=date(2024, 6, 8))
+    main = pd.read_parquet(tmp_path / "store" / "stocks" / "AAA.parquet")
+    assert set(main["source"]) == {"twelvedata"} and main["close"].iloc[-1] == 14       # primary kept
+    ref = backup_reference(tmp_path, "dolthub_stocks")("AAA", list(pd.to_datetime(main["date"])))
+    assert len(ref) == 5 and (ref == 99).all()                                         # backup ready to compare
+    assert not list((tmp_path / "store" / "stocks").glob("*.tmp"))                     # no half-written files
+    assert (tmp_path / "raw" / "twelvedata" / "split.parquet").exists()                # each run its own raw dir

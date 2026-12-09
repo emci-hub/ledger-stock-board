@@ -56,6 +56,8 @@
 
 - 1i: `fetch.py stocks` now uses Twelve Data (`sources/twelvedata_stocks.py`): one request per ticker from 2017, `adjust=none` (raw), rolling 8-a-minute window plus a 300/day research budget kept in `raw\twelvedata\usage.json`. Splits and dividends still from DoltHub. DoltHub stays as backup: `stocks-dolthub` (API) or `stocks --clone-dir` (local `dolt clone`, one query per year). Ready-made bulk packages were checked and not used: Stooq's bulk zip is adjusted prices behind a manual download (option strikes need raw), and Kaggle / Hugging Face dumps have unclear licences and are usually yfinance copies (not allowed in Crowd Signal).
 
+- 1i (same day): both stock sources can run at once. Twelve Data is primary (`stocks_primary`); DoltHub always writes `store\stocks_backup\dolthub_stocks\` and only fills the main store where Twelve Data has no file. Files are written temp-then-swap. Each run keeps its own raw split/dividend copy. The DoltHub run's cross-check compares Twelve Data against DoltHub (a vendor is never checked against itself).
+
 ## emci checks (chunk 1i)
 `python crowd-data\fetch.py stocks --tickers NVDA` then check the first date printed is 2017 (if Twelve Data's free plan gives less history, use the clone backup).
 

@@ -60,6 +60,7 @@ sources:
   lambdaclass:
     release_api: "https://api.github.com/repos/lambdaclass/options_portfolio_backtester/releases/tags/data-v1"
 
+stocks_primary: twelvedata   # whose prices go in store/stocks; the other vendor keeps a copy in store/stocks_backup for the cross-check
 twelvedata:              # main stock-price source (fast: one request per ticker); DoltHub is the backup
   api: "https://api.twelvedata.com/time_series"
   key_env: TWELVE_DATA_API_KEY   # same variable as the site; read from the environment, never stored

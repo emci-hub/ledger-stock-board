@@ -29,7 +29,7 @@ python crowd-data\fetch.py stocks
 ```
 Raw prices (strikes are unadjusted) plus split and dividend adjustment from DoltHub's small tables. A daily research budget (`twelvedata.daily_budget`) leaves the site's quota alone; a rerun skips tickers already up to date.
 
-Backups (slow over the internet; fast from a local clone):
+Backup and cross-check: DoltHub. It can run at the same time in a second window. Twelve Data stays the main copy (`stocks_primary` in config); DoltHub keeps its own copy in `store\stocks_backup\dolthub_stocks\`, fills in only tickers Twelve Data doesn't have, and when it finishes it writes `reports\crosscheck_stocks.csv` comparing the two vendors day by day. (Slow over the internet; fast from a local clone.)
 ```
 python crowd-data\fetch.py stocks-dolthub
 winget install --id DoltHub.Dolt --exact

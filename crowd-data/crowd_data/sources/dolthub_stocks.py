@@ -85,9 +85,32 @@ def fetch_ohlcv(dolt: Dolt, tickers: list[str], start: date, today: date, raw_di
     return out[out["act_symbol"].isin(tickers)]
 
 
+def _atomic_parquet(df: pd.DataFrame, path: Path) -> None:
+    """Write to a temp file then swap it in, so two downloads running at once never leave a half-written file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{SOURCE}.tmp")
+    df.to_parquet(tmp, index=False)
+    tmp.replace(path)
+
+
+def backup_path(data_root: Path, source: str, t: str) -> Path:
+    return data_root / "store" / "stocks_backup" / source / f"{t}.parquet"
+
+
+def main_is_primary(out_dir: Path, t: str, primary: str) -> bool:
+    p = out_dir / f"{t}.parquet"
+    if not p.exists():
+        return False
+    try:
+        return (pd.read_parquet(p, columns=["source"])["source"] == primary).all()
+    except Exception:
+        return False
+
+
 def write_ticker(t: str, rows: pd.DataFrame, splits: pd.DataFrame, divs: pd.DataFrame, out_dir: Path, source: str,
-                 log) -> dict:
-    """Raw daily rows (date, act_symbol, open, high, low, close, volume) -> store/stocks/<t>.parquet with adj_* columns."""
+                 log, extra_paths: list[Path] = (), main: bool = True) -> dict:
+    """Raw daily rows (date, act_symbol, open, high, low, close, volume) -> store/stocks/<t>.parquet with adj_* columns.
+    main=False writes only extra_paths (a backup copy that never replaces the primary source)."""
     try:
         if rows.empty:
             log(f"{t}: no stock data from {source}")
@@ -96,10 +119,12 @@ def write_ticker(t: str, rows: pd.DataFrame, splits: pd.DataFrame, divs: pd.Data
         df = df.drop(columns=["act_symbol"], errors="ignore")
         df.insert(1, "ticker", t)
         df["source"] = source
-        df.to_parquet(out_dir / f"{t}.parquet", index=False)
+        for p in ([out_dir / f"{t}.parquet"] if main else []) + list(extra_paths):
+            _atomic_parquet(df, p)
         res = {"ok": True, "rows": len(df), "first": str(df["date"].min().date()), "last": str(df["date"].max().date()),
                "notes": notes}
-        log(f"{t}: {len(df)} days {res['first']} to {res['last']}" + (f" | {'; '.join(notes)}" if notes else ""))
+        log(f"{t}: {len(df)} days {res['first']} to {res['last']}" + ("" if main else " (backup copy)")
+            + (f" | {'; '.join(notes)}" if notes else ""))
         return res
     except Exception as exc:
         log(f"{t}: FAILED {exc}")
@@ -130,5 +155,11 @@ def run(cfg: dict, data_root: Path, get: JsonGetter, only: list[str] | None = No
     ohlcv = fetch_ohlcv(dolt, tickers, start, today, raw_dir, log)
     splits, divs = corporate_actions(dolt, tickers, raw_dir)
 
-    results = {t: write_ticker(t, ohlcv[ohlcv["act_symbol"] == t], splits, divs, out_dir, SOURCE, log) for t in tickers}
+    # DoltHub always keeps its own backup copy (for the cross-check). It fills the main store only where the
+    # primary source (config stocks_primary) hasn't written that ticker, so running both at once is safe.
+    primary = cfg.get("stocks_primary", SOURCE)
+    results = {t: write_ticker(t, ohlcv[ohlcv["act_symbol"] == t], splits, divs, out_dir, SOURCE, log,
+                               extra_paths=[backup_path(data_root, SOURCE, t)],
+                               main=primary == SOURCE or not main_is_primary(out_dir, t, primary))
+               for t in tickers}
     return {"results": results, "api_calls": dolt.calls}

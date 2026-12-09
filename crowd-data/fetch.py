@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from crowd_data.config import data_root, load_config  # noqa: E402
 from crowd_data.download import http_fetcher  # noqa: E402
-from crowd_data.crosscheck import check_ticker, lambdaclass_reference, yfinance_reference  # noqa: E402
+from crowd_data.crosscheck import (backup_reference, check_ticker, lambdaclass_reference,  # noqa: E402
+                                   yfinance_reference)
 from crowd_data.dolthub import http_json, local_json  # noqa: E402
 from crowd_data.sources import (dolthub_earnings, dolthub_options, dolthub_stocks, generic, lambdaclass,  # noqa: E402
                                 twelvedata_stocks)
@@ -26,7 +27,7 @@ import pandas as pd  # noqa: E402
 
 
 def crosscheck(cfg, root, tickers):
-    refs = [("lambdaclass", lambdaclass_reference(root))]
+    refs = [("dolthub_stocks", backup_reference(root, "dolthub_stocks")), ("lambdaclass", lambdaclass_reference(root))]
     yf = yfinance_reference()
     if yf:
         refs.append(("yfinance", yf))
@@ -37,7 +38,9 @@ def crosscheck(cfg, root, tickers):
         p = root / "store" / "stocks" / f"{t}.parquet"
         if p.exists():
             try:
-                rows += check_ticker(pd.read_parquet(p), t, refs, cfg)
+                df = pd.read_parquet(p)
+                own = set(df["source"]) if "source" in df else set()
+                rows += check_ticker(df, t, [r for r in refs if r[0] not in own], cfg)   # never check a vendor against itself
             except Exception as exc:
                 rows.append({"ticker": t, "reference_name": "error", "flag": True, "gap_pct": None,
                              "date": None, "ours": None, "reference": str(exc)})
@@ -75,7 +78,7 @@ if __name__ == "__main__":
         if clone:
             print(f"reading stock prices from the local clone at {clone}")
         out = dolthub_stocks.run(cfg, root, local_json(cfg, clone) if clone else http_json(cfg), a.tickers)
-        crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"]])
+        crosscheck(cfg, root, [t for t, v in out["results"].items() if v["ok"]])   # Twelve Data vs DoltHub, ticker by ticker
     elif a.source == "extra":
         out = generic.run(cfg, root, http_fetcher(cfg))
     elif a.source == "earnings":

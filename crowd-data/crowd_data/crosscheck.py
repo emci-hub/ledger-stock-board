@@ -29,6 +29,18 @@ def lambdaclass_reference(data_root: Path) -> Reference:
     return ref
 
 
+def backup_reference(data_root: Path, source: str) -> Reference:
+    """Another vendor's copy of the same ticker (store/stocks_backup/<source>/), e.g. DoltHub beside Twelve Data."""
+    def ref(ticker: str, dates: list[pd.Timestamp]) -> pd.Series:
+        p = data_root / "store" / "stocks_backup" / source / f"{ticker}.parquet"
+        if not p.exists():
+            return pd.Series(dtype=float)
+        u = pd.read_parquet(p, columns=["date", "adj_close"])
+        s = pd.Series(u["adj_close"].values, index=pd.to_datetime(u["date"]).values)
+        return s.reindex(dates).dropna()
+    return ref
+
+
 def yfinance_reference() -> Reference | None:
     try:
         import yfinance as yf

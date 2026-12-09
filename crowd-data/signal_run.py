@@ -6,6 +6,8 @@
 
 Writes <data_root>/signals/runs/<date>.json (new tickets) and signals/updates/<date>.json (closes).
 Odds come from store/labels.parquet (made by train.py). Then push with push_signals.py.
+Also writes reports/calibration.md (says X% -> happened Y%). After 5 straight losing picks or calibration
+drift, picks stop (auto-pause) until you review and write signals/resume.json: {"after": "YYYY-MM-DD"}.
 """
 import argparse
 import sys
@@ -17,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pandas as pd  # noqa: E402
 
 from crowd_data.config import data_root, load_config  # noqa: E402
-from crowd_data.core import engine  # noqa: E402
+from crowd_data.core import calibration, engine  # noqa: E402
 from crowd_data.core.closing import close_ticket  # noqa: E402
 from crowd_data.core.ticket import dumps, now_iso  # noqa: E402
 
@@ -58,6 +60,13 @@ def main():
     if labels is None:
         print("no store/labels.parquet yet (run train.py): odds will say 'too few cases', nothing can be picked")
     doc = engine.run_day(cfg, root, as_of, labels)
+    ledger = engine.load_ledger(root)
+    ledger.update({u["id"]: {**ledger.get(u["id"], {}), **u} for u in updates if u["id"] in ledger})
+    pairs = calibration.pairs_from_tickets(list(ledger.values()), cfg)
+    rep = root / "reports"
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / "calibration.md").write_text(calibration.to_markdown(calibration.table(pairs, cfg),
+                                                               calibration.drift(pairs, cfg)), encoding="utf-8")
     doc["updates"] = updates
     p = engine.save_run(doc, root)
     picked = sum(t["judge"]["picked"] for t in doc["tickets"])

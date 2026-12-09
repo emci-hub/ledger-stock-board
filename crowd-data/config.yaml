@@ -191,6 +191,13 @@ signals:
     range_days: 20                # typical daily range over this many days
     mover_daily_move_pct: 3.0     # realized daily move (std of returns, %) at or above this = Mover, else Calm
     iv_rank_days: 252             # IV percentile against this many past days
+  guard:                          # auto-pause (8b item 4); resume by writing signals/resume.json after review
+    max_losing_streak: 5
+  calibration:                    # honesty check: says 30% -> happens about 30%
+    bin_edges: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+    window: 100                   # most recent picked cases checked for drift
+    min_cases: 30                 # fewer than this: no drift call either way
+    max_gap_pct: 15               # |actual - stated| above this on the recent window = drift
   health:
     max_stale_days: 0             # stock and options must have a row ON the run date (0 = same day)
   closing:

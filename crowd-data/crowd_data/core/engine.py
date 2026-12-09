@@ -16,6 +16,7 @@ from .health import ticker_health
 from .personality import personality
 from .specialists import SPECIALISTS
 from .ticket import now_iso, ticket_id, validate
+from . import guard
 from . import judge as judge_mod
 from .odds import usable_history
 
@@ -70,7 +71,7 @@ def ticker_tickets(ticker: str, tier: str | None, stock, opts, earn, as_of, cfg,
 
 
 def run_day(cfg: dict, root: Path, as_of, labels: pd.DataFrame | None = None, tickers: list[str] | None = None,
-            origin: str = "paper", log=print) -> dict:
+            origin: str = "paper", log=print, pause: dict | None = None) -> dict:
     as_of = pd.Timestamp(as_of)
     S = cfg["signals"]
     hist = usable_history(labels, as_of, cfg)
@@ -91,6 +92,11 @@ def run_day(cfg: dict, root: Path, as_of, labels: pd.DataFrame | None = None, ti
         if ts:
             log(f"{tk}: {len(ts)} tickets")
     judge_mod.judge(tickets, cfg)
+    if pause is None:
+        pause = guard.pause_state(load_ledger(root), cfg, guard.resume_after(root))
+    guard.apply_pause(tickets, pause)
+    if pause["paused"]:
+        log("AUTO-PAUSED: " + "; ".join(pause["reasons"]))
     for t in tickets:
         errs = validate(t)
         if errs:
@@ -100,7 +106,8 @@ def run_day(cfg: dict, root: Path, as_of, labels: pd.DataFrame | None = None, ti
             "model_version": S["model_version"], "origin": origin, "paper_only": True,
             "strategies": cfg["strategies"]["enabled"], "specialists": S["specialists"],
             "history_cases": int(len(hist)),
-            "health": {"ok": not bad, "tickers_checked": len(health), "data_problems": {k: health[k]["problems"] for k in bad}},
+            "health": {"ok": not bad, "tickers_checked": len(health), "data_problems": {k: health[k]["problems"] for k in bad},
+                       "pause": {k: pause[k] for k in ("paused", "reasons", "losing_streak", "resume_after")}},
             "tickets": tickets, "updates": []}
 
 

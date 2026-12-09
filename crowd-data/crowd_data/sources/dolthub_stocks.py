@@ -115,7 +115,8 @@ def write_ticker(t: str, rows: pd.DataFrame, splits: pd.DataFrame, divs: pd.Data
         if rows.empty:
             log(f"{t}: no stock data from {source}")
             return {"ok": False, "error": f"no rows from {source}"}
-        df, notes = adjust(rows, splits[splits["act_symbol"] == t], divs[divs["act_symbol"] == t])
+        rows = rows.assign(date=pd.to_datetime(rows["date"])).drop_duplicates("date", keep="last").sort_values("date")
+        df, notes = adjust(rows, splits[splits["act_symbol"] == t], divs[divs["act_symbol"] == t])   # one row per day
         df = df.drop(columns=["act_symbol"], errors="ignore")
         df.insert(1, "ticker", t)
         df["source"] = source

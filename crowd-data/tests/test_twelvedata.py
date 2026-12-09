@@ -105,3 +105,11 @@ def test_both_sources_at_once_never_clobber_and_feed_the_crosscheck(tmp_path):
     assert len(ref) == 5 and (ref == 99).all()                                         # backup ready to compare
     assert not list((tmp_path / "store" / "stocks").glob("*.tmp"))                     # no half-written files
     assert (tmp_path / "raw" / "twelvedata" / "split.parquet").exists()                # each run its own raw dir
+
+
+def test_library_keeps_one_row_per_ticker_per_day(tmp_path):
+    b = body()
+    b["values"] = b["values"] + b["values"][-2:]                       # a source repeating days
+    td.run(CFG, tmp_path, lambda s, a, e: b, no_actions, only=["AAA"], log=lambda *_: None, today=date(2024, 6, 8))
+    df = pd.read_parquet(tmp_path / "store" / "stocks" / "AAA.parquet")
+    assert df["date"].is_unique and len(df) == 5

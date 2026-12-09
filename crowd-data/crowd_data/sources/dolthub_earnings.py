@@ -50,9 +50,9 @@ def run(cfg: dict, data_root: Path, get: JsonGetter, only: list[str] | None = No
     results = {}
     for t in tickers:
         c = cal[cal["act_symbol"] == t]
-        if c.empty:
-            results[t] = {"ok": False, "error": "no earnings dates in DoltHub"}
-            log(f"{t}: no earnings dates")
+        if c.empty:                     # ETFs never report; a new listing may not have yet. Not a failure.
+            results[t] = {"ok": True, "skipped": "no earnings dates in DoltHub (ETF or new listing)"}
+            log(f"{t}: no earnings dates (ETF or new listing)")
             continue
         df = join(c, eps[eps["act_symbol"] == t], cfg["earnings"]["max_days_period_to_report"])
         df.insert(0, "ticker", t)

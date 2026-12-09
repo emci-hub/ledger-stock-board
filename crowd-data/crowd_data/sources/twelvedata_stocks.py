@@ -229,7 +229,7 @@ def run(cfg: dict, data_root: Path, series, only: list[str] | None = None, log=p
             a = cfg["adjust"]
             factors, notes = factors_from_adjusted(got["none"], got["splits"], got["all"], a["factor_step_pct"],
                                                    a["split_ratio_max_denominator"], a["split_ratio_tolerance_pct"],
-                                                   a["dividend_min_drop_pct"], a["dividend_compare_count"])
+                                                   a["dividend_check"])
             log(f"[{i}/{len(todo)}] {time.strftime('%H:%M:%S')} {v.name}")
             res = write_ticker(t, got["none"], None, None, out_dir, v.name, log, cfg=cfg, factors=factors,
                                factor_notes=notes)

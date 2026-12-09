@@ -151,6 +151,11 @@ Set `data_root` to a folder outside the repo, then expect `17 passed`.
 - WULF history starts 2021-12-14 (it was IKONICS before).
 - Left as is: 1–3% gaps on ADRs (ASX, UMC, TSM, SAP), ETN, AVGO and HIMX. These are vendor differences in dividend adjustment (ADR fees, withholding, specials). HPE 2017-03 is before both 2017 spin-offs and is warm-up only.
 
+## Dividend guard (1o, 2026-12-09)
+- After #48, KLAC was fixed but WDC went 2.8% high: the v3 rule took WDC's real dividend cut (2020 $0.50, then 2025 $0.10) across the small x1.323 spin-off for a vendor slip. The rule now only applies to events of x1.5 or more, with dividends within 400 days on both sides and within 40% of k (`adjust.dividend_check`). Basis is vendor_factors_v4.
+- Residual flags are dividend drift of about 1%/yr (APH before 2021, ETN, HIMX, ADRs) plus HPE 2017 before its spin-offs. That's benign for 7–45 day option labels: a smooth drift moves a month's return by under 0.1%. Splits and spin-offs, which are jumps, all line up now.
+- Earnings: ETFs and brand-new listings (no dates in DoltHub) are now "skipped", not "failed".
+
 ## Later (ideas, not in scope)
 - SPAC years before a merger (VRT before 2020-02, CIFR before 2021-08, BBAI before 2021-12): real prices of the shell, flat near $10. Consider history_start_overrides if they distort labels.
 - Finnhub option-chain daily snapshot to build forward options history (if its free plan allows).

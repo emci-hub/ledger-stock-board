@@ -6,6 +6,7 @@ const express = require("express");
 const cors = require("cors");
 const { createSiteGate } = require("./lib/siteGate");
 const crowdSignals = require("./services/crowdSignals");
+const crowdSignalSamples = require("./services/crowdSignalSamples");
 const cron = require("node-cron");
 
 const { initSchema, dbGet, dbAll, dbRun } = require("./db/schema");
@@ -897,6 +898,12 @@ app.get("/account", (req, res) => {
   res.redirect(302, "/accounts");
 });
 
+/** Who is signed in, so the top nav can show owner-only links. Behind the site login; never a secret. */
+app.get("/api/session", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  return res.json({ role: (req.siteSession && req.siteSession.role) || null });
+});
+
 /** Crowd Signal home — owner-only (site gate ownerPathPrefixes). Placeholder until that build lands. */
 /* ---------------------------------------------------------------------------
  * Crowd Signal (paper only) — see services/crowdSignals.js.
@@ -921,8 +928,18 @@ app.post("/api/signals/sync", async (req, res) => {
 
 app.get("/api/signals", async (req, res) => {
   try {
-    const [run, tickets] = await Promise.all([crowdSignals.latestRun(), crowdSignals.listTickets({ limit: req.query.limit })]);
-    return res.json({ paperOnly: true, desk: "Crowd Signal", run, tickets });
+    const run = await crowdSignals.latestRun().catch((err) => {
+      if (!crowdSignalSamples.samplesOn()) throw err;
+      return null; // preview still works when the database is unreachable
+    });
+    if (crowdSignalSamples.wantSamples(req.query, Boolean(run))) {
+      const s = crowdSignalSamples.sampleData(String(req.query.look || ""));
+      return res.json({ paperOnly: true, desk: "Crowd Signal", sample: true, look: s.look, sampleNote: s.note,
+        hasRealRun: Boolean(run), run: s.run, tickets: s.tickets });
+    }
+    const tickets = await crowdSignals.listTickets({ limit: req.query.limit });
+    return res.json({ paperOnly: true, desk: "Crowd Signal", sample: false, samplesAvailable: crowdSignalSamples.samplesOn(),
+      run, tickets });
   } catch (err) {
     console.error("[GET /api/signals]", err.message);
     return res.status(500).json({ error: "Signals are unavailable right now." });
@@ -931,8 +948,15 @@ app.get("/api/signals", async (req, res) => {
 
 app.get("/api/signals/summary", async (req, res) => {
   try {
-    const tickets = await crowdSignals.listTickets({ limit: 2000 });
-    return res.json({ paperOnly: true, groups: crowdSignals.trackRecord(tickets),
+    const run = await crowdSignals.latestRun().catch((err) => {
+      if (!crowdSignalSamples.samplesOn()) throw err;
+      return null;
+    });
+    const sample = crowdSignalSamples.wantSamples(req.query, Boolean(run));
+    const tickets = sample
+      ? crowdSignalSamples.sampleData(String(req.query.look || "")).tickets
+      : await crowdSignals.listTickets({ limit: 2000 });
+    return res.json({ paperOnly: true, sample, groups: crowdSignals.trackRecord(tickets),
       calibration: crowdSignals.calibration(tickets) });
   } catch (err) {
     console.error("[GET /api/signals/summary]", err.message);

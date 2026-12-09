@@ -33,73 +33,101 @@
     return money(c.price.value) + z + " · " + stamp;
   }
   function chips(c) {
-    return el("div", { cls: "why" }, c.chips.length
-      ? c.chips.map(function (x) { return el("span", { cls: "rc", title: x.driver, text: x.text }); })
-      : [el("span", { cls: "muted", text: "no driver lit" })]);
+    return el("div", { cls: "ui-row-wrap" }, c.chips.length
+      ? c.chips.map(function (x) { return el("span", { cls: "ui-pill is-info", title: x.driver, text: "⚡ " + x.text }); })
+      : [el("span", { cls: "ui-pill", text: "no driver lit" })]);
+  }
+
+  var STATE_PILL = { FOUND: "is-purple", ASSESSING: "is-warn", WATCHING: "is-ok", RESOLVED: "" };
+  function statePill(state) { return el("span", { cls: "ui-pill " + (STATE_PILL[state] || ""), text: state }); }
+
+  function line(label, text) {
+    return el("div", { cls: "d-line" }, [el("span", { cls: "d-label", text: label }), el("span", { text: text })]);
   }
 
   function levelOne(c) {
     var kids = [
-      el("div", { cls: "top" }, [
-        el("span", {}, [el("span", { cls: "rk", text: "#" + c.rank + " " }), el("span", { cls: "tick", text: c.ticker })]),
-        el("span", {}, [el("span", { cls: "st " + c.state, text: c.state }), c.found ? null : el("span", { cls: "st", text: c.playType === "unknown" ? "play: unknown" : c.playType })]),
+      el("div", { cls: "ui-card-head" }, [
+        el("div", { cls: "ui-ticker" }, [el("span", { cls: "ui-rank", text: "#" + c.rank }), el("span", { text: c.ticker })]),
+        el("div", { cls: "ui-row-wrap" }, [statePill(c.state), c.found ? null : el("span", { cls: "ui-pill", text: c.playType === "unknown" ? "play: unknown" : c.playType })]),
       ]),
-      el("div", { cls: "line muted", text: [c.company, c.story].filter(Boolean).join(" — ") || "" }),
+      el("div", { cls: "ui-meta", text: [c.company, c.story].filter(Boolean).join(" — ") || "" }),
       chips(c),
-      el("div", { cls: "line", text: gateText(c.nextGate) }),
+      el("hr", { cls: "ui-divider" }),
+      line("Next gate", gateText(c.nextGate).replace(/^Next gate: /, "")),
     ];
     if (c.found) {
-      kids.push(el("div", { cls: "line", text: "Signal: " + (c.signal || "unknown") + " · no verdict yet" }));
+      kids.push(line("Signal", (c.signal || "unknown") + " · no verdict yet"));
     } else {
-      var priceLine = el("div", { cls: "line", text: zoneText(c) });
-      if (c.price && c.price.delayed) priceLine.appendChild(el("span", { cls: "badge", text: "Delayed" }));
-      if (c.price && c.price.stale) priceLine.appendChild(el("span", { cls: "badge stale", text: "Stale" }));
+      var priceLine = line("Price", zoneText(c));
+      if (c.price && c.price.delayed) priceLine.lastChild.appendChild(el("span", { cls: "ui-pill is-warn d-tag", text: "Delayed" }));
+      if (c.price && c.price.stale) priceLine.lastChild.appendChild(el("span", { cls: "ui-pill is-bad d-tag", text: "Stale" }));
       kids.push(priceLine);
-      kids.push(el("div", { cls: "line", text: "Top pro: " + (c.topPro ? c.topPro.text + (c.topPro.chance ? " — " + c.topPro.chance : "") + (c.topPro.basis ? " (" + c.topPro.basis + ")" : "") : "unknown") }));
-      kids.push(el("div", { cls: "line", text: "Top con: " + (c.topCon ? c.topCon.chance + " · if it hits: " + c.topCon.dip + " — " + c.topCon.text : "unknown") }));
-      if (c.gradeExpired) kids.push(el("div", { cls: "held", text: "Grade expired at its gate — re-grade due" }));
+      kids.push(line("👍 Top pro", c.topPro ? c.topPro.text + (c.topPro.chance ? " — " + c.topPro.chance : "") + (c.topPro.basis ? " (" + c.topPro.basis + ")" : "") : "unknown"));
+      kids.push(line("👎 Top con", c.topCon ? c.topCon.chance + " · if it hits: " + c.topCon.dip + " — " + c.topCon.text : "unknown"));
+      if (c.gradeExpired) kids.push(el("div", { cls: "ui-banner is-warn", text: "Grade expired at its gate — re-grade due" }));
     }
-    if (c.status) kids.push(el("div", { cls: "line muted", text: c.status }));
-    if (c.held) kids.push(el("div", { cls: "held", text: "Position held (" + c.state + " is protected)" + (c.heldSince ? " since " + when(c.heldSince) : "") }));
-    if (c.sample) kids.push(el("div", { cls: "held", text: "SAMPLE — locked test fixture" }));
-    return el("a", { cls: "l1" + (c.sample ? " sample" : ""), href: c.link }, kids);
+    if (c.status) kids.push(el("div", { cls: "ui-meta", text: c.status }));
+    if (c.held) kids.push(el("div", { cls: "d-held", text: "🔒 Position held (" + c.state + " is protected)" + (c.heldSince ? " since " + when(c.heldSince) : "") }));
+    if (c.sample) kids.push(el("div", { cls: "d-held", text: "🧪 SAMPLE — locked test fixture" }));
+    return el("a", { cls: "ui-card" + (c.rank === 1 ? " is-hot" : "") + (c.sample ? " is-sample" : ""), href: c.link }, kids);
   }
 
   function row(c) {
     var bits = [c.found ? "FOUND · no verdict" : c.playType, c.nextGate ? c.nextGate.name + " " + shortDate(c.nextGate.date) : "no gate", c.found ? null : c.zone ? c.zone.position + " " + c.zone.name : "zone unknown", c.status].filter(Boolean);
-    return el("a", { cls: "row", href: c.link }, [
-      el("span", { cls: "muted", text: "#" + c.rank }),
-      el("strong", { text: c.ticker }),
-      el("span", { text: bits.join(" · ") }),
+    return el("a", { cls: "ui-rows-row", href: c.link }, [
+      el("span", { cls: "ui-rank", "data-label": "Rank", text: "#" + c.rank }),
+      el("strong", { "data-label": "Ticker", text: c.ticker }),
+      el("span", { cls: "is-wide", "data-label": "Status", text: bits.join(" · ") }),
     ]);
   }
 
+  function rows(list) {
+    return el("div", { cls: "ui-rows d-rows" }, list.length ? list.map(row) : [el("div", { cls: "ui-rows-empty", text: "none" })]);
+  }
+
+  function section(title, count, body) {
+    return el("section", { cls: "ui-section" }, [
+      el("div", { cls: "ui-section-head" }, [el("h2", {}, [title + " ", count === null ? null : el("span", { cls: "ui-count", text: String(count) })])]),
+      body,
+    ]);
+  }
+
+  var STATE_ICON = { FOUND: "🔎", ASSESSING: "🧪", WATCHING: "👀", RESOLVED: "✅" };
+
   function render(b) {
     root.textContent = "";
-    root.appendChild(el("section", {}, [
-      el("h1", { text: "Stock Desk board" }),
-      el("div", { cls: "stamp", text: "Board as of " + when(b.asOf) }),
-      el("div", { cls: "stamp", text: b.lastResort ? "Re-ranked " + when(b.lastResort.at) + " — " + b.lastResort.reason : "Not ranked yet" }),
+    root.appendChild(el("header", { cls: "ui-hero" }, [
+      el("span", { cls: "ui-kicker", text: "Stock Desk · advice only" }),
+      el("h1", { cls: "ui-title", text: "Stock Desk board" }),
+      el("div", { cls: "ui-row-wrap" }, [
+        el("span", { cls: "ui-pill is-info", text: "🕒 Board as of " + when(b.asOf) }),
+        el("span", { cls: "ui-pill", text: b.lastResort ? "Re-ranked " + when(b.lastResort.at) : "Not ranked yet" }),
+      ]),
+      b.lastResort ? el("p", { cls: "ui-sub", text: b.lastResort.reason }) : null,
     ]));
     if (!b.hot.length) {
-      root.appendChild(el("p", { cls: "muted", text: "No stocks on the board yet. A stock joins when its assessment record lands." }));
+      root.appendChild(el("div", { cls: "ui-empty" }, [el("b", { text: "No stocks on the board yet." }), "A stock joins when its assessment record lands."]));
     } else {
-      root.appendChild(el("section", {}, [el("h2", { text: "Hot row (top " + b.hotRowMax + ")" }), el("div", { cls: "hot" }, b.hot.map(levelOne))]));
-      if (b.digest.length) root.appendChild(el("section", {}, [el("h2", { text: "Digest — " + b.digest.length + " more" }), el("div", { cls: "rows" }, b.digest.map(row))]));
-      b.sections.forEach(function (s) {
-        root.appendChild(el("section", {}, [el("h2", { text: s.state }), el("div", { cls: "rows" }, s.cards.length ? s.cards.map(row) : [el("div", { cls: "empty", text: "none" })])]));
-      });
+      root.appendChild(section("🔥 Hot row", "top " + b.hotRowMax, el("div", { cls: "ui-grid" }, b.hot.map(levelOne))));
+      if (b.digest.length) root.appendChild(section("📋 Digest", b.digest.length + " more", rows(b.digest)));
+      root.appendChild(el("div", { cls: "d-states" }, b.sections.map(function (s) {
+        return section((STATE_ICON[s.state] || "") + " " + s.state, s.cards.length, rows(s.cards));
+      })));
     }
     if (b.skipped && b.skipped.length) {
-      root.appendChild(el("p", { cls: "held", text: "Not ranked (record incomplete): " + b.skipped.map(function (s) { return s.ticker; }).join(", ") }));
+      root.appendChild(el("div", { cls: "ui-banner is-warn", text: "Not ranked (record incomplete): " + b.skipped.map(function (s) { return s.ticker; }).join(", ") }));
     }
     var w = b.windowsDays;
-    root.appendChild(el("div", { cls: "legend" }, [
-      el("div", { text: "How the board ranks: " + b.sortRule }),
-      el("div", { text: "Drivers (the only reasons a card moves): " + b.drivers.join(" · ") + "." }),
-      el("div", { text: "A chip lights when: state changed in the last " + w.stateChange + " days · next gate within " + w.gate + " days · material news in the last " + w.materialNews + " days · price is inside a zone." }),
-      el("div", { text: "Advice only. The desk never places trades." }),
-    ]));
+    root.appendChild(el("section", { cls: "ui-section" }, [el("details", { cls: "ui-details" }, [
+      el("summary", { text: "How the board ranks" }),
+      el("div", { cls: "ui-details-body ui-small" }, [
+        el("div", { text: b.sortRule }),
+        el("div", { text: "Drivers (the only reasons a card moves): " + b.drivers.join(" · ") + "." }),
+        el("div", { text: "A chip lights when: state changed in the last " + w.stateChange + " days · next gate within " + w.gate + " days · material news in the last " + w.materialNews + " days · price is inside a zone." }),
+        el("div", { text: "Advice only. The desk never places trades." }),
+      ]),
+    ])]));
   }
 
   fetch("/api/desk-board", { headers: { Accept: "application/json" } })
@@ -108,5 +136,5 @@
       if (!j.ok) throw new Error(j.error || "Board unavailable");
       render(j.board);
     })
-    .catch(function (e) { root.textContent = ""; root.appendChild(el("p", { cls: "flag", text: "Board unavailable: " + e.message })); });
+    .catch(function (e) { root.textContent = ""; root.appendChild(el("div", { cls: "ui-banner is-bad", text: "Board unavailable: " + e.message })); });
 })();

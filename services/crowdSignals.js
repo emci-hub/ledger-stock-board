@@ -68,6 +68,9 @@ function validateRun(doc) {
   if (!DATE_RE.test(String(doc.as_of || ""))) errors.push("as_of must be YYYY-MM-DD");
   if (doc.paper_only !== true) errors.push("paper_only must be true");
   if (doc.synthetic === true) errors.push("synthetic example documents are for tests only");
+  if (doc.sample === true || (Array.isArray(doc.tickets) && doc.tickets.some((t) => isObj(t) && t.sample === true))) {
+    errors.push("sample tickets are for the preview only and are never stored");
+  }
   const tickets = Array.isArray(doc.tickets) ? doc.tickets : null;
   const updates = doc.updates == null ? [] : Array.isArray(doc.updates) ? doc.updates : null;
   if (!tickets) errors.push("tickets must be an array");

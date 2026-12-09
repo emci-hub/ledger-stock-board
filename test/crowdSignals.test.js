@@ -170,3 +170,68 @@ test("honesty check bins stated chances against what happened", () => {
   assert.equal(dbl[0].actual, 33.3);
   assert.equal(c.paper.breakeven[0].actual, 75);
 });
+
+/* ---- preview samples (dial CROWD_SIGNAL_SHOW_SAMPLES, default off) ---- */
+const samples = require("../services/crowdSignalSamples");
+const sampleFile = require("../data/crowd-signal-samples.json");
+
+test("samples: dial off by default; on shows samples only when no real run, or with ?sample=1", () => {
+  assert.equal(samples.samplesOn({}), false);
+  assert.equal(samples.wantSamples({}, false, {}), false);
+  const on = { CROWD_SIGNAL_SHOW_SAMPLES: "1" };
+  assert.equal(samples.wantSamples({}, false, on), true);
+  assert.equal(samples.wantSamples({}, true, on), false);
+  assert.equal(samples.wantSamples({ sample: "1" }, true, on), true);
+});
+
+test("samples: every ticket is marked sample and follows the ticket format; the sync refuses them", () => {
+  for (const look of ["normal", "paused"]) {
+    const d = samples.sampleData(look);
+    assert.equal(d.look, look);
+    assert.ok(d.tickets.length > 0);
+    for (const t of d.tickets) {
+      assert.equal(t.sample, true);
+      assert.equal(t.paper_only, true);
+      for (const k of ["id", "ticker", "signal_date", "call", "specialist", "odds", "judge"]) assert.ok(k in t, `${k} on ${t.id}`);
+      if (t.call !== "NO TRADE") assert.ok(t.contract, `contract on ${t.id}`);
+    }
+  }
+  const paused = samples.sampleData("paused");
+  assert.equal(paused.run.health.pause.paused, true);
+  assert.equal(paused.tickets.filter((t) => t.signal_date === paused.run.asOf && t.judge.picked).length, 0);
+  const doc = { schema: crowd.RUN_SCHEMA, as_of: sampleFile.looks.normal.run.asOf, paper_only: true,
+    tickets: sampleFile.looks.normal.today.map((t) => ({ ...t, status: "open" })) };
+  assert.throws(() => crowd.validateRun(doc), /sample tickets/);
+});
+
+test("samples over HTTP: dial off = real data; on + ?sample=1 = samples with the flag; family still 403", async () => {
+  const owner = await login(OWNER_PW);
+  delete process.env.CROWD_SIGNAL_SHOW_SAMPLES;
+  let body = await (await fetch(base + "/api/signals?sample=1", { headers: { Cookie: owner } })).json();
+  assert.equal(body.sample, false);
+  process.env.CROWD_SIGNAL_SHOW_SAMPLES = "1";
+  try {
+    body = await (await fetch(base + "/api/signals", { headers: { Cookie: owner } })).json();
+    assert.equal(body.sample, false);                          // real runs exist in this test DB
+    assert.equal(body.samplesAvailable, true);
+    body = await (await fetch(base + "/api/signals?sample=1&look=paused", { headers: { Cookie: owner } })).json();
+    assert.equal(body.sample, true);
+    assert.equal(body.look, "paused");
+    assert.ok(body.tickets.every((t) => t.sample === true));
+    const sum = await (await fetch(base + "/api/signals/summary?sample=1", { headers: { Cookie: owner } })).json();
+    assert.equal(sum.sample, true);
+    assert.ok(sum.groups.backtest && sum.groups.backtest.trades > 0);
+    const family = await login(FAMILY_PW);
+    assert.equal((await fetch(base + "/api/signals?sample=1", { headers: { Cookie: family } })).status, 403);
+  } finally {
+    delete process.env.CROWD_SIGNAL_SHOW_SAMPLES;
+  }
+});
+
+test("/api/session tells the nav who is signed in, and needs a login", async () => {
+  assert.equal((await fetch(base + "/api/session")).status, 401);
+  const owner = await login(OWNER_PW);
+  assert.equal((await (await fetch(base + "/api/session", { headers: { Cookie: owner } })).json()).role, "owner");
+  const family = await login(FAMILY_PW);
+  assert.equal((await (await fetch(base + "/api/session", { headers: { Cookie: family } })).json()).role, "family");
+});

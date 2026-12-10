@@ -52,3 +52,13 @@
 - Exam 6 (270 rows, 22 bad, two-stage adf36ccd90): precision 100%, recall 41%, buried 6/11 -> NOT YET (moderate bin holds 12 real bad + 12 not bad). emci chose 18:27Z: run the exam 7 design anyway.
 - Exam 7 build (dial filing_ai.critic; two_stage OFF, negatives_list ON = v5 flagger as stage 1): code pre-filter (exit-only 5.02 filing naming a successor -> watch), defence-role critic on stage-1 positives (veto reasons logged), evidence quote checked verbatim against the text sent, critic confidence >= 0.8 = event, 0.6-0.8 abstain (watch), below = watch. Check report adds per-class precision, earnings vs not, stage-1 vs final exchange rate, tiers, veto reasons, calibration table. Thresholds fixed before exam 7, never moved on it.
 - Exam 7 judging rules + EXAM8-design.md (cascade A/B, bars CONFIRMED precision >= 90%, CONFIRMED+WATCH recall >= 90%, WATCH <= 30% of flags) frozen before exam 7 results (emci 18:31Z).
+
+## Exam 7 closed void; exam 8 amendment (2026-12-10 19:2xZ)
+- Exam 7: 11 real bad of 270 days (void). Critic 88/64, vetoes 23/23 right, watch band 80% of flags, $22.10/1k.
+  - Arm 2 (two-stage) stopped at 73/280 (API credit). Not finished, per emci.
+- emci ceiling: 10/14 vs hand (borderline 6/10).
+- Built: dial `filing_ai.critic.cascade` (grade 0-10 on config anchors; tiers confirmed/watch/clean; veto -> clean).
+  - `gold_with_grades` (hand grade -> real_bad)
+  - `cascade_report` (arm A vs B, buried, band agreement, re-weighted precision)
+  - sheet strata columns
+  - Amendment 1 in EXAM8-design.md.

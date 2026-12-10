@@ -19,3 +19,58 @@ it. If exam 7 only slides the dial, no more threshold tuning: the cascade is the
 precision holds >= 90% while WATCH rescues the missed borderline without importing false alarms at full weight,
 labelling reliability is solved as tiering and phase 1 can lock the schema. If all fail, earnings filings leave the
 bad-news class (fallback).
+
+## Amendment 1 (emci 19:10Z 2026-12-10), frozen before any exam 8 row was drawn
+
+**What came before it (disclosed, because it shaped this amendment):**
+- Exam 7 is closed as void: only 11 real bad (gate needs 20). It is not being finished.
+- emci's 14-row ceiling sheet vs the hand labels: 10/14 (71%, kappa ~0.44). Clear rows 4/4, borderline 6/10.
+  - emci sided with the reader on both of its "errors" on the sheet (HON 2024-12-02 bad, OXY 2020-05-21 not bad).
+  - emci called two earnings slumps bad (CAT 2025-04-30, CVX 2024-08-02). That is why a graded scale is added.
+- Exam 7 vetoes were 23 of 23 right. So a veto now maps to CLEAN, not WATCH.
+  - This mapping was chosen after seeing exam 7, so exam 8 is its first fair test.
+  - It changes no threshold.
+
+**Grade.** The certifier (critic) also gives a 0-10 badness grade on fixed anchors. These are in config
+`driver_lab.filing_ai.critic.cascade.anchors` and shared by the prompt and the hand rubric:
+- 0 = no new bad news
+- 1-2 = decoy (exit with a named successor, known case step, chosen sale or exit)
+- 3-4 = borderline
+- 5-6 = contained bad (ordinary slump, macro guide withheld)
+- 7-8 = event (company-reason guide cut, clear miss vs own guide, large new charge)
+- 9-10 = severe (going concern, missed payments, material weakness, massive reset)
+
+**Arm B tiers (dial `critic.cascade.enabled`):**
+- **CONFIRMED** = upheld + grade >= 7 + verbatim quote + confidence >= conf_hi (0.8).
+- **WATCH** = upheld with grade 4-6, OR grade 7+ missing the quote or the confidence, OR no critic answer.
+- **CLEAN** = grade <= 3, a veto, or the exit-with-successor pre-filter.
+
+**Arm A** = the exam 7 rule (`tier == event`), computed from the SAME critic answers.
+- That is one run, not two. The only difference from exam 7 is the added grade field.
+
+**Hand labels.**
+- Each filing day gets a hand grade 0-10 on the same anchors. real_bad = grade >= 7 (17:42Z ruling: slumps are watch-tier).
+- emci's ceiling calls are used as calibration examples.
+- emci double-grades a fresh blind sample (about 12 rows) for the graded ceiling, scored as band agreement.
+
+**Sample.**
+- Fresh sheets of 90 days on the 26 exam tickers. Every earlier exam day is excluded.
+- Enriched: shock_share 0.4 (shock_min_x -2), then neg_share 0.6.
+- Sequential stop: draw, hand-grade and count. Stop once real bad >= 20, with a hard cap of 6 sheets (540 days).
+- The AI runs only after every sheet is hand-graded.
+- Precision is also reported re-weighted to all filings by sampling stratum (enrichment changes the base rate).
+
+**Bars (unchanged from 18:31Z):**
+- CONFIRMED precision >= 90%
+- CONFIRMED+WATCH recall >= 90%
+- WATCH <= 30% of stage-1 flags
+- buried catches not below arm A
+- cost per 1,000 reported
+
+Fewer than 20 real bad after 6 sheets = void again, reported as such.
+
+**Decay loop (emci proposal 2): roadmap phase 5, no exam 8 code.**
+- The reader's text grade (expected magnitude) and the tape (realized abnormal move + decay span) are separate fields.
+- The gap is a feature, never a label.
+- Decay curves by class x grade band x regime are measured on 2021-23 only (year budget). Grades are pooled into the
+  5 anchor bands, with minimum cases per cell.

@@ -114,7 +114,8 @@ def test_fresh_sample_is_blind_and_skips_gold_days(tmp_path):
     gold = pd.DataFrame({"ticker": ["ABC"], "filed": ["2021-03-01"], "real_bad": [1]})
     df = FA.fresh_sample(c, tmp_path, ["ABC"], gold, n=4)
     assert len(df) == 4 and "2021-03-01" not in set(df["filed"])
-    assert set(df.columns) == {"ticker", "filed", "items", "url", "excerpt", "real_bad", "buried"}       # no AI label shown
+    assert set(df.columns) == {"ticker", "filed", "items", "url", "excerpt", "real_bad", "buried", "grade", "stratum",
+                               "stratum_pool", "stratum_n"}                # no AI label shown; strata for re-weighting
     assert df["real_bad"].isna().all()
 
 
@@ -307,3 +308,55 @@ def test_exam_extras_reports_classes_exchange_rate_and_calibration():
     txt = "\n".join(FA.exam_extras(lab, gold, r))
     assert "| EARNINGS |" in txt and "earnings days (2.02)" in txt and "Exchange rate: stage 1 alone precision 50%" in txt
     assert "Calibration" in txt and "successor_named 1/0" in txt
+
+
+def _casc_cfg():
+    c = _crit_cfg()
+    c["driver_lab"]["filing_ai"]["critic"]["cascade"]["enabled"] = True
+    return c
+
+
+def test_cascade_tiers_from_grade_veto_is_clean_and_arm_a_kept():
+    c = _casc_cfg()
+    K = c["driver_lab"]["filing_ai"]["critic"]["cascade"]
+    C = c["driver_lab"]["filing_ai"]["critic"]
+    assert "grade" in FA.critic_schema(c)["required"] and "grade" not in FA.critic_schema(_crit_cfg())["required"]
+    assert "fixed anchors" in FA.critic_prompt(c) and "fixed anchors" not in FA.critic_prompt(_crit_cfg())
+    assert FA.prompt_id(c) != FA.prompt_id(_crit_cfg())
+    text = "8-K items: 2.02\n\nThe company withdrew its full-year guidance because of weak demand in China."
+    up = {"verdict": "uphold", "veto_reason": "none", "confidence": C["conf_hi"], "grade": K["confirm_min_grade"],
+          "evidence_quote": "The company withdrew its full-year guidance because of weak demand in China."}
+    f = lambda crit, s1=-1.0: FA.final_severity(s1, "2.02", {"category": "EARNINGS"}, text, crit, c)  # noqa: E731
+    assert f(up)["cascade_tier"] == "confirmed" and f(up)["severity"] == -1.0 and f(up)["tier"] == "event"
+    assert f({**up, "grade": K["watch_min_grade"]})["cascade_tier"] == "watch"
+    assert np.isnan(f({**up, "grade": K["watch_min_grade"]})["severity"])
+    assert f({**up, "grade": K["watch_min_grade"] - 1})["cascade_tier"] == "clean"
+    assert f({**up, "confidence": C["conf_lo"]})["cascade_tier"] == "watch"                   # 7+ but unsure
+    assert f({**up, "evidence_quote": "made up sentence that is not there"})["cascade_tier"] == "watch"
+    v = f({**up, "verdict": "veto", "veto_reason": "not_new"})
+    assert v["cascade_tier"] == K["veto_tier"] and v["tier"] == "watch"                       # arm A rule unchanged
+    assert f(None)["cascade_tier"] == K["unreviewed_tier"]
+    assert f({**up, "grade": None})["cascade_tier"] == K["unreviewed_tier"]
+    assert f(up, np.nan)["cascade_tier"] == "clean"                                         # stage 1 did not flag
+
+
+def test_gold_grades_make_real_bad_and_cascade_report_scores_both_arms():
+    c = _casc_cfg()
+    K = c["driver_lab"]["filing_ai"]["critic"]["cascade"]
+    k = K["gold_bad_min_grade"]
+    days = pd.date_range("2022-01-03", periods=6).astype(str)
+    gold = pd.DataFrame({"ticker": ["A"] * 6, "filed": days, "real_bad": [None] * 5 + [0],
+                         "grade": [k + 1, k, k - 2, 0, 1, k + 2], "buried": [0, 1, 0, 0, 0, 0],
+                         "stratum": ["shock", "shock", "neg", "rest", "rest", "neg"],
+                         "stratum_pool": [10, 10, 40, 200, 200, 40], "stratum_n": [2, 2, 2, 2, 2, 2]})
+    g = FA.gold_with_grades(c, gold)
+    assert list(g["real_bad"]) == [1, 1, 0, 0, 0, 0]                                       # explicit 0 wins over grade
+    lab = pd.DataFrame({"ticker": ["A"] * 6, "filed": days, "tier": ["event", "abstain", "watch", None, None, "event"],
+                        "cascade_tier": ["confirmed", "watch", "watch", "clean", "clean", "confirmed"],
+                        "stage1_severity": [-2, -1, -1, np.nan, np.nan, -2], "grade": [k + 1, k - 1, k - 3, np.nan, np.nan, k]})
+    lines, r = FA.cascade_report(c, lab, g.astype({"real_bad": int}))
+    assert r["n_bad"] == 2 and r["confirmed_precision"] == 0.5 and r["cw_recall"] == 1.0
+    assert r["watch_share"] == 0.5 and r["a_precision"] == 0.5 and r["a_recall"] == 0.5
+    assert r["pass"] is False and "too few real bad" in "\n".join(lines)
+    assert "Buried bad news: arm A caught 0 of 1; arm B CONFIRMED+WATCH 1 of 1" in "\n".join(lines)
+    assert "confirmed_precision_weighted" in r and "band_agreement" in r

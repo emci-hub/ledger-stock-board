@@ -678,6 +678,22 @@ driver_lab:
       min_quote_chars: 20         # evidence quote must appear word for word in the text sent, at least this long
       exit_items: ["5.02", "9.01", "7.01"]   # pre-filter: exit-only filings ...
       successor_regex: "(?:appointed|named|elected|promoted)[^.]{0,120}(?:successor|to succeed|as (?:the )?(?:new )?(?:chief|president|cfo|ceo))|will succeed|has been appointed"   # ... that name a successor = watch
+      cascade:                    # exam 8 arm B (EXAM8-design.md, 18:31Z) + emci 19:10Z amendment: 0-10 anchored grade
+        enabled: false            # dial: the critic also grades badness; tiers come from the grade (arm A = `tier` column)
+        confirm_min_grade: 7      # CONFIRMED = upheld + grade >= this + verbatim quote + confidence >= critic.conf_hi
+        watch_min_grade: 4        # WATCH = upheld with grade 4-6, or 7+ missing quote / confidence; <= 3 = CLEAN
+        veto_tier: clean          # a critic veto (exam 7: 23 of 23 vetoes right) -> CLEAN, not WATCH (19:10Z amendment)
+        prefilter_tier: clean     # exit-only filing that names a successor = decoy (grade 1-2)
+        unreviewed_tier: watch    # no critic answer / no grade = cannot confirm, cannot clear
+        gold_bad_min_grade: 7     # hand grade >= this = real bad (event class: emci 17:42Z slumps = watch-tier)
+        bars: {confirmed_precision: 0.90, cw_recall: 0.90, watch_max_share: 0.30}   # pre-registered (EXAM8-design.md)
+        anchors:                  # frozen 19:2xZ 2026-12-10 before any exam 8 row was drawn; prompt + hand rubric share them
+          "0": "no new bad news (routine, neutral or good)"
+          "1-2": "decoy: looks bad but is not new or not the company's problem (exit with a named successor, known settlement or case step, chosen sale or exit, scheduled change)"
+          "3-4": "borderline: a real but small or unquantified negative (deal partner walks with no dollar figure, one-off cost inside a kept outlook)"
+          "5-6": "contained bad: an ordinary slump or margin squeeze in line with the outlook, guidance withheld for macro reasons, a soft quarter with no cut"
+          "7-8": "event: guidance cut or withdrawn for company reasons, a clear miss vs the company's own guide, a large new charge or write-down not from a chosen exit"
+          "9-10": "severe: going-concern doubt, missed debt payments, bankruptcy risk, material weakness or restatement, a massive charge that resets the business"
     gate:                         # exam gate (emci 2026-12-10): agreement % alone never passes
       min_real_bad: 20
       min_precision: 0.75         # false alarms under 1 in 4 flags

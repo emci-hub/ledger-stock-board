@@ -132,6 +132,7 @@ def cmd_filing_ai_check(cfg, a):
     g = _gold(cfg, a.gold_file)
     if g is None:
         sys.exit("no gold file")
+    g = FA.gold_with_grades(cfg, g)                 # exam 8 sheets: hand grade 0-10 -> real_bad
     g = g.dropna(subset=["real_bad"]).astype({"real_bad": int})
     labs = [FA.read_labels(root, t) for t in sorted(set(g["ticker"]))]
     labs = [x for x in labs if x is not None and len(x)]
@@ -154,6 +155,12 @@ def cmd_filing_ai_check(cfg, a):
              f"(reported only).{bur} {'PASS' if gt['pass'] else 'NOT YET'}", "",
              "| ticker | filed | items | hand | AI tone | new? | category | quote |", "|---|---|---|---|---|---|---|---|"]
     lines[3:3] = FA.exam_extras(lab, g, r) + [""]
+    if FA.cascade_on(cfg) and "cascade_tier" in lab and lab["cascade_tier"].notna().any():
+        cl, cr = FA.cascade_report(cfg, lab, g)
+        lines[3:3] = cl + [""]
+        if cr:
+            print(f"arm B: CONFIRMED precision {cr['confirmed_precision']:.0%}, CONFIRMED+WATCH recall "
+                  f"{cr['cw_recall']:.0%}, WATCH {cr['watch_share']:.0%} of flags -> {'PASS' if cr['pass'] else 'NOT YET'}")
     for x in r["rows"].itertuples(index=False):
         lines.append(f"| {x.ticker} | {x.filed} | {x.items} | {'bad' if x.real_bad else 'no'} | {x.tone} | "
                      f"{x.new_info} | {x.category} | {str(x.quote).replace('|', '/')[:160]} |")
@@ -204,8 +211,14 @@ def cmd_filing_ai_sheet(cfg, a):
     if out.exists():
         raise SystemExit(f"{out.name} exists: pick a new --out (an exam sheet is never overwritten)")
     df.drop(columns=["excerpt"]).to_csv(out, index=False)
-    lines = [f"# Fresh blind exam: is this NEW, real bad news for the company? (fill real_bad 1/0 in {out.name}; "
-             "buried = 1 when the bad news is a charge, write-down or weak guide inside an otherwise-good report)", ""]
+    head = (f"# Fresh blind exam: is this NEW, real bad news for the company? (fill real_bad 1/0 in {out.name}; "
+            "buried = 1 when the bad news is a charge, write-down or weak guide inside an otherwise-good report)")
+    if FA.cascade_on(cfg):                          # exam 8: grade 0-10 on the frozen anchors; real_bad = grade >= 7
+        A = FA.settings(cfg)["critic"]["cascade"]["anchors"]
+        head = (f"# Exam 8 blind sheet: grade each filing day 0-10 (column `grade` in {out.name}; leave real_bad blank, "
+                f"it follows from the grade). buried = 1 when the bad news sits inside an otherwise-good report.\n\n"
+                + "\n".join(f"- **{k}**: {v}" for k, v in A.items()))
+    lines = [head, ""]
     for i, r in enumerate(df.itertuples(index=False), 1):
         lines += [f"## {i}. {r.ticker} {r.filed} (items {r.items})", f"{r.url}", "", f"> {r.excerpt}", ""]
     (rep / f"{a.out}.md").write_text("\n".join(lines), encoding="utf-8")

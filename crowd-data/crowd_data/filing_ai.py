@@ -26,7 +26,7 @@ from .sources.sec_filings import read_filings
 
 COLS = ["ticker", "accession", "filed", "items", "new_info", "category", "tone", "severity", "successor_named",
         "successor_type", "quote", "reason", "confidence", "material_negatives", "bad_severity", "stage1_severity", "prefilter", "critic_verdict",
-        "veto_reason", "evidence_quote", "evidence_ok", "critic_conf", "tier", "chars_sent", "in_tokens", "out_tokens", "model", "prompt_id", "labelled_at"]
+        "veto_reason", "evidence_quote", "evidence_ok", "critic_conf", "tier", "grade", "cascade_tier", "chars_sent", "in_tokens", "out_tokens", "model", "prompt_id", "labelled_at"]
 TONES = ["clear_bad", "mild_bad", "neutral_or_routine", "good", "mixed"]
 
 
@@ -126,8 +126,10 @@ def prompt_id(cfg: dict) -> str:
     b = {"p": system_prompt(cfg), "s": schema(cfg), "m": S["model"], "c": S["max_chars"]}
     if critic_on(cfg):                                  # the critic and its rule are part of the label version
         C = S["critic"]
-        b["critic"] = {"p": critic_prompt(), "s": critic_schema(), "m": C.get("model") or S["model"],
+        b["critic"] = {"p": critic_prompt(cfg), "s": critic_schema(cfg), "m": C.get("model") or S["model"],
                        "rule": {k: C[k] for k in ("conf_hi", "conf_lo", "min_quote_chars", "exit_items", "successor_regex")}}
+        if cascade_on(cfg):
+            b["critic"]["cascade"] = C["cascade"]
     blob = json.dumps(b, sort_keys=True)
     return hashlib.sha1(blob.encode()).hexdigest()[:10]
 
@@ -227,17 +229,40 @@ def critic_on(cfg: dict) -> bool:
     return bool((settings(cfg).get("critic") or {}).get("enabled"))
 
 
-def critic_schema() -> dict:
-    return {"type": "object", "additionalProperties": False,
-            "required": ["verdict", "veto_reason", "evidence_quote", "confidence", "reason"],
-            "properties": {"verdict": {"type": "string", "enum": ["uphold", "veto"]},
-                           "veto_reason": {"type": "string", "enum": VETOS},
-                           "evidence_quote": {"type": "string"},
-                           "confidence": {"type": "number"},
-                           "reason": {"type": "string"}}}
+def cascade_on(cfg: dict) -> bool:
+    """Exam 8 arm B (EXAM8-design.md + 19:10Z amendment): critic also grades badness 0-10 on frozen anchors; tiers
+    CONFIRMED / WATCH / CLEAN come from the grade, the verdict, the quote and the confidence."""
+    return critic_on(cfg) and bool((settings(cfg)["critic"].get("cascade") or {}).get("enabled"))
 
 
-def critic_prompt() -> str:
+def critic_schema(cfg: dict | None = None) -> dict:
+    sch = {"type": "object", "additionalProperties": False,
+           "required": ["verdict", "veto_reason", "evidence_quote", "confidence", "reason"],
+           "properties": {"verdict": {"type": "string", "enum": ["uphold", "veto"]},
+                          "veto_reason": {"type": "string", "enum": VETOS},
+                          "evidence_quote": {"type": "string"},
+                          "confidence": {"type": "number"},
+                          "reason": {"type": "string"}}}
+    if cfg is not None and cascade_on(cfg):
+        sch["required"].append("grade")
+        sch["properties"]["grade"] = {"type": "integer"}
+    return sch
+
+
+def grade_rubric(cfg: dict) -> str:
+    """The frozen 0-10 anchors from config (critic.cascade.anchors), as prompt text."""
+    A = settings(cfg)["critic"]["cascade"]["anchors"]
+    return ("\ngrade: 0 to 10, how bad the NEW company-specific news in this filing is, on these fixed anchors: "
+            + "; ".join(f"{k} = {v}" for k, v in A.items())
+            + ". Grade the text as read on the filing date; never the stock's later move.")
+
+
+def critic_prompt(cfg: dict | None = None) -> str:
+    extra = grade_rubric(cfg) if cfg is not None and cascade_on(cfg) else ""
+    return _critic_prompt() + extra
+
+
+def _critic_prompt() -> str:
     return (
         "You are the DEFENCE in a two-step review of an SEC 8-K filing. A first reader (the prosecution) flagged it as "
         "NEW, material bad news for the company. Your job is to test that flag against the filing text only, as an "
@@ -261,7 +286,7 @@ def make_critic_call(cfg: dict):
     import anthropic
     S, C = settings(cfg), settings(cfg)["critic"]
     client = anthropic.Anthropic()
-    sysp, sch = critic_prompt(), critic_schema()
+    sysp, sch = critic_prompt(cfg), critic_schema(cfg)
     gap = 1.0 / max(1, S["max_per_second"])
 
     def critic(ticker: str, filed: str, text: str, stage1: dict) -> dict | None:
@@ -313,7 +338,39 @@ def prefilter(items: str, stage1: dict, text: str, cfg: dict) -> str | None:
 
 def final_severity(stage1_sev: float, items: str, stage1: dict, text: str, crit: dict | None, cfg: dict) -> dict:
     """Stage-1 positive -> event only if no pre-filter veto, critic upholds, the evidence quote is verbatim in the
-    text, and critic confidence >= hi; confidence in [lo, hi) = abstain (watch tier, no event). Precision over recall."""
+    text, and critic confidence >= hi; confidence in [lo, hi) = abstain (watch tier, no event). Precision over recall.
+    `tier` is always the exam 7 rule (arm A). With the cascade dial on, `cascade_tier` (arm B) is added and decides
+    `severity`: only CONFIRMED is an event."""
+    out = _final_exam7(stage1_sev, items, stage1, text, crit, cfg)
+    if not cascade_on(cfg):
+        return out
+    K = settings(cfg)["critic"]["cascade"]
+    g = (crit or {}).get("grade")
+    g = float(g) if isinstance(g, (int, float)) and not isinstance(g, bool) else np.nan
+    out["grade"] = g
+    if not (stage1_sev == stage1_sev and stage1_sev < 0):
+        ct = "clean"
+    elif out["prefilter"]:
+        ct = K["prefilter_tier"]
+    elif not crit:
+        ct = K["unreviewed_tier"]
+    elif out["critic_verdict"] != "uphold":
+        ct = K["veto_tier"]
+    elif g != g:
+        ct = K["unreviewed_tier"]                                         # no grade = cannot confirm
+    elif (g >= float(K["confirm_min_grade"]) and out["evidence_ok"]
+          and (out["critic_conf"] or 0) >= float(settings(cfg)["critic"]["conf_hi"])):
+        ct = "confirmed"
+    elif g >= float(K["watch_min_grade"]) or g >= float(K["confirm_min_grade"]):
+        ct = "watch"                                                      # 4-6, or 7+ without quote / confidence
+    else:
+        ct = "clean"
+    out["cascade_tier"] = ct
+    out["severity"] = stage1_sev if ct == "confirmed" else np.nan
+    return out
+
+
+def _final_exam7(stage1_sev: float, items: str, stage1: dict, text: str, crit: dict | None, cfg: dict) -> dict:
     C = settings(cfg)["critic"]
     out = {"prefilter": None, "critic_verdict": None, "veto_reason": None, "evidence_quote": None,
            "evidence_ok": None, "critic_conf": None, "tier": None, "severity": stage1_sev}
@@ -514,17 +571,21 @@ def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame |
     day_urls = df.groupby(["ticker", "day"])["url"].agg(lambda u: " | ".join(str(x) for x in u))
     df = df.drop_duplicates(["ticker", "day"])          # one filing day = one exam row (labels are day-level)
     s = pd.DataFrame()
+    pools = {}
     if shock_share > 0 and "shock_x" in df:
         pool = df[df["shock_x"] <= shock_min_x]
         s = pool.sample(min(int(round(n * shock_share)), len(pool)), random_state=seed)
+        pools["shock"] = len(pool)
         df = df.drop(s.index)
     left = n - len(s)
     neg = df[df["severity"] < 0]
     rest = df[~(df["severity"] < 0)]
+    pools["neg"], pools["rest"] = len(neg), len(rest)
     a = neg.sample(min(int(round(left * neg_share)), len(neg)), random_state=seed)
     b = rest.sample(min(left - len(a), len(rest)), random_state=seed)
     extra = neg.drop(a.index).sample(min(left - len(a) - len(b), len(neg) - len(a)), random_state=seed)   # one side short
-    pick = pd.concat([s, a, b, extra])
+    pick = pd.concat([s.assign(samp_st="shock"), a.assign(samp_st="neg"), b.assign(samp_st="rest"), extra.assign(samp_st="neg")])
+    taken = pick["samp_st"].value_counts().to_dict()
     out = []
     for r in pick.sort_values(["ticker", "filed"]).itertuples(index=False):
         docs = FT._read_cache(root, r.ticker, str(r.accession)) or []
@@ -534,7 +595,10 @@ def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame |
         start = i if j >= 0 else 0
         out.append({"ticker": r.ticker, "filed": r.day, "items": r.items,
                     "url": day_urls.get((r.ticker, r.day), r.url),   # every filing that day: the label is day-level
-                    "excerpt": text[start:start + 700].strip(), "real_bad": None, "buried": None})
+                    "excerpt": text[start:start + 700].strip(), "real_bad": None, "buried": None, "grade": None,
+                    # sampling stratum + its pool size / rows taken: lets the check re-weight an enriched sheet back
+                    # toward all filings (enrichment changes the base rate, so raw precision is not population precision)
+                    "stratum": r.samp_st, "stratum_pool": pools.get(r.samp_st), "stratum_n": taken.get(r.samp_st)})
     return pd.DataFrame(out)
 
 
@@ -620,3 +684,96 @@ def exam_extras(labels: pd.DataFrame, gold: pd.DataFrame, r: dict) -> list[str]:
             for b, d in c.groupby("bucket", observed=True):
                 out.append(f"| {b} | {len(d)} | {d['real_bad'].mean():.0%} |")
     return out
+
+
+# ---- exam 8 (EXAM8-design.md + emci 19:10Z amendment): hand grades, arm A vs arm B (cascade), re-weighting ----
+def gold_with_grades(cfg: dict, gold: pd.DataFrame) -> pd.DataFrame:
+    """A sheet with a hand `grade` (0-10) and no `real_bad`: real_bad = grade >= cascade.gold_bad_min_grade.
+    An explicit real_bad always wins (older sheets are unchanged)."""
+    g = gold.copy()
+    if "grade" not in g:
+        return g
+    k = float((settings(cfg)["critic"].get("cascade") or {}).get("gold_bad_min_grade", 7))
+    gr = pd.to_numeric(g["grade"], errors="coerce")
+    rb = pd.to_numeric(g["real_bad"], errors="coerce") if "real_bad" in g else pd.Series(np.nan, index=g.index)
+    g["real_bad"] = rb.where(rb.notna(), np.where(gr.notna(), (gr >= k).astype(float), np.nan))
+    return g
+
+
+def band(x, cfg: dict) -> str | None:
+    """0-10 grade -> clean (<= watch_min-1) / watch / event band (cascade thresholds). None = no grade."""
+    K = settings(cfg)["critic"]["cascade"]
+    if x is None or x != x:
+        return None
+    return "event" if x >= K["confirm_min_grade"] else "watch" if x >= K["watch_min_grade"] else "clean"
+
+
+def cascade_report(cfg: dict, labels: pd.DataFrame, gold: pd.DataFrame) -> tuple[list[str], dict]:
+    """Arm A (exam 7 rule: tier == event) vs arm B (cascade: CONFIRMED precision, CONFIRMED+WATCH recall, WATCH share
+    of stage-1 flags) on the same filings, day-level like gold_agreement. Report only; bars from cascade.bars."""
+    K = settings(cfg)["critic"]["cascade"]
+    B = K["bars"]
+    lab = labels.copy()
+    lab["filed"] = pd.to_datetime(lab["filed"]).dt.date.astype(str)
+    rank = {"confirmed": 0, "watch": 1, "clean": 2}
+    lab["_r"] = lab["cascade_tier"].map(rank).fillna(3)
+    lab["_a"] = (lab["tier"] == "event").astype(int)
+    lab["_flag"] = (pd.to_numeric(lab["stage1_severity"], errors="coerce") < 0).astype(int)
+    day = lab.sort_values("_r").groupby(["ticker", "filed"]).agg(
+        ctier=("cascade_tier", "first"), a=("_a", "max"), flag=("_flag", "max"), ai_grade=("grade", "max")).reset_index()
+    g = gold.copy()
+    g["filed"] = pd.to_datetime(g["filed"]).dt.date.astype(str)
+    m = g.merge(day, on=["ticker", "filed"], how="inner")
+    if not len(m):
+        return ["Cascade: no matched rows."], {}
+    rb = m["real_bad"].astype(int)
+    conf = m["ctier"].eq("confirmed")
+    cw = m["ctier"].isin(["confirmed", "watch"])
+    pct = lambda a, b: a / b if b else np.nan                                              # noqa: E731
+    res = {"n": len(m), "n_bad": int(rb.sum()),
+           "confirmed_precision": pct(int((conf & (rb == 1)).sum()), int(conf.sum())),
+           "cw_recall": pct(int((cw & (rb == 1)).sum()), int(rb.sum())),
+           "confirmed_recall": pct(int((conf & (rb == 1)).sum()), int(rb.sum())),
+           "watch_share": pct(int(m["ctier"].eq("watch").sum()), int(m["flag"].sum())),
+           "a_precision": pct(int(((m["a"] == 1) & (rb == 1)).sum()), int(m["a"].sum())),
+           "a_recall": pct(int(((m["a"] == 1) & (rb == 1)).sum()), int(rb.sum()))}
+    ok = (res["n_bad"] >= (settings(cfg).get("gate") or {}).get("min_real_bad", 20)
+          and res["confirmed_precision"] >= B["confirmed_precision"] and res["cw_recall"] >= B["cw_recall"]
+          and res["watch_share"] <= B["watch_max_share"])
+    f = lambda v: "n/a" if v != v else f"{v:.0%}"                                           # noqa: E731
+    out = ["## Exam 8: arm A (exam 7 rule) vs arm B (cascade)", "",
+           f"{res['n']} matched days, {res['n_bad']} real bad (hand grade >= {K['gold_bad_min_grade']} or real_bad = 1).", "",
+           "| | precision | recall | watch share of flags |", "|---|---|---|---|",
+           f"| arm A: exam 7 event | {f(res['a_precision'])} | {f(res['a_recall'])} | |",
+           f"| arm B: CONFIRMED | {f(res['confirmed_precision'])} (bar {B['confirmed_precision']:.0%}) | "
+           f"{f(res['confirmed_recall'])} | {f(res['watch_share'])} (bar <= {B['watch_max_share']:.0%}) |",
+           f"| arm B: CONFIRMED + WATCH | | {f(res['cw_recall'])} (bar {B['cw_recall']:.0%}) | |", "",
+           f"Arm B bars: {'PASS' if ok else 'NOT YET'}" + ("" if res["n_bad"] >= 20 else " (too few real bad: plumbing check only)"), ""]
+    if "buried" in m and m["buried"].notna().any():
+        bb = m[(pd.to_numeric(m["buried"], errors="coerce") == 1) & (rb == 1)]
+        out.append(f"Buried bad news: arm A caught {int(bb['a'].sum())} of {len(bb)}; arm B CONFIRMED+WATCH "
+                   f"{int(bb['ctier'].isin(['confirmed', 'watch']).sum())} of {len(bb)} (must not fall below arm A).")
+    out += ["", "Tier by hand grade band (rows = days):", "", "| hand band | confirmed | watch | clean |", "|---|---|---|---|"]
+    if "grade" in m:
+        hb = pd.to_numeric(m["grade"], errors="coerce").map(lambda x: band(x, cfg))
+        for b_ in ("event", "watch", "clean"):
+            d = m[hb == b_]
+            out.append(f"| {b_} | {int(d['ctier'].eq('confirmed').sum())} | {int(d['ctier'].eq('watch').sum())} | "
+                       f"{int(d['ctier'].isin(['clean']).sum() + d['ctier'].isna().sum())} |")
+        both = m[pd.to_numeric(m["grade"], errors="coerce").notna() & m["ai_grade"].notna()]
+        if len(both):
+            hb2 = pd.to_numeric(both["grade"]).map(lambda x: band(x, cfg))
+            ab2 = both["ai_grade"].map(lambda x: band(x, cfg))
+            res["band_agreement"] = float((hb2 == ab2).mean())
+            out.append(f"\nGrade band agreement, hand vs critic (critic-graded days only, n {len(both)}): "
+                       f"{res['band_agreement']:.0%}; exact within 1 point: "
+                       f"{float((pd.to_numeric(both['grade']) - both['ai_grade']).abs().le(1).mean()):.0%}.")
+    if {"stratum", "stratum_pool", "stratum_n"} <= set(m.columns) and m["stratum_pool"].notna().any():
+        w = pd.to_numeric(m["stratum_pool"], errors="coerce") / pd.to_numeric(m["stratum_n"], errors="coerce")
+        wc = w[conf]
+        if wc.notna().any() and wc.sum():
+            res["confirmed_precision_weighted"] = float((wc * (rb[conf] == 1)).sum() / wc.sum())
+            out.append(f"Re-weighted to all filings (sampling strata): CONFIRMED precision "
+                       f"{res['confirmed_precision_weighted']:.0%} (approximate: pools differ slightly per sheet).")
+    res["pass"] = bool(ok)
+    return out, res

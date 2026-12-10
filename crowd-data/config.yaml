@@ -638,7 +638,13 @@ driver_lab:
     # text (filing_text.cache_text) and says if it is NEW, material bad news. Text only; size measured from prices later.
     enabled: false                # dial
     use_as_severity: false        # dial: E2 / tags use these labels instead of keyword severity (only after the gold check)
-    model: claude-haiku-5-5       # `filing-ai --model claude-sonnet-5-5` for a side-by-side exam (labels kept per prompt_id)
+    model: claude-sonnet-5-5      # exam 2 (2026-12-10): Sonnet 91% / 3 false alarms vs Haiku 84% / 9; `--model` to compare
+    price_in_per_mtok: {claude-haiku-5-5: 0.10, claude-sonnet-5-5: 2.0}    # USD list price per 1M tokens (cost line only;
+    price_out_per_mtok: {claude-haiku-5-5: 0.50, claude-sonnet-5-5: 10.0}  #   Haiku's rate is for prompts <= 100k tokens)
+    gate:                         # exam gate (emci 2026-12-10): agreement % alone never passes
+      min_real_bad: 20
+      min_precision: 0.75         # false alarms under 1 in 4 flags
+      min_recall: 0.8
     effort: low
     max_tokens: 1024
     max_chars: 24000

@@ -114,7 +114,7 @@ def test_fresh_sample_is_blind_and_skips_gold_days(tmp_path):
     gold = pd.DataFrame({"ticker": ["ABC"], "filed": ["2021-03-01"], "real_bad": [1]})
     df = FA.fresh_sample(c, tmp_path, ["ABC"], gold, n=4)
     assert len(df) == 4 and "2021-03-01" not in set(df["filed"])
-    assert set(df.columns) == {"ticker", "filed", "items", "url", "excerpt", "real_bad"}       # no AI label shown
+    assert set(df.columns) == {"ticker", "filed", "items", "url", "excerpt", "real_bad", "buried"}       # no AI label shown
     assert df["real_bad"].isna().all()
 
 
@@ -135,7 +135,8 @@ def test_relabel_keeps_old_prompt_versions(tmp_path):
           "successor_type": "none", "quote": "q", "reason": "r", "confidence": 0.9}
     FA.label(c, tmp_path, lambda *a: ok, ["ABC"], log=lambda *_: None)
     c2 = copy.deepcopy(c)
-    c2["driver_lab"]["filing_ai"]["model"] = "claude-sonnet-5-5"
+    other = "claude-haiku-5-5" if c["driver_lab"]["filing_ai"]["model"] != "claude-haiku-5-5" else "claude-sonnet-5-5"
+    c2["driver_lab"]["filing_ai"]["model"] = other
     FA.label(c2, tmp_path, lambda *a: ok, ["ABC"], log=lambda *_: None)
     lab = FA.read_labels(tmp_path, "ABC")
     assert lab["prompt_id"].nunique() == 2 and len(lab) == 6 and lab["successor_named"].eq("no").all()
@@ -145,3 +146,50 @@ def test_exit_classes_split_planned_from_surprise():
     cats = CFG["driver_lab"]["filing_ai"]["categories"]
     assert {"CEO_EXIT_SURPRISE", "CEO_EXIT_PLANNED", "DIRECTOR_CHANGE"} <= set(cats)
     assert "planned exits" in FA.system_prompt(CFG).lower()
+
+
+def test_shock_pool_and_exclude_choose_rows_only(tmp_path):
+    c = _store(tmp_path, n=6)
+    d = pd.bdate_range("2020-06-01", "2021-06-30")
+    rng = np.random.default_rng(3)
+    for t in ["SPY", "ABC"]:
+        r = rng.normal(0, 0.01, len(d))
+        if t == "ABC":
+            r[d.get_loc(pd.Timestamp("2021-03-16"))] = -0.12          # after-close filing of Mar 15 lands Mar 16
+        px = 100 * np.cumprod(1 + r)
+        (tmp_path / "store" / "stocks").mkdir(parents=True, exist_ok=True)
+        pd.DataFrame({"date": d, "close": px, "adj_close": px}).to_parquet(tmp_path / "store" / "stocks" / f"{t}.parquet")
+    x = FA.shock_x(tmp_path, "ABC", pd.Series(["2021-03-15", "2021-03-22"]))
+    assert x.iloc[0] < -5 and x.iloc[1] > -5
+    df = FA.fresh_sample(c, tmp_path, ["ABC"], None, n=3, shock_share=0.34, exclude={("ABC", "2021-03-08")})
+    assert "2021-03-15" in set(df["filed"]) and "2021-03-08" not in set(df["filed"]) and len(df) == 3
+    assert "shock_x" not in df.columns                                    # the move is never shown to the labeller
+
+
+def test_prompt_v3_reads_past_the_earnings_headline():
+    p = FA.system_prompt(CFG).lower()
+    assert "bad news about the road ahead outranks" in p and "impairment" in p and "separation or pay" in p
+
+
+def test_gate_needs_precision_recall_and_count_not_agreement():
+    gold = pd.DataFrame({"ticker": ["A"] * 40, "filed": pd.date_range("2022-01-03", periods=40).astype(str),
+                         "real_bad": [1] * 20 + [0] * 20, "buried": [1] * 5 + [0] * 35})
+    lab = gold[["ticker", "filed"]].copy()
+    lab["tone"] = "x"
+    lab["severity"] = [-1] * 18 + [np.nan] * 2 + [-1] * 2 + [np.nan] * 18           # recall 90%, precision 90%
+    r = FA.gold_agreement(lab, gold)
+    g = FA.gate(CFG, r, gold)
+    assert g["pass"] and g["n_bad"] == 20 and g["buried_n"] == 5 and g["buried_caught"] == 5
+    few = FA.gate(CFG, FA.gold_agreement(lab.iloc[15:], gold.iloc[15:]), gold.iloc[15:])
+    assert not few["pass"]                                                            # 5 bad cases: too few
+
+
+def test_cost_per_1000_uses_measured_tokens_and_model_price():
+    c = copy.deepcopy(CFG)
+    c["driver_lab"]["filing_ai"]["model"] = "claude-sonnet-5-5"
+    out = FA.cost_per_1000(c, in_tokens=3_500_000, out_tokens=200_000, n=1000)
+    P = c["driver_lab"]["filing_ai"]
+    assert out["usd_per_1000"] == round(3.5 * P["price_in_per_mtok"]["claude-sonnet-5-5"]
+                                        + 0.2 * P["price_out_per_mtok"]["claude-sonnet-5-5"], 2)
+    c["driver_lab"]["filing_ai"]["model"] = "some-new-model"
+    assert FA.cost_per_1000(c, 1, 1, 1)["usd_per_1000"] is None                     # unknown price, never guessed

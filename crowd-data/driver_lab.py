@@ -117,8 +117,12 @@ def cmd_filing_ai(cfg, a):
     out = FA.label(cfg, root, call, names, a.limit, gold=g)
     n = sum(v["labelled"] for v in out.values())
     chars = sum(v["chars"] for v in out.values())
-    print(f"done in {time.monotonic() - t0:.0f}s: {n} filings labelled, ~{chars / 4 / 1e6:.2f}M input tokens "
-          f"(~${chars / 4 / 1e6 * 0.10:.2f} at $0.10/M before caching)")
+    tin = sum(v.get("in_tokens", 0) for v in out.values())
+    tout = sum(v.get("out_tokens", 0) for v in out.values())
+    c = FA.cost_per_1000(cfg, tin, tout, n)
+    usd = f"${c['usd_per_1000']} per 1,000 filings" if c["usd_per_1000"] is not None else "price unknown (config)"
+    print(f"done in {time.monotonic() - t0:.0f}s: {n} filings labelled ({chars} chars sent); measured "
+          f"{tin} input + {tout} output tokens = {usd} at {FA.settings(cfg)['model']} list price (no batch discount)")
 
 
 def cmd_filing_ai_check(cfg, a):
@@ -135,14 +139,18 @@ def cmd_filing_ai_check(cfg, a):
     lab = pd.concat(labs, ignore_index=True)
     lab = lab[lab["prompt_id"] == FA.prompt_id(cfg)]
     r = FA.gold_agreement(lab, g)
-    need_ = FA.settings(cfg)["min_agreement"]
+    G = FA.settings(cfg).get("gate") or {}
+    gt = FA.gate(cfg, r, g)
     rep = Path(__file__).resolve().parent / "reports"
     rep.mkdir(exist_ok=True)
+    pct = lambda v: "n/a" if v != v else f"{v:.0%}"                                          # noqa: E731
+    bur = (f" Buried bad news (charges / write-downs inside good reports): caught {gt['buried_caught']} of "
+           f"{gt['buried_n']}." if gt["buried_n"] is not None else " Buried bad news: no `buried` column filled.")
     lines = [f"# AI 8-K labels vs hand check (prompt {FA.prompt_id(cfg)}, {calgary()} Calgary)", "",
-             f"model {FA.settings(cfg)['model']}; {int(g['real_bad'].sum())} of {len(g)} rows are real bad news. "
-             f"matched {r['n']} of {len(g)} gold rows; agreement {r['agreement']:.0%} (need {need_:.0%}); "
-             f"precision {r['precision']:.0%}, recall {r['recall']:.0%}. "
-             f"{'PASS' if r['n'] and r['agreement'] >= need_ else 'NOT YET'}", "",
+             f"model {FA.settings(cfg)['model']}; matched {r['n']} of {len(g)} gold rows, {gt['n_bad']} real bad "
+             f"(need {G.get('min_real_bad', 20)}). precision {pct(r['precision'])} (need {G.get('min_precision', 0.75):.0%}), "
+             f"recall {pct(r['recall'])} (need {G.get('min_recall', 0.8):.0%}); agreement {pct(r['agreement'])} "
+             f"(reported only).{bur} {'PASS' if gt['pass'] else 'NOT YET'}", "",
              "| ticker | filed | items | hand | AI tone | new? | category | quote |", "|---|---|---|---|---|---|---|---|"]
     for x in r["rows"].itertuples(index=False):
         lines.append(f"| {x.ticker} | {x.filed} | {x.items} | {'bad' if x.real_bad else 'no'} | {x.tone} | "
@@ -182,15 +190,24 @@ def cmd_filing_ai_sheet(cfg, a):
     readable reports/fresh_gold.md. Shows the filing's own item text only, never the AI's label."""
     root = data_root(cfg)
     names = a.tickers or DR.settings(cfg)["tickers"]
-    df = FA.fresh_sample(cfg, root, names, _gold(cfg), n=a.n, seed=a.seed, neg_share=a.neg_share)
     rep = Path(__file__).resolve().parent / "reports"
     rep.mkdir(exist_ok=True)
-    df.drop(columns=["excerpt"]).to_csv(rep / "fresh_gold.csv", index=False)
-    lines = ["# Fresh blind exam: is this NEW, real bad news for the company? (fill real_bad 1/0 in fresh_gold.csv)", ""]
+    excl = set()
+    for f in a.exclude or []:                       # earlier exams: their filing days are spent
+        e = pd.read_csv(f)
+        excl |= set(zip(e["ticker"], pd.to_datetime(e["filed"]).dt.date.astype(str)))
+    df = FA.fresh_sample(cfg, root, names, _gold(cfg), n=a.n, seed=a.seed, neg_share=a.neg_share,
+                         shock_share=a.shock_share, shock_min_x=a.shock_min_x, exclude=excl)
+    out = rep / f"{a.out}.csv"
+    if out.exists():
+        raise SystemExit(f"{out.name} exists: pick a new --out (an exam sheet is never overwritten)")
+    df.drop(columns=["excerpt"]).to_csv(out, index=False)
+    lines = [f"# Fresh blind exam: is this NEW, real bad news for the company? (fill real_bad 1/0 in {out.name}; "
+             "buried = 1 when the bad news is a charge, write-down or weak guide inside an otherwise-good report)", ""]
     for i, r in enumerate(df.itertuples(index=False), 1):
         lines += [f"## {i}. {r.ticker} {r.filed} (items {r.items})", f"{r.url}", "", f"> {r.excerpt}", ""]
-    (rep / "fresh_gold.md").write_text("\n".join(lines), encoding="utf-8")
-    print(f"wrote reports/fresh_gold.csv + fresh_gold.md ({len(df)} filings)")
+    (rep / f"{a.out}.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"wrote reports/{a.out}.csv + {a.out}.md ({len(df)} filings, {len(excl)} earlier exam days skipped)")
 
 
 def cmd_tables(cfg, a):
@@ -612,6 +629,11 @@ if __name__ == "__main__":
     p.add_argument("--n", type=int, default=60)
     p.add_argument("--seed", type=int, default=20261211, help="a new seed = a new exam (an exam once seen is spent)")
     p.add_argument("--neg-share", type=float, default=0.5, help="share drawn from filings with a negative keyword hit")
+    p.add_argument("--shock-share", type=float, default=0.0,
+                   help="share drawn from filings followed by a big down move (chooses rows only; labels stay text-only)")
+    p.add_argument("--shock-min-x", type=float, default=-2.0, help="big down move = excess vs SPY <= this x normal")
+    p.add_argument("--exclude", nargs="*", help="earlier exam CSVs (ticker, filed): those filing days are skipped")
+    p.add_argument("--out", default="fresh_gold", help="sheet name under reports/ (never overwritten)")
     p = sub.add_parser("spill-days")
     p.add_argument("--source", required=True)
     p.add_argument("--days", nargs="+", required=True, help="YYYY-MM-DD event days")

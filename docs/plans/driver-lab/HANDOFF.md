@@ -18,3 +18,10 @@
 ## Later
 - Keyword negation handling; world_events rows (verified dates); news layer (president posts, GDELT, Wikipedia views).
 - D7 flow, D8 intraday, D9 trend: parked (paid / minute data).
+
+## 2026-12-10 exam 3 prep (PR #76)
+- Exam 2 (68 fresh, 5 real bad): Sonnet agreement 91% / precision 43% / recall 60%; Haiku 84% / 25% / 60%. Gate NOT met (too few bad, precision). Hand-label fix after the fact, in the open: INTC 2022-01-10 -> 1 (division head exit).
+- Reader default -> claude-sonnet-5-5 (emci yes 16:50Z). Prompt v3: buried bad news in earnings, separation terms of known exits = old, presentation changes = routine.
+- Exam gate in config `filing_ai.gate` (20+ real bad, precision >= 75%, recall >= 80%); agreement reported only. Hand column `buried` -> its own results line.
+- Measured tokens per call (`in_tokens`, `out_tokens`) -> cost per 1,000 filings at list price (`price_in/out_per_mtok`).
+- `filing-ai-sheet --shock-share --exclude <old exam csvs> --out exam3_gold` (big down moves only choose rows; never overwrites a sheet).

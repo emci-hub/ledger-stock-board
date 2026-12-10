@@ -25,7 +25,7 @@ from . import filing_text as FT
 from .sources.sec_filings import read_filings
 
 COLS = ["ticker", "accession", "filed", "items", "new_info", "category", "tone", "severity", "successor_named",
-        "successor_type", "quote", "reason", "confidence", "chars_sent", "model", "prompt_id", "labelled_at"]
+        "successor_type", "quote", "reason", "confidence", "chars_sent", "in_tokens", "out_tokens", "model", "prompt_id", "labelled_at"]
 TONES = ["clear_bad", "mild_bad", "neutral_or_routine", "good", "mixed"]
 
 
@@ -71,7 +71,14 @@ def system_prompt(cfg: dict) -> str:
         "mild_bad = negative but minor (a surprise exit of another senior officer, a new settlement cost, an auditor "
         "dismissed); neutral_or_routine = includes planned exits, director changes and routine updates, which are "
         "tracked by category, not called bad; good; mixed = clearly both. Judge what is NEW in this filing: an "
-        "amended plan in an ongoing bankruptcy, or an update in a known case, is not new bad news.\n"
+        "amended plan in an ongoing bankruptcy, or an update in a known case, is not new bad news. Separation or pay "
+        "terms for an exit announced in an earlier filing are not new. A change in how results are presented (a new "
+        "non-GAAP method, a segment re-cut) is routine.\n"
+        "Earnings reports: look past the headline. Bad news about the road ahead outranks a strong past quarter: "
+        "next-quarter or full-year guidance below the quarter just reported or below the prior guide, a large "
+        "impairment or write-down, or a segment turning to losses make the tone mild_bad (clear_bad if full-year "
+        "guidance is cut or withdrawn), even next to record results. Use mixed only when a material forward-looking "
+        "positive offsets it in the same filing.\n"
         "quote: copy at most 30 words from the text that support your label.\n"
         "reason: one short sentence. confidence: 0 to 1.\n"
         "Do not estimate how much the stock will move.")
@@ -135,7 +142,15 @@ def make_call(cfg: dict):
         if r.stop_reason != "end_turn":
             return None
         out = next((b.text for b in r.content if b.type == "text"), None)
-        return json.loads(out) if out else None
+        if not out:
+            return None
+        lab = json.loads(out)
+        u = getattr(r, "usage", None)                   # measured tokens, for the cost per 1,000 filings
+        if u is not None:
+            lab["_in"] = int((u.input_tokens or 0) + (getattr(u, "cache_read_input_tokens", 0) or 0)
+                             + (getattr(u, "cache_creation_input_tokens", 0) or 0))
+            lab["_out"] = int(u.output_tokens or 0)
+        return lab
 
     return call
 
@@ -211,13 +226,16 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
                          "severity": severity_of(lab["tone"], bool(lab["new_info"]), cfg),
                          "successor_named": lab.get("successor_named"), "successor_type": lab.get("successor_type"),
                          "quote": str(lab["quote"])[:400], "reason": str(lab["reason"])[:300],
-                         "confidence": float(lab["confidence"]), "chars_sent": len(text), "model": S["model"],
+                         "confidence": float(lab["confidence"]), "chars_sent": len(text),
+                         "in_tokens": lab.get("_in"), "out_tokens": lab.get("_out"), "model": S["model"],
                          "prompt_id": pid, "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
             if len(rows) % every == 0:
                 save()
         allr = save()
         res[t] = {"labelled": len(rows), "failed": failed, "not_cached": nocache, "total": len(allr),
-                  "chars": int(sum(r["chars_sent"] for r in rows))}
+                  "chars": int(sum(r["chars_sent"] for r in rows)),
+                  "in_tokens": int(sum(r["in_tokens"] or 0 for r in rows)),
+                  "out_tokens": int(sum(r["out_tokens"] or 0 for r in rows))}
         log(f"{t}: {len(rows)} labelled ({failed} failed, {nocache} not cached), {len(allr)} total")
     return res
 
@@ -245,15 +263,37 @@ def gold_agreement(labels: pd.DataFrame, gold: pd.DataFrame) -> dict:
             "unmatched": int((~m["matched"]).sum()), "rows": m}
 
 
+def shock_x(root: Path, ticker: str, days: pd.Series, bench: str = "SPY", norm_days: int = 60) -> pd.Series:
+    """Most negative excess move vs the benchmark on the filing day or the next trading day (after-close filings land
+    on the next day), in x-normal units (average |excess| over norm_days BEFORE). Used ONLY to choose which filings go
+    into an exam (bad news is rare); the label itself is read from the text, never from the move. NaN = no prices."""
+    from .spill_days import _closes
+    s, b = _closes(root, ticker), _closes(root, bench)
+    if s is None or b is None:
+        return pd.Series(np.nan, index=days.index)
+    ex = (s.pct_change() - b.pct_change()).dropna()
+    norm = ex.abs().rolling(norm_days, min_periods=20).mean().shift(1)
+    xn = ex / norm
+    out = []
+    for d in pd.to_datetime(days):
+        i = xn.index.searchsorted(d)
+        w = xn.iloc[i:i + 2]
+        out.append(float(w.min()) if len(w) and w.notna().any() else np.nan)
+    return pd.Series(out, index=days.index)
+
+
 def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame | None, n: int = 60,
-                 seed: int = 20261211, neg_share: float = 0.5) -> pd.DataFrame:
-    """A NEW exam: random cached 8-Ks not in the gold set, half from filings with a negative keyword hit (bad news is
-    rare) and half from the rest. Returned with a neutral excerpt (the item text, never the AI's label or quote) so
-    the hand check is blind."""
+                 seed: int = 20261211, neg_share: float = 0.5, shock_share: float = 0.0, shock_min_x: float = -2.0,
+                 exclude: set | None = None) -> pd.DataFrame:
+    """A NEW exam: random cached 8-Ks not in the gold set (nor in `exclude`, filing days used by earlier exams).
+    shock_share of it comes from filings followed by a big down move (<= shock_min_x normal days; bad news is rare,
+    this is how an exam reaches enough real cases), then neg_share from filings with a negative keyword hit, the rest
+    at random. Returned with a neutral excerpt (the item text, never the AI's label, quote or the move) so the hand
+    check is blind."""
     frames = []
-    gdays = set()
+    gdays = set(exclude or ())
     if gold is not None:
-        gdays = set(zip(gold["ticker"], pd.to_datetime(gold["filed"]).dt.date.astype(str)))
+        gdays |= set(zip(gold["ticker"], pd.to_datetime(gold["filed"]).dt.date.astype(str)))
     for t in tickers:
         sc = FT.read_text_scores(root, t)
         if sc is None or not len(sc):
@@ -261,16 +301,25 @@ def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame |
         sc = sc[sc["rules_id"] == FT.rules_id(cfg)].copy()
         sc["day"] = pd.to_datetime(sc["filed"]).dt.date.astype(str)
         sc = sc[[(t, d) not in gdays for d in sc["day"]]]
+        if shock_share > 0 and len(sc):
+            sc["shock_x"] = shock_x(root, t, sc["day"])
         frames.append(sc)
     if not frames:
         return pd.DataFrame()
     df = pd.concat(frames, ignore_index=True)
+    df = df.drop_duplicates(["ticker", "day"])          # one filing day = one exam row (labels are day-level)
+    s = pd.DataFrame()
+    if shock_share > 0 and "shock_x" in df:
+        pool = df[df["shock_x"] <= shock_min_x]
+        s = pool.sample(min(int(round(n * shock_share)), len(pool)), random_state=seed)
+        df = df.drop(s.index)
+    left = n - len(s)
     neg = df[df["severity"] < 0]
     rest = df[~(df["severity"] < 0)]
-    a = neg.sample(min(int(round(n * neg_share)), len(neg)), random_state=seed)
-    b = rest.sample(min(n - len(a), len(rest)), random_state=seed)
-    extra = neg.drop(a.index).sample(min(n - len(a) - len(b), len(neg) - len(a)), random_state=seed)   # one side short
-    pick = pd.concat([a, b, extra])
+    a = neg.sample(min(int(round(left * neg_share)), len(neg)), random_state=seed)
+    b = rest.sample(min(left - len(a), len(rest)), random_state=seed)
+    extra = neg.drop(a.index).sample(min(left - len(a) - len(b), len(neg) - len(a)), random_state=seed)   # one side short
+    pick = pd.concat([s, a, b, extra])
     out = []
     for r in pick.sort_values(["ticker", "filed"]).itertuples(index=False):
         docs = FT._read_cache(root, r.ticker, str(r.accession)) or []
@@ -279,5 +328,32 @@ def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame |
         j = next((m for m in range(i + 5, min(len(text), i + 400)) if text[m:m + 1].isdigit()), -1) if i >= 0 else -1
         start = i if j >= 0 else 0
         out.append({"ticker": r.ticker, "filed": r.day, "items": r.items, "url": r.url,
-                    "excerpt": text[start:start + 700].strip(), "real_bad": None})
+                    "excerpt": text[start:start + 700].strip(), "real_bad": None, "buried": None})
     return pd.DataFrame(out)
+
+
+def cost_per_1000(cfg: dict, in_tokens: int, out_tokens: int, n: int) -> dict:
+    """Measured tokens per filing -> USD per 1,000 filings at the configured model's list price (None = price unknown)."""
+    S = settings(cfg)
+    pin = (S.get("price_in_per_mtok") or {}).get(S["model"])
+    pout = (S.get("price_out_per_mtok") or {}).get(S["model"])
+    if not n or pin is None or pout is None:
+        return {"usd_per_1000": None, "in_per_filing": in_tokens / n if n else None, "out_per_filing": out_tokens / n if n else None}
+    usd = (in_tokens * pin + out_tokens * pout) / 1e6 / n * 1000
+    return {"usd_per_1000": round(usd, 2), "in_per_filing": round(in_tokens / n), "out_per_filing": round(out_tokens / n)}
+
+
+def gate(cfg: dict, r: dict, gold: pd.DataFrame) -> dict:
+    """Exam gate: enough real bad cases, precision and recall each at their bar (agreement is reported, never the gate).
+    Buried bad news (charges / write-downs inside otherwise-good reports, hand column `buried` = 1) gets its own line."""
+    G = settings(cfg).get("gate") or {}
+    rows = r["rows"]
+    mm = rows[rows["matched"]] if len(rows) else rows
+    n_bad = int(mm["real_bad"].sum()) if len(mm) else 0
+    ok = (n_bad >= G.get("min_real_bad", 20) and r["precision"] == r["precision"] and r["recall"] == r["recall"]
+          and r["precision"] >= G.get("min_precision", 0.75) and r["recall"] >= G.get("min_recall", 0.8))
+    out = {"n_bad": n_bad, "pass": bool(ok), "buried_n": None, "buried_caught": None}
+    if "buried" in mm and mm["buried"].notna().any():
+        b = mm[(mm["buried"].fillna(0).astype(int) == 1) & (mm["real_bad"] == 1)]
+        out["buried_n"], out["buried_caught"] = len(b), int(b["ai_bad"].sum())
+    return out

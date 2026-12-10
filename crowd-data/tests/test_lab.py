@@ -66,3 +66,12 @@ def test_every_idea_runs_and_every_run_is_a_logged_try(tmp_path):
     assert lab.bar(cfg, lab.trials(log)) >= cfg["data_check"]["preregistered"]["min_t"]
     md = lab.to_markdown(res, cfg, lab.trials(log), False, ["T0"])
     assert "validation years only" in md and "boost_ranked_plus" in md
+
+
+def test_expiry_buckets_set_the_straddle_window_and_horizon():
+    for name, e in CFG["lab"]["expiries"].items():
+        c = lab.with_expiry(CFG, name)
+        assert c["vol_target"]["min_dte"] == e["min_dte"] and c["vol_target"]["horizons"] == [e["horizon"]]
+        assert c["lab"]["horizon"] == e["horizon"]
+        assert e["horizon"] * 7 / 5 < e["min_dte"]            # held fewer calendar days than the option lives
+    assert CFG["vol_target"]["horizons"] != [99]                # the original config is untouched

@@ -330,6 +330,10 @@ lab:                            # the lab (crowd-data/lab.py): quick tries on a 
   groups: 3                     # top group = best 1/groups of names each day (3 = top third)
   max_spread_pct: 8             # "tight" column: straddle spread at most this % of the mid
   boosting: {max_depth: 3, max_iter: 200, learning_rate: 0.05, min_samples_leaf: 100, l2_regularization: 1.0}
+  expiries:                     # lab.py --expiry NAME: which straddles (days to expiry) and how long they're held.
+    short: {min_dte: 7, max_dte: 14, target_dte: 10, horizon: 3}    # weeklies; held 3 trading days
+    medium: {min_dte: 25, max_dte: 45, target_dte: 35, horizon: 10} # the default (same as vol_target)
+    long: {min_dte: 60, max_dte: 120, target_dte: 90, horizon: 20}  # DoltHub carries few expiries this far out
 
 thetadata:                      # free EOD options through the Theta Terminal on the PC (fetch.py thetadata)
   url: "http://127.0.0.1:25503/v3/option/history/eod"

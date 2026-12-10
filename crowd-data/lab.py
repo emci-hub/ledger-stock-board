@@ -37,8 +37,9 @@ def main():
     ap.add_argument("ideas", nargs="*")
     ap.add_argument("--all", action="store_true", help="every FULL ticker, not the dev sample")
     ap.add_argument("--final", action="store_true", help="also open the test years (never the holdout)")
+    ap.add_argument("--expiry", default="medium", help="short / medium / long (config lab.expiries)")
     a = ap.parse_args()
-    cfg = load_config()
+    cfg = lab.with_expiry(load_config(), a.expiry)
     if a.cmd == "list":
         for n, e in lab.EXPERIMENTS.items():
             print(f"{n}: {e['why']}")
@@ -62,8 +63,8 @@ def main():
     res = lab.run(rows, cfg, names, a.final)
     log = root / "reports" / "lab_log.csv"
     for n in names:
-        lab.log_run(log, n, res[n], cfg, tick, a.final)
-    out = root / "reports" / ("lab_results_final.md" if a.final else "lab_results.md")
+        lab.log_run(log, n, res[n], cfg, tick, a.final, a.expiry)
+    out = root / "reports" / f"lab_results_{a.expiry}{'_final' if a.final else ''}.md"
     out.write_text(lab.to_markdown(res, cfg, lab.trials(log), a.final, tick), encoding="utf-8")
     print(out.read_text(encoding="utf-8"))
     print(f"({time.monotonic() - t0:.0f}s)")

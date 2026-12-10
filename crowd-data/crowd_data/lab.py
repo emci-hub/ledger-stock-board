@@ -45,6 +45,20 @@ def experiment(name: str, why: str):
 
 # ---------------- rows ----------------
 
+def with_expiry(cfg: dict, name: str) -> dict:
+    """Copy of cfg set up for one expiry bucket (config lab.expiries): straddle days-to-expiry and hold horizon."""
+    import copy
+    if name not in cfg["lab"]["expiries"]:
+        raise SystemExit(f"unknown expiry {name!r}: one of {', '.join(cfg['lab']['expiries'])}")
+    c = copy.deepcopy(cfg)
+    e = c["lab"]["expiries"][name]
+    c["vol_target"].update(min_dte=e["min_dte"], max_dte=e["max_dte"], target_dte=e["target_dte"],
+                           horizons=[e["horizon"]])
+    c["lab"]["horizon"] = e["horizon"]
+    c["lab"]["expiry"] = name
+    return c
+
+
 def cache_path(cfg: dict, root: Path, tickers: list[str]) -> Path:
     key = json.dumps({"t": sorted(tickers), "v": cfg["vol_target"], "f": cfg["features"]["vol_set"]},
                      sort_keys=True, default=str)
@@ -194,25 +208,28 @@ def bar(cfg: dict, n_trials: int) -> float:
     return round(_bar({"min_t": pre.get("min_t", 3.0), "alpha": pre.get("alpha", 0.05)}, max(n_trials, 1)), 2)
 
 
-def log_run(log: Path, name: str, res: dict, cfg: dict, tickers: list[str], final: bool) -> None:
+def log_run(log: Path, name: str, res: dict, cfg: dict, tickers: list[str], final: bool,
+            expiry: str = "medium") -> None:
     log.parent.mkdir(parents=True, exist_ok=True)
     new = not log.exists()
     with open(log, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if new:
             w.writerow(["time", "experiment", "final", "tickers", "horizon", "days", "ic", "ic_t", "top_excess_pct",
-                        "excess_t", "tight_excess_pct", "tight_excess_t"])
+                        "excess_t", "tight_excess_pct", "tight_excess_t", "expiry"])
         a, t = res["all"], res["tight"]
         w.writerow([datetime.now(timezone.utc).isoformat(timespec="seconds"), name, final, len(tickers),
                     settings(cfg)["horizon"], a.get("days"), a.get("ic"), a.get("ic_t"), a.get("top_excess_pct"),
-                    a.get("excess_t"), t.get("top_excess_pct"), t.get("excess_t")])
+                    a.get("excess_t"), t.get("top_excess_pct"), t.get("excess_t"), expiry])
 
 
 def to_markdown(results: dict, cfg: dict, n_trials: int, final: bool, tickers: list[str]) -> str:
     L = settings(cfg)
     b = bar(cfg, n_trials)
-    lines = ["# Lab results" + (" (FINAL: test years opened)" if final else " (validation years only)"), "",
-             f"{len(tickers)} tickers, straddles held {L['horizon']} trading days, bought at the ask and sold at "
+    lines = ["# Lab results" + (" (FINAL: test years opened)" if final else " (validation years only)")
+             + f": {L.get('expiry', 'medium')} expiries", "",
+             f"{len(tickers)} tickers, straddles with {cfg['vol_target']['min_dte']}-{cfg['vol_target']['max_dte']} "
+             f"days to expiry, held {L['horizon']} trading days, bought at the ask and sold at "
              f"the bid. IC = average daily rank correlation between the score and the straddle return (0 = none). "
              f"Top group = the best 1/{L['groups']} of names each day; excess = its return minus buying every "
              f"straddle that day. Tight = only straddles with spread <= {L['max_spread_pct']}% of the mid.",

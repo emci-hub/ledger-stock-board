@@ -62,13 +62,31 @@ def cmd_text(cfg, a):
     names = a.tickers or DR.settings(cfg)["tickers"]
     gj, gt = sec_filings.http_pair(cfg)
     t0 = time.monotonic()
-    out = FT.run(cfg, root, gj, gt, names, a.limit)
+    out = FT.run(cfg, root, gj, gt, names, a.limit, cache_only=a.rescore)
     secs = time.monotonic() - t0
     new = sum(v.get("new", 0) for v in out["results"].values())
     left = sum(len(FT.wanted(read_filings(root, t), cfg)) for t in names) - sum(
         v.get("total", 0) for v in out["results"].values())
     print(f"done in {secs:.0f}s: {new} filings scored" + (f" ({secs / new:.1f}s each); about {left} left, "
                                                           f"~{left * secs / new / 60:.0f} min" if new else ""))
+
+
+def cmd_text_check(cfg, a):
+    """Hand-check sheet: random -3 / -2 filings with the text around the hit (cached text only; no prices)."""
+    need(cfg, "driver_lab.filing_text.enabled")
+    root = data_root(cfg)
+    names = a.tickers or DR.settings(cfg)["tickers"]
+    rows = FT.examples(cfg, root, names, per_bucket=a.n)
+    rep = Path(__file__).resolve().parent / "reports"
+    rep.mkdir(exist_ok=True)
+    lines = [f"# 8-K label hand check (rules {FT.rules_id(cfg)}, {calgary()} Calgary)", "",
+             "Text only: no prices or returns were loaded. Mark each row OK (really bad news) or NO.", "",
+             "| # | sev | ticker | filed | items | hit | text around the hit | OK? |", "|---|---|---|---|---|---|---|---|"]
+    for i, r in enumerate(rows, 1):
+        ev = (r["evidence"] or "(text not cached)").replace("|", "/")
+        lines.append(f"| {i} | {r['bucket']} | {r['ticker']} | {r['filed']} | {r['items']} | {r['hits']} | {ev} | |")
+    (rep / "text_check.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"wrote {rep / 'text_check.md'} ({len(rows)} rows)")
 
 
 def cmd_tables(cfg, a):
@@ -471,6 +489,10 @@ if __name__ == "__main__":
     p = sub.add_parser("text")
     p.add_argument("--tickers", nargs="*")
     p.add_argument("--limit", type=int, help="at most this many filings per ticker (pilot)")
+    p.add_argument("--rescore", action="store_true", help="re-score from cached text only (no SEC requests)")
+    p = sub.add_parser("text-check")
+    p.add_argument("--tickers", nargs="*")
+    p.add_argument("--n", type=int, default=15, help="random filings per bucket (-3, -2)")
     sub.add_parser("tables")
     p = sub.add_parser("relations")
     p.add_argument("--tickers", nargs="*")
@@ -488,6 +510,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

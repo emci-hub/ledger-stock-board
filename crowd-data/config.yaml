@@ -167,6 +167,7 @@ filings:
   predecessor_ciks:               # older filings filed under an earlier CIK (fetched too, merged, de-duplicated)
     XOM: [34088]                  # ExxonMobil redomiciled in 2026; SEC's ticker map now points at the new entity,
                                   #   whose history starts 2026. 34088 = Exxon Mobil Corp's long-standing CIK.
+    MRVL: [1058057]               # Marvell Technology Group Ltd (filed to 2021) before the 2021 Delaware redomicile
   history_warn_after: "2020-01-01"  # a ticker whose oldest filing is after this is reported as a data gap
 
 # ---- Chunk 1f: training scaffold. No result from this is a claim until Phase 2's gate. ----
@@ -543,6 +544,48 @@ driver_lab:
       - {severity: -2, driver: D5, any: ["terminated the merger", "termination of the merger", "merger agreement was terminated", "terminate the merger agreement"]}
       - {severity: -2, driver: D4, items: ["5.02"], any: ["chief executive officer", "ceo"], with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "will depart", "departure", "terminated", "leave of absence"]}
       - {severity: -1, driver: D4, items: ["5.02"], any: ["resign", "resigned", "resignation", "retire", "retirement", "departure"]}
+      - {severity: -1, skip_items: ["1.01", "1.02", "2.03", "5.03"], any: ["layoff", "layoffs", "workforce reduction", "reduction in force"]}
+      - {severity: 1, items: ["5.02"], any: ["appointed", "appointment of", "elected"]}
+      - {severity: 1, skip_items: ["1.01", "2.03", "5.03"], any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}
+      - {severity: 2, any: ["raises guidance", "raised guidance", "raising its outlook", "raises outlook", "record revenue", "record quarterly revenue"]}
+      - {severity: 2, driver: D6, any: ["awarded a contract", "contract award", "added to the s&p 500", "join the s&p 500", "to join the s&p 500"]}
+      - {severity: 3, driver: D6, any: ["fda approval", "approved by the fda", "fda approves", "breakthrough therapy"]}
+      - {severity: 3, driver: D5, items: ["1.01", "8.01", "7.01"], any: ["definitive agreement to be acquired", "agreed to be acquired"]}
+    # ---- Rule set 2 (sample check 2026-12-10, judged on filing TEXT only, never on prices or returns). Dial rules_set
+    # (default 1 = the rules above, rules_id fe1ae86d65 as registered for E2). The sample (349 filings, 6 names) found
+    # 4/5 "-3" = "fraud" inside a for-cause definition in pay agreements, 10/12 "-2" = any 5.02 that names the CEO
+    # ("said ..., CEO", "CEO pay ratio") and 2/12 = "export controls" in risk lists. Set 2: with_any must sit NEAR the
+    # hit, contracts (EX-10) are skipped for the D4 rules, risk-factor / forward-looking paragraphs are blanked, and an
+    # auditor dismissal is -1 (a change of auditor, not by itself bad news). A new rules_id => every filing re-scored.
+    rules_set: 1                  # dial: 2 = rules_v2 below
+    cache_text: false             # dial: keep each filing's stripped text (gzip) under store/filings_text/raw/ (data
+                                  #   root, never git) so a rules change re-scores from disk: `text --rescore`, no SEC calls
+    save_every: 25                # progress saved every N filings (a stop mid-ticker keeps finished work)
+    ignore_spans:                 # set 2: blank this many characters after each phrase (whitespace is collapsed, so a
+      - {after: ["forward-looking statements", "risk factors", "safe harbor", "cautionary statement", "cautionary note"], chars: 2500}
+    ignore_phrases_v2: ["amended and restated", "restated certificate", "restated bylaws", "restated articles",
+                        "restated charter", "event of default", "events of default", "clawback", "recovery of erroneously awarded",
+                        "in the event of bankruptcy", "bankruptcy or insolvency", "insolvency or bankruptcy",
+                        "pay ratio", "for cause", "termination for cause", "definition of cause"]
+    rules_v2:
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["non-reliance", "should no longer be relied upon"]}
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["restatement", "restate"]}
+      - {severity: -3, driver: D4, items: ["1.03"], any: ["chapter 11", "bankruptcy"]}
+      - {severity: -3, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.02", "5.03", "5.05"], skip_docs: "ex-?_?10|exhibit_?10", near: 200,
+         any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "substantial doubt about our ability to continue as a going concern"],
+         with_any: ["alleged", "allegations", "charged", "indictment", "investigation", "complaint", "subpoena", "wells notice", "going concern"],
+         unless_near: ["cause", "means"]}
+      - {severity: -1, driver: D4, items: ["4.01"], any: ["dismissed"], with_any: ["independent registered public accounting firm", "auditor"], near: 300}
+      - {severity: -2, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], skip_docs: "ex-?_?10|exhibit_?10",
+         any: ["recall", "data breach", "cybersecurity incident", "class action", "investigation by"]}
+      - {severity: -2, driver: D4, items: ["7.01", "8.01", "2.02"], near: 250, any: ["export control", "export controls", "export restrictions"],
+         with_any: ["informed", "notified", "license requirement", "new license", "interim final rule", "restrictions on", "will restrict", "new rules"]}
+      - {severity: -2, any: ["lowers guidance", "lowered guidance", "reduces guidance", "below expectations", "withdraws guidance", "withdrew guidance"]}
+      - {severity: -2, driver: D5, any: ["terminated the merger", "termination of the merger", "merger agreement was terminated", "terminate the merger agreement"]}
+      - {severity: -2, driver: D4, items: ["5.02"], skip_docs: "ex-?_?10|exhibit_?10", near: 150, same_sentence: true, any: ["chief executive officer", "ceo"],
+         with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "will depart", "departure from", "leave of absence"],
+         unless_near: ["pay ratio", "successor to"]}
+      - {severity: -1, driver: D4, items: ["5.02"], skip_docs: "ex-?_?10|exhibit_?10", any: ["resign", "resigned", "resignation", "retire", "retirement", "departure"]}
       - {severity: -1, skip_items: ["1.01", "1.02", "2.03", "5.03"], any: ["layoff", "layoffs", "workforce reduction", "reduction in force"]}
       - {severity: 1, items: ["5.02"], any: ["appointed", "appointment of", "elected"]}
       - {severity: 1, skip_items: ["1.01", "2.03", "5.03"], any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}

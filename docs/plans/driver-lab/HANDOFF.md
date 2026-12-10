@@ -4,6 +4,9 @@
 - Step 0 (PR #74): QUIET/EVENT mini test, decay curves, stacking, chunks, severity, full cycle. Report run on emci's PC.
 - Step 1 (this PR, stacked on #74): see PLAN-step1.md. 15 new tests, offline fixtures only.
 
+- E2 (PR #76): test built, data prepped on PC. Sample found noisy -2/-3 labels -> rule set 2 + text cache +
+  hand-check sheet (E2-label-fix.md), dials off. E2 not run.
+
 ## emci checks
 - Review PR; flip dials in config.local.yaml; PC run listed in PLAN-step1.md (needs SEC_USER_AGENT, already set).
 - Read reports/driver_tags.md: UNEXPLAINED days, spillover table, XOM oldest filing date.

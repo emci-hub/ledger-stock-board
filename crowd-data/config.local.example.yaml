@@ -35,3 +35,24 @@ signals:
 #   trader_ticket:
 #     enabled: true               # delta, time decay $/day, expected move, OI, spread colour on each pick
 # options_schema_source_priority: [lambdaclass, dolthub_options, thetadata_options]   # read the ThetaData refill
+# Edge reset (PR 71), OFF in config.yaml until emci flips them:
+# strategies:
+#   freeze:
+#     enabled: true               # no new setup sneaks in: list every setup you allow
+#     list: [cp_near_52w_high, cp_capitulation, cp_post_earnings_drift, cp_pre_earnings_runup, cp_iv_spread, cp_put_call_extreme]
+# data_check:
+#   preregistered:
+#     enabled: true               # edge needs t >= 3 on independent bets, counted over every setup ever tried
+#   strict:
+#     overlap:
+#       enabled: true             # needed by the pre-registered bar (require_overlap)
+# report_card:
+#   enabled: true                 # A-F honesty grade: reports/report_card.md (+ report_card_live.md after signal runs)
+# vol_target:
+#   enabled: true                 # cheap-or-rich report (reports/vol_target.md); needs features.vol_set on too
+# premium_test:
+#   enabled: true                 # paper-only spread-selling backtest (reports/premium_test.md); splits by
+#                                 # cheap/rich when vol_target is on too
+# timing_chooser:
+#   enabled: true                 # gauge picks straddle / call-put / sell spread / sit out (reports/timing_chooser.md);
+#                                 # needs vol_target and premium_test on

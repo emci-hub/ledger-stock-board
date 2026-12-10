@@ -19,7 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pandas as pd  # noqa: E402
 
 from crowd_data.config import data_root, load_config  # noqa: E402
+from crowd_data.strategies import check_freeze  # noqa: E402
 from crowd_data.core import calibration, engine  # noqa: E402
+from crowd_data import report_card  # noqa: E402
 from crowd_data.core.closing import close_ticket  # noqa: E402
 from crowd_data.core.ticket import dumps, now_iso  # noqa: E402
 
@@ -57,6 +59,7 @@ def main():
     ap.add_argument("--close-only", action="store_true")
     a = ap.parse_args()
     cfg = load_config()
+    check_freeze(cfg)                      # dial strategies.freeze (edge-reset chunk A)
     root = data_root(cfg)
     if a.date == "latest":
         found = latest_quote_day(root, date.today())
@@ -87,6 +90,9 @@ def main():
     rep.mkdir(parents=True, exist_ok=True)
     (rep / "calibration.md").write_text(calibration.to_markdown(calibration.table(pairs, cfg),
                                                                calibration.drift(pairs, cfg)), encoding="utf-8")
+    if report_card.enabled(cfg):                   # dial report_card (edge-reset chunk B): live honesty grade
+        (rep / "report_card_live.md").write_text(report_card.to_markdown([], report_card.live(pairs, cfg), cfg),
+                                                 encoding="utf-8")
     doc["updates"] = updates
     p = engine.save_run(doc, root)
     picked = sum(t["judge"]["picked"] for t in doc["tickets"])

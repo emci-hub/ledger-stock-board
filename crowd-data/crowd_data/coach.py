@@ -19,6 +19,7 @@ def facts(results: pd.DataFrame, verdict: dict, suite: dict | None, trials: int,
           min_trades: int) -> list[str]:
     out = [f"- Round settings: {settings_id}. Trials logged so far (every train.py run counts): **{trials}**.",
            f"- Data check: **{verdict['verdict']}**, {len(verdict['triggers'])} trigger(s) fired."]
+    out += [f"- Bar used: {i}" for i in verdict.get("info", []) if i.startswith("pre-registered bar")]
     if len(results) and "expectancy_pct" in results:
         t = results[(results["set"] == "test_FULL") & results["expectancy_pct"].notna()]
         if "n" in t:

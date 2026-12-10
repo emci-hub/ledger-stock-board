@@ -399,6 +399,29 @@ def earnings_vol(stock: pd.DataFrame, p: dict, ctx: dict | None = None) -> pd.Da
     return _out(pd.Series(dates), dirs)
 
 
+def freeze_violations(cfg: dict) -> list[str]:
+    """Dial strategies.freeze: setups that would run (enabled + trial) but are not on the frozen list."""
+    fz = (cfg.get("strategies") or {}).get("freeze") or {}
+    if not fz.get("enabled"):
+        return []
+    allowed = set(fz.get("list") or [])
+    return [s for s in cfg["strategies"].get("enabled", []) if s not in allowed]
+
+
+def check_freeze(cfg: dict) -> None:
+    """Stop with a plain message when the freeze dial is on and a setup is not on the list."""
+    bad = freeze_violations(cfg)
+    if bad:
+        raise SystemExit("setup list is frozen (strategies.freeze): " + ", ".join(bad) + " not on strategies.freeze.list. "
+                         "Add it there on purpose (it spends the luck budget), or take it out of enabled/trial.")
+
+
+def tried_setups(cfg: dict) -> list[str]:
+    """Every setup ever tried and still on record: enabled (incl. trial) + retired."""
+    st = cfg.get("strategies") or {}
+    return sorted(set(st.get("enabled") or []) | set(st.get("trial") or []) | set(st.get("retired") or []))
+
+
 def run_strategies(stock: pd.DataFrame, cfg: dict, ctx: dict | None = None) -> pd.DataFrame:
     frames = []
     for name in cfg["strategies"]["enabled"]:

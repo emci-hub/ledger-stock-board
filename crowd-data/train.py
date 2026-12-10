@@ -10,10 +10,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pandas as pd  # noqa: E402
 
 from crowd_data.config import data_root, load_config  # noqa: E402
+from crowd_data.strategies import check_freeze  # noqa: E402
 from crowd_data.progress import Progress  # noqa: E402
 from crowd_data.labels import build_dataset  # noqa: E402
 from crowd_data.train_baseline import evaluate, fire_line, log_trial, to_markdown  # noqa: E402
-from crowd_data import coach, model_suite, move_model, scoreboard  # noqa: E402
+from crowd_data import coach, model_suite, move_model, premium_test, report_card, scoreboard, timing, vol_target  # noqa: E402
 from crowd_data.core import risk_tiers  # noqa: E402
 from crowd_data.core.specialists import SPECIALISTS  # noqa: E402
 from crowd_data import data_check  # noqa: E402
@@ -22,6 +23,7 @@ import json  # noqa: E402
 
 if __name__ == "__main__":
     cfg = load_config()
+    check_freeze(cfg)                      # dial strategies.freeze (edge-reset chunk A)
     root = data_root(cfg)
     tiers_path = root / "store" / "tickers.parquet"
     if not tiers_path.exists():
@@ -29,6 +31,7 @@ if __name__ == "__main__":
     tiers = pd.read_parquet(tiers_path)
     usable = list(tiers[tiers["tier"].isin(["FULL", "PARTIAL"])]["ticker"])
     stages = Progress(4 + int(bool(cfg["model"]["suite"]["enabled"])) + int(move_model.enabled(cfg))
+                      + int(vol_target.enabled(cfg)) + int(premium_test.enabled(cfg))
                       + int(bool(risk_tiers.settings(cfg)["enabled"])), "train")
     stages.starting("labelling past signals (the long part: one line per ticker below)")
     labels = build_dataset(cfg, root, usable)
@@ -74,6 +77,35 @@ if __name__ == "__main__":
         mm = move_model.run(rows, labels, tiers, closes, cfg)
         (reports / "move_model.md").write_text(move_model.to_markdown(mm, cfg), encoding="utf-8")
         print(f"split brain: {len(rows)} stock-move rows -> {reports / 'move_model.md'}")
+    vt_rows = vt_pred = None
+    pt = None
+    if vol_target.enabled(cfg):                    # dial vol_target (edge-reset chunk C): report only
+        full = list(tiers[tiers["tier"] == "FULL"]["ticker"])
+        stages.starting("vol target (cheap or rich)")
+        vt_rows = vol_target.build_rows(cfg, root, full)
+        vt_pred = vol_target.predictions(vt_rows, cfg)
+        (reports / "vol_target.md").write_text(vol_target.to_markdown(vol_target.run(vt_rows, cfg, vt_pred), cfg),
+                                               encoding="utf-8")
+        print(f"vol target: {len(vt_rows)} rows -> {reports / 'vol_target.md'}")
+    if premium_test.enabled(cfg):                  # dial premium_test (edge-reset chunk D): paper backtest only
+        full = list(tiers[tiers["tier"] == "FULL"]["ticker"])
+        stages.starting("premium-selling paper test")
+        pt = premium_test.build_trades(cfg, root, full)
+        cr = vt_pred
+        if cr is not None and len(cr):             # one cheap/rich call per ticker-day: the shortest horizon
+            cr = cr[cr["h"] == cr["h"].min()]
+        (reports / "premium_test.md").write_text(
+            premium_test.to_markdown(premium_test.summarize(pt, cfg, cr), pt, cfg), encoding="utf-8")
+        print(f"premium test: {len(pt)} paper spreads -> {reports / 'premium_test.md'}")
+    timing_bt = None
+    if timing.enabled(cfg):                        # dial timing_chooser (edge-reset chunk E): paper backtest only
+        notes = [] if vt_pred is not None else ["vol_target is off: no gauge, nothing to choose."]
+        if not premium_test.enabled(cfg):
+            notes.append("premium_test is off: the sell-spread side has no trades.")
+        g = vt_pred[vt_pred["h"] == vt_pred["h"].min()] if vt_pred is not None and len(vt_pred) else None
+        timing_bt = timing.backtest(timing.choose(g, labels, pt if premium_test.enabled(cfg) else None, cfg), cfg)
+        (reports / "timing_chooser.md").write_text(timing.to_markdown(timing_bt, cfg, notes), encoding="utf-8")
+        print(f"timing chooser -> {reports / 'timing_chooser.md'}")
     tier_bt = None
     if risk_tiers.settings(cfg)["enabled"] and len(labels):
         tried = results[results["set"].astype(str).str.startswith("test")] if len(results) and "set" in results else results
@@ -85,6 +117,14 @@ if __name__ == "__main__":
     specs = {n: SPECIALISTS[n].bucket for n in cfg["signals"]["specialists"]}
     stages.starting("scoreboard and coach report")
     board = scoreboard.build(labels, tiers, cfg, key, specs, suite, tier_bt)
+    if report_card.enabled(cfg):                   # dial report_card (edge-reset chunk B): report only
+        card = report_card.backtest(suite, cfg)
+        (reports / "report_card.md").write_text(report_card.to_markdown(card, None, cfg), encoding="utf-8")
+        if (rc := report_card.block(card)):
+            board["report_card"] = rc
+        print(f"report card -> {reports / 'report_card.md'}")
+    if timing_bt is not None and (tb := timing.block(timing_bt)):
+        board["timing_chooser"] = tb
     (reports / "scoreboard.json").write_text(json.dumps(board, indent=1), encoding="utf-8")
     lines = coach.facts(results, verdict, suite, coach.trials_so_far(reports / "trial_log.csv"), key,
                         cfg["data_check"]["strict"]["min_test_trades"])

@@ -104,3 +104,16 @@ def test_settings_id_counts_local_dials(tmp_path):
     pushed = copy.deepcopy(CFG)
     pushed["signals"]["push"]["site"] = "https://example.invalid"
     assert log_trial(res, pushed, 1, tmp_path / "log.csv") == a              # push target never changes the id
+
+
+def test_progress_lines_count_up_and_estimate_time_left():
+    from crowd_data.progress import Progress
+    lines, t = [], [0.0]
+    p = Progress(4, "labels", lines.append, clock=lambda: t[0])
+    p.starting("first")
+    t[0] = 30.0
+    p.done_one("NVDA: 12 labelled signals")
+    assert "[labels 0/4   0%" in lines[0] and "working it out" in lines[0]
+    assert "2/4  50%" in lines[1] and "~30s left" in lines[1] and "NVDA" in lines[1]
+    p.finish()
+    assert lines[-1] == "[labels done in 30s]" and all(l.isascii() for l in lines)

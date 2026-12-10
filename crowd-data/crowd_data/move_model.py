@@ -72,16 +72,19 @@ def ticker_rows(ticker: str, stock: pd.DataFrame, options: pd.DataFrame, cfg: di
 
 
 def build_rows(cfg: dict, data_root, tickers: list[str], log=print) -> pd.DataFrame:
+    from .progress import Progress
     store = data_root / "store"
     frames = []
+    prog = Progress(len(tickers), "split brain rows", log)
     for t in tickers:
         sp = store / "stocks" / f"{t}.parquet"
         if not sp.exists():
+            prog.done_one(f"{t}: no stock prices, skipped")
             continue
         opts = read_options(store, t, cfg)
         ep = store / "earnings" / f"{t}.parquet"
         df = ticker_rows(t, pd.read_parquet(sp), opts, cfg, pd.read_parquet(ep) if ep.exists() else None)
-        log(f"{t}: {len(df)} stock-move rows")
+        prog.done_one(f"{t}: {len(df)} stock-move rows")
         if len(df):
             frames.append(df)
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
@@ -156,7 +159,8 @@ def _score(p, y) -> dict:
             "stated_avg_pct": round(100 * float(p.mean()), 1), "happened_pct": round(100 * float(y.mean()), 1)}
 
 
-def run(rows: pd.DataFrame, labels: pd.DataFrame, tiers: pd.DataFrame, stock_close: dict, cfg: dict) -> dict:
+def run(rows: pd.DataFrame, labels: pd.DataFrame, tiers: pd.DataFrame, stock_close: dict, cfg: dict,
+        log=print) -> dict:
     """stock_close: ticker -> Series(date -> raw close) for the label entry prices.
     Returns {"horizons": {h: move scores}, "buckets": {bucket: {engine: scores}}, "folds": [...]}"""
     from .model_suite import _counted, folds, usable
@@ -170,7 +174,11 @@ def run(rows: pd.DataFrame, labels: pd.DataFrame, tiers: pd.DataFrame, stock_clo
     move = {h: {"mu": [], "z": [], "p_beat": []} for h in M["horizons"]}
     bucket = {b: {"y": [], "y2": [], "counted": [], "move_profit": [], "move_double": []}
               for b in cfg["labels"]["buckets"]}
-    for start, tr_lab, te_lab in folds(lab, cfg):
+    from .progress import Progress
+    fold_list = list(folds(lab, cfg))
+    prog = Progress(len(fold_list), "split brain test years", log)
+    for start, tr_lab, te_lab in fold_list:
+        prog.starting(f"test year from {start.date()}")
         end = min(start + pd.DateOffset(months=cfg["model"]["suite"]["fold_months"]), hold)
         models = {}
         for h in M["horizons"]:

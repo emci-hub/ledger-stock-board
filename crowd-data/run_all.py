@@ -16,6 +16,7 @@ import pandas as pd  # noqa: E402
 from crowd_data import checks, report, vendor_check  # noqa: E402
 import json  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
+from crowd_data.progress import Progress  # noqa: E402
 from crowd_data.tickers import build_ticker_table  # noqa: E402
 from crowd_data.tiers import apply_tiers  # noqa: E402
 
@@ -59,12 +60,18 @@ if __name__ == "__main__":
     if not a.skip_download:
         import subprocess
         fetch = [sys.executable, str(Path(__file__).resolve().parent / "fetch.py")]
-        for step in (["lambdaclass"], ["stocks"] + (["--clone-dir", a.stocks_clone_dir] if a.stocks_clone_dir else []),
-                     ["earnings"],
-                     ["options"] + (["--clone-dir", a.clone_dir] if a.clone_dir else []),
-                     *([["extra"]] if cfg.get("extra_sources") else [])):
-            print(f"== fetch {' '.join(step)}")
+        steps = [["lambdaclass"], ["stocks"] + (["--clone-dir", a.stocks_clone_dir] if a.stocks_clone_dir else []),
+                 ["earnings"],
+                 ["options"] + (["--clone-dir", a.clone_dir] if a.clone_dir else []),
+                 *([["extra"]] if cfg.get("extra_sources") else [])]
+        prog = Progress(len(steps) + 1, "run_all")
+        for step in steps:
+            prog.starting(f"fetch {' '.join(step)}")
             if subprocess.run(fetch + step).returncode != 0:
                 print(f"fetch {step[0]} failed; carrying on so the report shows what is missing")
+    if a.skip_download:
+        prog = Progress(1, "run_all")
+    prog.starting("checks, tiers and data report")
     path = check_and_report(cfg, root, date.today())
+    prog.finish()
     print(f"report: {path}")

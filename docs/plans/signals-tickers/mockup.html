@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>MOCKUP — Signals: every ticker</title>
+<link rel="stylesheet" href="../../../public/practice.css">
+<link rel="stylesheet" href="../../../public/theme.css">
+<link rel="stylesheet" href="../../../public/ui-kit.css">
+<style>
+  body{padding:18px 0;}
+  .tk-filters{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px;}
+  .tk-filters .ui-pill{cursor:pointer;}
+  .tk-list{--cols:minmax(70px,.8fr) 1.4fr .8fr .9fr .9fr 1fr;}
+  .tk-list .ui-rows-row b{font-family:var(--ui-mono);color:var(--ink-bright);font-size:var(--ui-fs-md);}
+  .tk-list .ui-rows-row.is-open{background:rgba(62,224,255,.07);}
+  .tk-detail{margin-top:18px;}
+  .tk-near{display:grid;gap:8px;}
+  .tk-near-row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;padding:8px 12px;border-radius:var(--ui-radius-sm);background:rgba(255,255,255,.03);font-size:var(--ui-fs-sm);}
+  .tk-near-row .ui-bar{grid-column:1 / -1;}
+  .tk-setups{--cols:1.6fr .7fr .7fr .9fr .9fr;}
+  .tk-why{font-size:var(--ui-fs-sm);color:var(--muted);margin:6px 0 0;}
+  .tip{color:var(--accent);font-size:12px;margin-left:4px;}
+</style>
+</head>
+<body>
+<main class="ui-page">
+  <div class="ui-banner is-sample"><div class="ui-banner-body"><b>MOCKUP · SAMPLE numbers</b> — layout only. Real numbers come from the store on emci's PC once built.</div></div>
+
+  <section class="ui-section">
+    <div class="ui-section-head">
+      <h2 class="ui-title">📋 Every stock we watch <span class="ui-count">75</span> <span class="ui-pill is-warn">SAMPLE</span></h2>
+      <p class="ui-section-sub">Tap a stock to see how its setups did. Checked on 2026-12-08. Paper only.</p>
+    </div>
+    <div class="tk-filters">
+      <span class="ui-pill is-info">All 75</span>
+      <span class="ui-pill is-call">🎯 Signal today 3</span>
+      <span class="ui-pill">😴 Sat out 47<span class="tip">ⓘ</span></span>
+      <span class="ui-pill is-warn">⚠ No option data 25<span class="tip">ⓘ</span></span>
+    </div>
+    <div class="ui-rows tk-list">
+      <div class="ui-rows-head"><span>Stock</span><span>Today</span><span>Past cases</span><span>Doubled<span class="tip">ⓘ</span></span><span>Avg after costs<span class="tip">ⓘ</span></span><span>Paper picks</span></div>
+      <a class="ui-rows-row"><b data-label="Stock">MRVL</b><span data-label="Today"><span class="ui-pill is-call">🎯 Pick · CALL</span></span><span data-label="Past cases">61</span><span data-label="Doubled">13%</span><span data-label="Avg after costs" class="ui-gain">+4.1%</span><span data-label="Paper picks">1 open</span></a>
+      <a class="ui-rows-row"><b data-label="Stock">NFLX</b><span data-label="Today"><span class="ui-pill is-call">🎯 Pick · CALL</span></span><span data-label="Past cases">88</span><span data-label="Doubled">11%</span><span data-label="Avg after costs" class="ui-loss">−2.0%</span><span data-label="Paper picks">1 open</span></a>
+      <a class="ui-rows-row is-open"><b data-label="Stock">NVDA</b><span data-label="Today"><span class="ui-pill">😴 Sat out</span></span><span data-label="Past cases">133</span><span data-label="Doubled">6%</span><span data-label="Avg after costs" class="ui-loss">−0.8%</span><span data-label="Paper picks">none yet</span></a>
+      <a class="ui-rows-row"><b data-label="Stock">AMD</b><span data-label="Today"><span class="ui-pill">😴 Sat out</span></span><span data-label="Past cases">97</span><span data-label="Doubled">9%</span><span data-label="Avg after costs" class="ui-loss">−6.3%</span><span data-label="Paper picks">none yet</span></a>
+      <a class="ui-rows-row"><b data-label="Stock">TSM</b><span data-label="Today"><span class="ui-pill is-warn">⚠ No option data</span></span><span data-label="Past cases">—</span><span data-label="Doubled">unknown</span><span data-label="Avg after costs">unknown</span><span data-label="Paper picks">none yet</span></a>
+    </div>
+  </section>
+
+  <section class="ui-section tk-detail">
+    <div class="ui-card is-sample">
+      <div class="ui-card-head"><h3 class="ui-title">NVDA <span class="ui-pill">😴 Sat out on 2026-12-08</span></h3></div>
+      <p class="tk-why">Checked, data was fine, none of the setups fired. No pick is the rule working: it only bets when a setup that made money before shows up.</p>
+
+      <h4 class="ui-kicker">How close each setup came today<span class="tip">ⓘ</span></h4>
+      <div class="tk-near">
+        <div class="tk-near-row"><span>Option buyers lean up/down (IV spread)</span><b class="ui-mono">0.9 of 2.0</b><div class="ui-bar"><i style="width:46%"></i></div></div>
+        <div class="tk-near-row"><span>Panic dip in an uptrend</span><span class="ui-pill">off · not in an uptrend</span></div>
+        <div class="tk-near-row"><span>Near its 52-week high</span><span class="ui-pill">off · 47% below the high</span></div>
+        <div class="tk-near-row"><span>Earnings run-up / drift</span><span class="ui-pill">off · no report due</span></div>
+        <div class="tk-near-row"><span>Put/call fear extreme</span><span class="ui-pill is-warn">can't run · no option volume</span></div>
+        <div class="tk-near-row"><span>News / filing shock (10-Q, SEC)</span><span class="ui-pill is-warn">not covered by any setup</span></div>
+      </div>
+
+      <h4 class="ui-kicker" style="margin-top:16px">Past cases by setup (backtest)<span class="tip">ⓘ</span></h4>
+      <div class="ui-rows tk-setups">
+        <div class="ui-rows-head"><span>Setup · expiry</span><span>Cases</span><span>Doubled</span><span>Avg after costs</span><span>Live paper</span></div>
+        <div class="ui-rows-row"><span data-label="Setup">IV spread · 30–45 days</span><span data-label="Cases">28</span><span data-label="Doubled">14%</span><span data-label="Avg" class="ui-gain">+1.9%</span><span data-label="Live">—</span></div>
+        <div class="ui-rows-row"><span data-label="Setup">IV spread · 7–14 days</span><span data-label="Cases">50</span><span data-label="Doubled">0%</span><span data-label="Avg" class="ui-loss">−9.1%</span><span data-label="Live">—</span></div>
+        <div class="ui-rows-row"><span data-label="Setup">Near 52-week high · 30–45</span><span data-label="Cases">11</span><span data-label="Doubled">18%</span><span data-label="Avg" class="ui-gain">+1.3%</span><span data-label="Live">—</span></div>
+        <div class="ui-rows-row"><span data-label="Setup">Panic dip · 30–45</span><span data-label="Cases">4 <span class="ui-pill is-warn">too few</span></span><span data-label="Doubled">25%</span><span data-label="Avg">too few to say</span><span data-label="Live">—</span></div>
+      </div>
+
+      <h4 class="ui-kicker" style="margin-top:16px">Latest pick card</h4>
+      <p class="tk-why">No real pick yet. When one fires, its full card (chart, good/messy/bad) shows here.</p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

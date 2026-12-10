@@ -64,3 +64,46 @@ def test_hand_labels_versioned_never_overwritten_and_tiered(tmp_path):
     assert t.loc[("B", "2023-01-05"), "tier"] == "contested"                          # grade 8 vs AI clean
     assert t.loc[("A", "2023-01-03"), "tier"] == "borderline"                         # latest version used
     assert len(h) == 5                                                               # nothing removed
+
+
+def test_holdout_split_is_fixed_and_only_for_ai_race_names():
+    c = _cfg()
+    A = c["driver_lab"]["ai_race"]
+    A["enabled"] = True
+    t = A["tickers"][0]
+    days = [str(d.date()) for d in pd.date_range("2021-01-01", periods=2000)]
+    share = sum(CO.is_holdout(t, d, c) for d in days) / len(days)
+    assert abs(share - A["holdout_share"]) < 0.05
+    assert [CO.is_holdout(t, d, c) for d in days[:50]] == [CO.is_holdout(t, d, c) for d in days[:50]]
+    assert not any(CO.is_holdout("NOT_AI_NAME", d, c) for d in days[:200])
+    A["enabled"] = False
+    assert not any(CO.is_holdout(t, d, c) for d in days[:200])
+
+
+def test_burned_registry_reads_every_sheet_incl_void_folders(tmp_path):
+    rep = tmp_path / "reports"
+    (rep / "_void_x").mkdir(parents=True)
+    pd.DataFrame({"ticker": ["A"], "filed": ["2023-01-03"]}).to_csv(rep / "exam1_gold.csv", index=False)
+    pd.DataFrame({"ticker": ["A", "B"], "filed": ["2023-01-03", "2023-02-01"]}).to_csv(rep / "_void_x" / "exam8_gold.csv", index=False)
+    pd.DataFrame({"x": [1]}).to_csv(rep / "other_gold.csv", index=False)
+    b = CO.burned(tmp_path, rep)
+    assert set(zip(b["ticker"], b["filed"])) == {("A", "2023-01-03"), ("B", "2023-02-01")}
+    assert (tmp_path / "store" / "corpus" / "burned.parquet").exists()
+
+
+def test_sheet_skips_burned_and_holdout_days(tmp_path):
+    from crowd_data import filing_ai as FA
+    c = _cfg()
+    c["driver_lab"]["ai_race"]["enabled"] = True
+    t = c["driver_lab"]["ai_race"]["tickers"][0]
+    days = [str(d.date()) for d in pd.date_range("2022-01-03", periods=40)]
+    sc = pd.DataFrame({"ticker": t, "accession": [f"a{i}" for i in range(40)], "filed": days, "items": "8.01",
+                       "severity": [None] * 40, "url": "u", "rules_id": FT.rules_id(c)})
+    d = tmp_path / "store" / "filings_text"
+    d.mkdir(parents=True)
+    sc.to_parquet(d / f"{t}.parquet")
+    burned = {(t, days[0]), (t, days[1])}
+    skip = lambda tt, dd: CO.is_holdout(tt, dd, c)                                     # noqa: E731
+    df = FA.fresh_sample(c, tmp_path, [t], None, n=40, seed=1, neg_share=0.0, exclude=burned, skip_day=skip)
+    got = set(df["filed"])
+    assert not got & {days[0], days[1]} and not any(CO.is_holdout(t, x, c) for x in got) and len(got) > 0

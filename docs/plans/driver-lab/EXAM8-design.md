@@ -91,3 +91,27 @@ Exam 8 moves to fresh tickers, chosen by a fixed rule before any text is read:
   exam8n_*.
 
 The bars, the anchors and the stop rule are unchanged.
+
+## Amendment 3 (emci 19:27Z 2026-12-10): AI-race home exam first, branch-out exam later
+
+Written before any exam 8 row was drawn on these names, graded, or read by AI.
+
+- **Exam 8 = the home exam, on AI-race tech.**
+  - The universe is `driver_lab.ai_race.tickers` (56 names, frozen in config before reading any of their text).
+  - Names with no 8-Ks (foreign filers) drop out.
+  - Missing 8-K text is fetched into the corpus first: free SEC pulls at <= 5 requests/s.
+- **Locked AI-race holdout.**
+  - 30% of AI-race filing days, chosen by a seeded hash of ticker + day (seed 20261210). The split never moves.
+  - Sheets skip holdout days unless `--holdout`, which is used only for the final pre-paper reader test.
+- **Burned registry.**
+  - Every day any sheet has ever drawn (graded or not, void folders included) never re-enters a test.
+  - That covers exams 2-7, the void all-random sheet, and AMD/MU/NVDA's earlier days.
+- **Enriched draw as in Amendment 1.**
+  - shock 0.4 at <= -2x, then neg 0.6. Sheets of 90, seeds 20261240-45, outputs exam8ai_*.
+  - Stop at 20+ grade >= 7, capped at 6 sheets.
+  - All years 2020-25 are eligible, so 2022 tech-winter filings are in scope.
+- **Branch-out exam (later).**
+  - The 25 general large caps chosen by Amendment 2's rule are RESERVED: text cached, no sheet drawn.
+  - That exam runs only after the home exam passes, on the same bars.
+- **Scope label until branch-out passes:** "validated AI-race regime only".
+- **Bars, anchors, tiers, band scoring and the decay loop (2021-23 only) are unchanged.**

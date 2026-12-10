@@ -198,15 +198,25 @@ def cmd_filing_ai_sheet(cfg, a):
     """Blind fresh exam: random cached 8-Ks outside the gold set -> reports/fresh_gold.csv (fill real_bad 1/0) and a
     readable reports/fresh_gold.md. Shows the filing's own item text only, never the AI's label."""
     root = data_root(cfg)
-    names = a.tickers or DR.settings(cfg)["tickers"]
+    names = a.tickers or ((cfg["driver_lab"].get("ai_race") or {}).get("tickers") if a.ai_race else None) or DR.settings(cfg)["tickers"]
     rep = Path(__file__).resolve().parent / "reports"
     rep.mkdir(exist_ok=True)
     excl = set()
     for f in a.exclude or []:                       # earlier exams: their filing days are spent
         e = pd.read_csv(f)
         excl |= set(zip(e["ticker"], pd.to_datetime(e["filed"]).dt.date.astype(str)))
+    if (cfg["driver_lab"].get("corpus") or {}).get("enabled"):   # burned registry: every day any sheet ever drew
+        from crowd_data import corpus as CO
+        b = CO.burned(root, rep)
+        excl |= set(zip(b["ticker"], b["filed"]))
+    hold = None
+    if (cfg["driver_lab"].get("ai_race") or {}).get("enabled"):
+        from crowd_data import corpus as CO
+        hold = (lambda t, d: CO.is_holdout(t, d, cfg) != bool(a.holdout))   # True = skip this day
+    if a.holdout:
+        print("HOLDOUT DRAW: the locked AI-race holdout, for the final pre-paper test only")
     df = FA.fresh_sample(cfg, root, names, _gold(cfg), n=a.n, seed=a.seed, neg_share=a.neg_share,
-                         shock_share=a.shock_share, shock_min_x=a.shock_min_x, exclude=excl)
+                         shock_share=a.shock_share, shock_min_x=a.shock_min_x, exclude=excl, skip_day=hold)
     out = rep / f"{a.out}.csv"
     if out.exists():
         raise SystemExit(f"{out.name} exists: pick a new --out (an exam sheet is never overwritten)")
@@ -821,6 +831,8 @@ if __name__ == "__main__":
     p.add_argument("--shock-min-x", type=float, default=-2.0, help="big down move = excess vs SPY <= this x normal")
     p.add_argument("--exclude", nargs="*", help="earlier exam CSVs (ticker, filed): those filing days are skipped")
     p.add_argument("--out", default="fresh_gold", help="sheet name under reports/ (never overwritten)")
+    p.add_argument("--holdout", action="store_true", help="draw ONLY from the locked AI-race holdout (final test)")
+    p.add_argument("--ai-race", action="store_true", help="tickers = driver_lab.ai_race.tickers")
     p = sub.add_parser("corpus-check")
     p.add_argument("--fix", action="store_true", help="remove corrupt / empty cache files + exact duplicate rows only")
     p = sub.add_parser("corpus-labels")

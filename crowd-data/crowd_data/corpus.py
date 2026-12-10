@@ -194,3 +194,41 @@ def tiers(cfg: dict, hand: pd.DataFrame, ai: pd.DataFrame | None = None, min_gra
     g["tier"] = np.where(g["human_split"] | (g["ai_disagree"] > 0), "contested",
                          np.where(g["borderline"].fillna(0) >= 1, "borderline", "clear"))
     return g
+
+
+# ---- burned questions + the locked AI-race holdout (emci 19:27Z) ----
+def ai_race(cfg: dict) -> dict:
+    return (cfg.get("driver_lab") or {}).get("ai_race") or {}
+
+
+def is_holdout(ticker: str, day: str, cfg: dict) -> bool:
+    """Locked AI-race holdout: a fixed share of AI-race filing DAYS, chosen by a seeded hash of (ticker, day) so the
+    split never moves when new filings arrive. Holdout days never enter an exam sheet until the final pre-paper test."""
+    A = ai_race(cfg)
+    if not A.get("enabled") or ticker not in set(A.get("tickers") or []):
+        return False
+    h = hashlib.sha1(f"{A['holdout_seed']}|{ticker}|{day}".encode()).hexdigest()
+    return int(h[:8], 16) / 0xFFFFFFFF < float(A["holdout_share"])
+
+
+def burned(root: Path, reports: Path) -> pd.DataFrame:
+    """Every filing day any exam sheet has ever drawn (graded or not, void folders included) = burned: it never
+    re-enters a test. Rebuilt from the sheets each time and saved to corpus/burned.parquet (first sheet that drew it)."""
+    rows = []
+    pats = ("*_gold.csv", "*_all.csv", "*spotcheck*.csv", "fresh_gold*.csv")
+    seen_files = sorted({p for pat in pats for p in reports.rglob(pat)})
+    for p in seen_files:
+        try:
+            df = pd.read_csv(p, usecols=lambda c: c in ("ticker", "filed"))
+        except Exception:  # noqa: BLE001 - a sheet that cannot be read burns nothing, it is reported by the caller
+            continue
+        if not {"ticker", "filed"} <= set(df.columns):
+            continue
+        df["filed"] = pd.to_datetime(df["filed"]).dt.date.astype(str)
+        df["sheet"] = str(p.relative_to(reports))
+        df["sheet_time"] = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+        rows.append(df)
+    b = (pd.concat(rows, ignore_index=True).sort_values("sheet_time").drop_duplicates(["ticker", "filed"])
+         if rows else pd.DataFrame(columns=["ticker", "filed", "sheet", "sheet_time"]))
+    b.to_parquet(corpus_dir(root) / "burned.parquet", index=False)
+    return b

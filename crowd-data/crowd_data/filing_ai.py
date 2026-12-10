@@ -545,7 +545,7 @@ def shock_x(root: Path, ticker: str, days: pd.Series, bench: str = "SPY", norm_d
 
 def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame | None, n: int = 60,
                  seed: int = 20261211, neg_share: float = 0.5, shock_share: float = 0.0, shock_min_x: float = -2.0,
-                 exclude: set | None = None) -> pd.DataFrame:
+                 exclude: set | None = None, skip_day=None) -> pd.DataFrame:
     """A NEW exam: random cached 8-Ks not in the gold set (nor in `exclude`, filing days used by earlier exams).
     shock_share of it comes from filings followed by a big down move (<= shock_min_x normal days; bad news is rare,
     this is how an exam reaches enough real cases), then neg_share from filings with a negative keyword hit, the rest
@@ -561,7 +561,7 @@ def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame |
             continue
         sc = sc[sc["rules_id"] == FT.rules_id(cfg)].copy()
         sc["day"] = pd.to_datetime(sc["filed"]).dt.date.astype(str)
-        sc = sc[[(t, d) not in gdays for d in sc["day"]]]
+        sc = sc[[(t, d) not in gdays and not (skip_day and skip_day(t, d)) for d in sc["day"]]]   # burned / holdout
         if shock_share > 0 and len(sc):
             sc["shock_x"] = shock_x(root, t, sc["day"])
         frames.append(sc)

@@ -77,3 +77,7 @@
 - emci's exam 7 ceiling calls: docs/plans/driver-lab/emci_ceiling_exam7.csv (import with `--labeller emci`).
 - The text cache (`filing_text.cache_text`) is already how exams read filings; keep it on in config.local.
 - Pitfall seen twice today: `itertuples` renames columns that start with `_`. Use plain names.
+- 19:3xZ, emci 19:27Z, Amendment 3: exam 8 runs on AI-race tech first.
+  - Dial `driver_lab.ai_race` sets the tickers, a 30% hash-locked holdout and a scope label.
+  - `filing-ai-sheet --ai-race [--holdout]`.
+  - Burned registry `corpus.burned` (store/corpus/burned.parquet) is auto-excluded when the corpus dial is on.

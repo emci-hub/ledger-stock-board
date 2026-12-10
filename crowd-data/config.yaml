@@ -517,6 +517,16 @@ driver_lab:
     min_chars: 200                # cached text under this = flagged "thin" (kept); zero chars = empty pull (removed by --fix)
                                   # --fix removes ONLY corrupt / empty cache files and exact duplicate label rows; borderline
                                   #   and disagreed rows are never removed: flagged + tiered (contested / borderline / clear)
+  ai_race:                        # emci 19:27Z: exam 8 specialises on AI-race tech first, branch out to general large caps later
+    enabled: false                # dial: exam sheets on these names skip the locked holdout days (filing-ai-sheet --holdout = final test only)
+    holdout_share: 0.30           # share of AI-race filing days locked away for the final pre-paper reader test
+    holdout_seed: 20261210        # fixed: the split never moves (seeded hash of ticker + day)
+    scope_label: "validated AI-race regime only (until the branch-out exam on general large caps passes)"
+    # Universe frozen 19:3xZ 2026-12-10 BEFORE reading any of their filing text: AI compute, semis + equipment, networking,
+    # servers/storage, AI power, hyperscalers/AI software, AI miners/neoclouds. Names with no 8-Ks (foreign filers) drop out.
+    tickers: [NVDA, AMD, AVGO, MU, MRVL, INTC, QCOM, AMAT, LRCX, KLAC, TXN, ADI, MCHP, ON, NXPI, MPWR, TER, ENTG, WDC, STX,
+              SNPS, CDNS, ANET, CSCO, CIEN, COHR, LITE, CRDO, ALAB, DELL, HPE, SMCI, PSTG, NTAP, VRT, ETN, GEV, CEG, VST,
+              TLN, MSFT, GOOGL, AMZN, META, ORCL, IBM, CRM, NOW, PLTR, ADBE, SNOW, APP, TSLA, CRWV, CORZ, IREN]
   filing_text:                    # python crowd-data/driver_lab.py text  (runs on the PC: needs SEC_USER_AGENT)
     enabled: false                # dial: fetch 8-K text and store ONLY keyword hits + severity (never the text)
     use_severity: false           # dial: event severity of a scored 8-K = its keyword severity (else by_type above)

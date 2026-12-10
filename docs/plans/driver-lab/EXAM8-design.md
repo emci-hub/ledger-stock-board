@@ -74,3 +74,20 @@ Fewer than 20 real bad after 6 sheets = void again, reported as such.
 - The gap is a feature, never a label.
 - Decay curves by class x grade band x regime are measured on 2021-23 only (year budget). Grades are pooled into the
   5 anchor bands, with minimum cases per cell.
+
+## Amendment 2 (2026-12-10 19:2xZ), before any exam 8 row was graded or read by AI
+
+The 26 exam tickers have no enriched days left. Exams 2-7 spent 1,298 filing days, and the remaining 616 hold 0 shock
+and 0 negative-keyword days. Sheet 1 (seed 20261230) came out all random, so it is set aside unseen and ungraded.
+
+Exam 8 moves to fresh tickers, chosen by a fixed rule before any text is read:
+- **Who is eligible:** every name in the data store that has stored prices and stored 8-K filings.
+  - Not the 26 exam tickers, and not AMD, MU or NVDA.
+  - US filers only (8-Ks present).
+- **How they're ranked:** by the number of 8-K filing days followed by a big down move (excess vs SPY <= -2x normal,
+  the same rule the sampler uses). Ties go alphabetically.
+- **Top 25 are taken.** Their 8-K text is fetched and keyword-scored: free SEC pulls at <= 5 requests/s, no AI.
+- **Then the draw:** sheets are drawn exactly as Amendment 1 specifies. Same seeds 20261230-35, renamed outputs
+  exam8n_*.
+
+The bars, the anchors and the stop rule are unchanged.

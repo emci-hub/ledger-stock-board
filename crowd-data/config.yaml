@@ -465,3 +465,21 @@ driver_lab:
     spread_dte: [30, 45]          # option spread: ATM call+put of an expiry in this DTE window, % of mid
     big_move_x: 2.0               # a QUIET day moving more than this x the ticker's median |move| = UNEXPLAINED
     extrapolate_names: 70         # full version: about this many names (v3 core + control + benchmarks)
+  decay:                          # event decay curves (emci 2026-12-10): how hard each event type hits and how long
+    window: [-5, 20]              #   until the stock behaves like a QUIET day again. Descriptive, not a trial.
+    baseline_skip: [-10, -6]      # IV baseline = average ATM IV over these days before day 0
+    normal_ratio: 1.2             # "back to normal" = |abnormal move| <= this x the ticker's median QUIET-day move...
+    normal_run: 3                 #   ...for this many days in a row (on the average curve)
+    iv_normal: 1.05               # IV back to normal = IV / pre-event IV <= this
+    min_events: 5                 # event types with fewer events: listed, curve not drawn
+    eightk_types:                 # 8-K item -> event type (the first match wins, in this order)
+      "4.02": RESTATEMENT
+      "1.05": CYBER_INCIDENT
+      "5.02": LEADER_CHANGE
+      "2.01": ACQUISITION_DONE
+      "1.01": DEAL_SIGNED
+      "2.05": RESTRUCTURING
+      "2.06": IMPAIRMENT
+      "8.01": COMPANY_NEWS
+      "7.01": COMPANY_NEWS
+    late_filing_forms: ["NT 10-Q", "NT 10-K", "NT 10-Q/A", "NT 10-K/A"]

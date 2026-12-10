@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from crowd_data import mini_regime as MR  # noqa: E402
+from crowd_data import event_decay as ED, mini_regime as MR  # noqa: E402
 from crowd_data.clean_options import read_options  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
 from crowd_data.regimes import load_macro, settings as reg_settings, tag  # noqa: E402
@@ -56,7 +56,13 @@ if __name__ == "__main__":
     if smh_path.exists():
         s = pd.read_parquet(smh_path)
         smh_ret = pd.Series(s["adj_close"].astype("float64").pct_change().values * 100, index=pd.to_datetime(s["date"]))
+    spy_path = store / "stocks" / "SPY.parquet"
+    spy_ret = None
+    if spy_path.exists():
+        s = pd.read_parquet(spy_path)
+        spy_ret = pd.Series(s["adj_close"].astype("float64").pct_change().values * 100, index=pd.to_datetime(s["date"]))
     spec_rows, tight_rows, gaps, unexplained, per_ticker_sec, asof = [], [], [], [], [], {}
+    decay_paths = []
     for t, group in names:
         t0 = time.monotonic()
         sp = store / "stocks" / f"{t}.parquet"
@@ -91,10 +97,30 @@ if __name__ == "__main__":
         spec_rows += rows
         tight_rows += MR.ticker_table(t, group, day, tight, opt, smh_ret, cfg)[0]
         (chart_dir / f"{t}.svg").write_text(MR.svg_chart(t, d), encoding="utf-8")
+        full = day.merge(opt, on="date", how="left") if len(opt) else day.assign(iv_atm=np.nan)
+        full = full.merge(tight, on="date", how="left")
+        bench = full["date"].map(spy_ret) if spy_ret is not None and t != "SPY" else 0.0
+        full["abn"] = full["ret"] - bench
+        quiet = full[(full["regime"] == "QUIET") & (full["date"] >= M["start"]) & (full["date"] <= M["end"])]
+        base = float(quiet["abn"].abs().mean()) if len(quiet) else float("nan")   # mean, like the curve
+        ev = ED.events(full["date"], earn, macro, fil, cfg)
+        ev = ev[(ev["date"] >= M["start"]) & (ev["date"] <= M["end"])]
+        decay_paths.append(ED.paths(t, full, ev, base, cfg))
         big = d[d["unexplained"]].assign(a=lambda x: x["ret"].abs()).nlargest(5, "a")
         unexplained += [f"{t} {r.date.date()} {r.ret:+.1f}%" for r in big.itertuples()]
         per_ticker_sec.append(time.monotonic() - t0)
         print(f"{t}: done in {per_ticker_sec[-1]:.0f}s")
+    allp = pd.concat([p for p in decay_paths if len(p)], ignore_index=True) if any(len(p) for p in decay_paths) \
+        else pd.DataFrame()
+    decay_sum, decay_curve = ED.summarize(allp, cfg)
+    if len(decay_curve):
+        decay_curve.to_csv(chart_dir / "decay_curves.csv", index=False)
+    D = ED.settings(cfg)
+    ks = [k for k in (-5, -1, 0, 1, 2, 3, 5, 10, 15, 20) if D["window"][0] <= k <= D["window"][1]]
+    curve_rows = []
+    for typ in (decay_sum["type"] if len(decay_sum) else []):
+        c = decay_curve[decay_curve["type"] == typ].set_index("k")["abs_ratio"]
+        curve_rows.append({"type": typ, **{f"d{k:+d}": round(float(c.get(k, np.nan)), 2) for k in ks}})
     secs = time.monotonic() - t_all
     disk = sum(p.stat().st_size for p in chart_dir.glob("*.svg"))
     n_full = M["extrapolate_names"]
@@ -136,6 +162,21 @@ if __name__ == "__main__":
         f" (tight macro: {ratio(tight_rows, 'avg_abs_move', 'ai_core')} | {ratio(tight_rows, 'avg_abs_move', 'control')})",
         f"- avg |10-day move|: {ratio(spec_rows, 'avg_abs_10d', 'ai_core')} | {ratio(spec_rows, 'avg_abs_10d', 'control')}",
         f"- IV minus realised: {ratio(spec_rows, 'iv_minus_rv', 'ai_core')} | {ratio(spec_rows, 'iv_minus_rv', 'control')}",
+        "",
+        "## Event decay: how hard each event type hits and how long until the stock is back to normal",
+        "Descriptive only. Day 0 = first session that could react. x normal = |move vs SPY| divided by the ticker's "
+        f"average QUIET-day move (1.0 = an ordinary day). Back to normal = stays under {D['normal_ratio']}x for "
+        f"{D['normal_run']} days. IV ratio = ATM IV / IV before the event. Windows can overlap other events. "
+        f"Types with fewer than {D['min_events']} events show no back-to-normal day.",
+        md_table(decay_sum.to_dict("records") if len(decay_sum) else [],
+                 ["type", "events", "tickers", "day0_x_normal", "median_abs_day0_pct", "days_to_normal_move",
+                  "iv_day0_vs_before", "days_to_normal_iv", "median_car_5d", "median_abs_car_20d", "share_up_20d"]),
+        "",
+        "Average |move| (x normal) by day around the event:",
+        md_table(curve_rows, ["type"] + [f"d{k:+d}" for k in ks]),
+        "",
+        "Not dateable on free data yet: product launches, index additions, deal rumours, filing deadlines that were met "
+        "(only missed ones show up, as NT filings). Full curves: reports/mini_regime/decay_curves.csv.",
         "",
         "## Biggest QUIET-day moves (UNEXPLAINED: check these are not missed events)",
         *[f"- {u}" for u in unexplained],

@@ -84,7 +84,7 @@ def test_policy_run_paginates_and_events_for_ticker(tmp_path):
     days = pd.bdate_range("2022-10-03", "2025-02-28")
     nv = PO.events_for("NVDA", days, pol, cfg)
     assert len(nv) == 2 and nv.iloc[0]["date"] == pd.Timestamp("2022-10-13")
-    assert nv.iloc[1]["date"] == pd.Timestamp("2025-01-24")            # signed 01-23, time unknown -> next session
+    assert nv.iloc[1]["date"] == pd.Timestamp("2025-01-23")            # signing day (policy.signing_day_is_day0, run 2)
     assert PO.events_for("JPM", days, pol, cfg).empty                  # chip rules don't tag a bank
     t = DR.tag_days(days, nv, {}, cfg).set_index("date")
     assert t.loc[pd.Timestamp("2022-10-13"), "drivers"] == "POLICY" and t.loc[pd.Timestamp("2022-10-13"), "scopes"] == "SECTOR"
@@ -159,3 +159,16 @@ def test_world_events_tag_by_sector():
     nv = PO.world_events_for("NVDA", days, CFG)
     assert len(nv) == 1 and nv.loc[0, "date"] == pd.Timestamp("2025-01-27") and nv.loc[0, "evidence"].startswith("https://")
     assert PO.world_events_for("JPM", days, CFG).empty
+
+
+def test_non_reliance_only_on_402_and_policy_signing_day():
+    from crowd_data import filing_text as FT
+    assert np.isnan(FT.score("The lenders confirm non-reliance on any statement.", "1.01,2.03", CFG)["severity"])
+    assert FT.score("Non-reliance on previously issued financial statements.", "4.02", CFG)["severity"] == -3
+    assert np.isnan(FT.score("We help clients fight fraud.", "7.01", CFG)["severity"])
+    pol = pd.DataFrame({"doc": ["d"], "title": ["Amendment to Duties"], "type": ["Presidential Document"], "subtype": [None],
+                        "publication_date": pd.to_datetime(["2025-03-11"]), "signing_date": pd.to_datetime(["2025-03-06"]),
+                        "sectors": [None], "scope": ["WORLD"], "sign": [-1.0], "url": ["u"], "query": ["q"]})
+    days = pd.bdate_range("2025-03-03", periods=10)
+    ev = PO.events_for("XOM", days, pol, CFG)
+    assert ev.loc[0, "date"] == pd.Timestamp("2025-03-06") and "not known at the open" in ev.loc[0, "detail"]

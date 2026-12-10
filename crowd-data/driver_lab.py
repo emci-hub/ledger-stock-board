@@ -205,14 +205,14 @@ def cmd_tag(cfg, a):
         opt = MR.option_frame(read_options(store, t, cfg), closes, cfg)
         ev = ED.events(day["date"], earn, macro, fil, cfg, text=txt)
         if pol is not None:
-            ev = pd.concat([ev, PO.events_for(t, day["date"], pol, cfg)], ignore_index=True).sort_values("i")
+            ev = pd.concat([x for x in [ev, PO.events_for(t, day["date"], pol, cfg)] if len(x)], ignore_index=True).sort_values("i")
         if (cfg["driver_lab"].get("world_events") or {}).get("use_in_tags"):
-            ev = pd.concat([ev, PO.world_events_for(t, day["date"], cfg)], ignore_index=True).sort_values("i")
+            ev = pd.concat([x for x in [ev, PO.world_events_for(t, day["date"], cfg)] if len(x)], ignore_index=True).sort_values("i")
         if NA_on:
             aiev = NA.events(NA.read_tags(root, t), day["date"], cfg)
             ai_events[t] = aiev
             if N.get("use_in_tags") and len(aiev):
-                ev = pd.concat([ev, aiev.drop(columns=["direction"])], ignore_index=True).sort_values("i")
+                ev = pd.concat([x for x in [ev, aiev.drop(columns=["direction"])] if len(x)], ignore_index=True).sort_values("i")
         ev = ev[(ev["date"] >= M["start"]) & (ev["date"] <= M["end"])].reset_index(drop=True)
         tight = tag(day["date"], earn, macro, fil, cfg, macro_window=tuple(R["tight_macro_window"]))
         q = day.merge(tight, on="date")

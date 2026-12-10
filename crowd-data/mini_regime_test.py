@@ -230,7 +230,10 @@ if __name__ == "__main__":
         "Severity comes from rules known at the Day-0 open, never from the move: earnings = EPS beat/miss vs estimate "
         f"(>= {ED.settings(cfg)['severity']['earnings_big_surprise_pct']}% = +/-2); 8-K type: restatement -3, late filing / "
         "cyber / impairment -2, restructuring -1; officer changes, deals and press releases are 0 (direction unknown "
-        "until the filing TEXT is read: next step). day0 = move vs SPY on Day 0 (NOT tradable on daily data: the jump "
+        "from the type alone)"
+        + (". driver_lab.filing_text.use_severity is ON: a scored 8-K uses its keyword severity instead (rules in "
+           "config, hits in store/filings_text). " if (cfg["driver_lab"].get("filing_text") or {}).get("use_severity")
+           else ". ") + "day0 = move vs SPY on Day 0 (NOT tradable on daily data: the jump "
         "happens at the open); drift = what came AFTER, days +1..+5 and +1..+20 (the part daily data could trade). "
         "t is a plain descriptive t, not a test.",
         md_table(sev.to_dict("records") if len(sev) else [],

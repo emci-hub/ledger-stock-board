@@ -94,13 +94,20 @@ def events_for(ticker: str, days, pol: pd.DataFrame | None, cfg: dict) -> pd.Dat
         secs = set(str(r.sectors).split(",")) if isinstance(r.sectors, str) else set()
         if r.scope != "WORLD" and not secs & mine:
             continue
+        intraday = False
         if pd.notna(r.signing_date):
-            i = int(days.searchsorted(pd.Timestamp(r.signing_date), side="right"))   # next session after signing
+            if settings(cfg).get("signing_day_is_day0"):
+                i = int(days.searchsorted(pd.Timestamp(r.signing_date)))            # signing day (or next session)
+                intraday = i < len(days) and days[i] == pd.Timestamp(r.signing_date).normalize()
+            else:
+                i = int(days.searchsorted(pd.Timestamp(r.signing_date), side="right"))   # next session after signing
         else:
             i = int(days.searchsorted(pd.Timestamp(r.publication_date)))
         if i >= len(days):
             continue
-        rows.append({"i": i, "type": "POLICY", "date": days[i], "detail": str(r.title)[:120], "severity": r.sign,
+        rows.append({"i": i, "type": "POLICY", "date": days[i],
+                     "detail": str(r.title)[:120] + (" (intraday: not known at the open)" if intraday else ""),
+                     "severity": r.sign,
                      "hint": None, "evidence": r.url, "scope": r.scope})
     return pd.DataFrame(rows, columns=cols)
 

@@ -533,10 +533,10 @@ driver_lab:
     negation_words: ["no", "not", "without", "neither", "nor", "none", "never"]
     negation_chars: 30            # a negation word this close BEFORE the hit cancels it
     rules:
-      - {severity: -3, driver: D4, any: ["non-reliance", "should no longer be relied upon"]}
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["non-reliance", "should no longer be relied upon"]}   # run 2: "non-reliance" is also contract wording
       - {severity: -3, driver: D4, items: ["4.02"], any: ["restatement", "restate"]}
       - {severity: -3, driver: D4, items: ["1.03"], any: ["chapter 11", "bankruptcy"]}
-      - {severity: -3, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "substantial doubt about our ability to continue as a going concern"]}
+      - {severity: -3, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "substantial doubt about our ability to continue as a going concern"], with_any: ["alleged", "allegations", "charged", "charges", "indictment", "investigation", "complaint", "subpoena", "wells notice", "going concern"]}
       - {severity: -3, driver: D4, items: ["4.01"], any: ["dismissed"], with_any: ["independent registered public accounting firm", "auditor"]}
       - {severity: -2, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], any: ["recall", "data breach", "cybersecurity incident", "class action", "export control", "export controls", "export restrictions", "investigation by"]}
       - {severity: -2, any: ["lowers guidance", "lowered guidance", "reduces guidance", "below expectations", "withdraws guidance", "withdrew guidance"]}
@@ -627,6 +627,9 @@ driver_lab:
   policy:                         # python crowd-data/driver_lab.py policy  (PC: federalregister.gov, free, no key)
     enabled: false                # dial: fetch dated US policy documents
     use_in_tags: false            # dial: POLICY events tag the tickers in the matching sector
+    signing_day_is_day0: true     # run 2: tariff EOs moved stocks the day they were SIGNED (published ~5 days later).
+                                  #   Day 0 = signing day (marked "intraday: not known at the open"); a regime test
+                                  #   must use the next session instead. false = next session after signing.
     api_url: "https://www.federalregister.gov/api/v1/documents.json"
     start: "2019-01-01"
     end: "2025-11-30"

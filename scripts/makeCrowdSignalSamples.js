@@ -49,12 +49,28 @@ const PERS = {
   QQQ: { label: "Calm", daily_range_pct: 1.2, realized_move_pct: 0.9, implied_move_pct: 1.1, move_gap_pct: 0.2, iv: 0.18, iv_rank_pct: 24 },
 };
 
+/* made-up daily closes ending at the sample close (own generator so other sample numbers stay the same) */
+function walk(endDate, endClose, days, key) {
+  let w = [...key].reduce((a, ch) => a + ch.charCodeAt(0), 11);
+  const r = () => ((w = (w * 16807) % 2147483647) / 2147483647);
+  const out = [];
+  let p = endClose;
+  const d = new Date(`${endDate}T12:00:00Z`);
+  for (let i = 0; i < days; i++) {
+    out.push({ date: d.toISOString().slice(0, 10), close: r2(p) });
+    p = p / (1 + (r() - 0.5) * 0.05);
+    do d.setUTCDate(d.getUTCDate() - 1); while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  }
+  return { closes: out.reverse() };
+}
+
 function ticket(o) {
   const t = {
     schema: "crowd-signal-ticket/1", desk: "Crowd Signal", origin: o.origin || "paper", id: id(), sample: true,
     created_at: `${o.date}T23:05:00+00:00`, signal_date: o.date, ticker: o.ticker, tier: "FULL",
     strategy: o.strategy, direction: o.dir, specialist: o.spec, model_version: MODEL,
     underlying_close: o.und, personality: PERS[o.ticker] || null, paper_only: true,
+    chart: o.date === AS_OF ? walk(o.date, o.und, 30, o.ticker) : undefined,
     call: o.contract ? (o.dir === "C" ? "CALL" : "PUT") : "NO TRADE",
     contract: o.contract ? { ...o.contract, quote_date: o.date, source: "sample" } : null,
     checker: o.contract ? checker(o.contract, o.und) : null,

@@ -1,0 +1,28 @@
+{
+  "_note": "Pick chart on /signals (docs/plans/signals-chart/PLAN.md). Off by default: enabled=false and env CROWD_SIGNAL_CHART unset. emci flips it after merge. Every threshold the pros/cons and modifiers use lives here.",
+  "enabled": false,
+  "envDial": "CROWD_SIGNAL_CHART",
+  "impliedCone": false,
+  "impliedConeEnvDial": "CROWD_SIGNAL_CHART_CONE",
+  "doublesMultiple": 2,
+  "passVerdict": "passes luck check",
+  "pros": {
+    "minDoubleChancePct": 20,
+    "maxSpreadPct": 5
+  },
+  "cons": {
+    "minLoseMostPct": 30,
+    "minTimeValuePctOfPremium": 50,
+    "wideSpreadPct": 8,
+    "oldQuoteDays": 1
+  },
+  "setups": {
+    "cp_volume_breakout": "options trading jumped far above normal",
+    "cp_near_52w_high": "the stock is pushing near its 52-week high",
+    "cp_capitulation": "a sharp sell-off that often bounces",
+    "cp_post_earnings_drift": "the move after earnings tends to keep going",
+    "cp_pre_earnings_runup": "stocks often drift up into earnings",
+    "cp_iv_spread": "calls and puts are priced far apart",
+    "cp_put_call_extreme": "the crowd bought puts or calls at an extreme rate, which often snaps back"
+  }
+}

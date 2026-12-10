@@ -114,6 +114,20 @@ def test_run_day_writes_valid_tickets_with_odds_fire_line_and_one_pick(tmp_path)
     assert json.loads(dumps(doc))["tickets"][0]["id"] == t["id"]
 
 
+def test_ticket_carries_only_real_recent_closes_for_the_chart(tmp_path):
+    days, _, _ = build_store(tmp_path)
+    cfg = make_cfg()
+    n = cfg["signals"]["chart"]["closes_days"]
+    t = engine.run_day(cfg, tmp_path, days[100], history(), log=lambda *_: None)["tickets"][0]
+    closes = t["chart"]["closes"]
+    assert len(closes) == n and closes[-1]["date"] == str(pd.Timestamp(days[100]).date())
+    assert closes[-1]["close"] == pytest.approx(t["underlying_close"])
+    assert [c["date"] for c in closes] == sorted(c["date"] for c in closes)
+    off = make_cfg()
+    off["signals"]["chart"]["closes_days"] = 0
+    assert engine.run_day(off, tmp_path, days[100], history(), log=lambda *_: None)["tickets"][0]["chart"] == {"closes": []}
+
+
 def test_holdout_cases_never_count_in_odds():
     from crowd_data.core.odds import usable_history
     cfg = make_cfg()

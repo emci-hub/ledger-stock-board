@@ -125,12 +125,23 @@ def run(cfg: dict, root: Path, get, tickers: list[str] | None = None, log=print)
         try:
             url = f["submissions_url"].format(cik=f"{cik:010d}")
             df = filings_frame(get(url), t, get, url, cik, log)
+            for old in (f.get("predecessor_ciks") or {}).get(t, []):
+                if int(old) == cik:
+                    continue
+                u2 = f["submissions_url"].format(cik=f"{int(old):010d}")
+                prev = filings_frame(get(u2), t, get, u2, int(old), log)
+                df = pd.concat([prev, df], ignore_index=True).drop_duplicates(["form", "filed", "accession"]) \
+                    .sort_values("filed").reset_index(drop=True)
+                log(f"{t}: + {len(prev)} filings under predecessor CIK {old}")
             tmp = out_dir / f"{t}.parquet.tmp"
             df.to_parquet(tmp, index=False)
             tmp.replace(out_dir / f"{t}.parquet")
             oldest = str(df["filed"].min().date()) if len(df) else None
-            results[t] = {"ok": True, "rows": len(df), "oldest": oldest}
-            log(f"{t}: {len(df)} filings, oldest {oldest}")
+            warn = f.get("history_warn_after")
+            gap = bool(warn and (oldest is None or oldest > warn))
+            results[t] = {"ok": True, "rows": len(df), "oldest": oldest, "short_history": gap}
+            log(f"{t}: {len(df)} filings, oldest {oldest}" + (f"  WARNING: history starts after {warn} "
+                                                              "(new CIK? add filings.predecessor_ciks)" if gap else ""))
         except Exception as e:  # noqa: BLE001 - one ticker failing never stops the rest
             results[t] = {"ok": False, "error": str(e)[:200]}
             log(f"{t}: FAILED {e}")

@@ -103,3 +103,27 @@ def events_for(ticker: str, days, pol: pd.DataFrame | None, cfg: dict) -> pd.Dat
         rows.append({"i": i, "type": "POLICY", "date": days[i], "detail": str(r.title)[:120], "severity": r.sign,
                      "hint": None, "evidence": r.url, "scope": r.scope})
     return pd.DataFrame(rows, columns=cols)
+
+
+def world_events_for(ticker: str, days, cfg: dict) -> pd.DataFrame:
+    """Rows of calendars/world_events.csv that touch this ticker (WORLD rows always; SECTOR rows by sector)."""
+    from .regimes import REPO
+    W = (cfg.get("driver_lab") or {}).get("world_events") or {}
+    cols = ["i", "type", "date", "detail", "severity", "hint", "evidence", "scope"]
+    p = REPO / W.get("calendar", "calendars/world_events.csv")
+    if not p.exists():
+        return pd.DataFrame(columns=cols)
+    w = pd.read_csv(p, comment="#")
+    mine = set((settings(cfg).get("ticker_sectors") or {}).get(ticker) or [])
+    days = pd.DatetimeIndex(sorted(pd.to_datetime(pd.Series(days)).unique()))
+    rows = []
+    for r in w.itertuples(index=False):
+        secs = set(str(r.sectors).split(",")) if isinstance(r.sectors, str) else set()
+        if r.scope != "WORLD" and not secs & mine:
+            continue
+        i = int(days.searchsorted(pd.Timestamp(r.date)))
+        if i >= len(days):
+            continue
+        rows.append({"i": i, "type": "WORLD_EVENT", "date": days[i], "detail": r.name, "severity": np.nan,
+                     "hint": None, "evidence": r.source, "scope": r.scope})
+    return pd.DataFrame(rows, columns=cols)

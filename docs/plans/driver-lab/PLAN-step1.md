@@ -53,3 +53,14 @@ Not covered: CHIPS Act awards (no clean dated API), president posts (news layer)
 POLICY existed has no POLICY window (fallback 0..3) until `tag --refreeze`.
 Fix in 1b: a mixed event frame (spillover rows) made every other event use the fallback window; tags from 8e98b49
 with spillover on must be re-run.
+
+## Step 1c (emci 13:25-13:29Z): AI news reader
+| Piece | Dial | What it does |
+|---|---|---|
+| Headlines | `driver_lab.news_ai.enabled` | `driver_lab.py news-fetch`: Alpha Vantage NEWS_SENTIMENT per ticker in 90-day windows, 20 calls a run (resumable), `store/news/<T>.parquet`. AV's own sentiment kept separate |
+| AI tags | same | `driver_lab.py news-tag [--limit N]`: one Claude model (Haiku 5.5, effort low, JSON schema) returns event type, scope, direction, related tickers, confidence, reason. Cached by url. Key from ANTHROPIC_API_KEY or `ant auth login`; never stored |
+| Measured impact | same | Report table: median Day-0 \|move vs SPY\| in x-normal units per (type, direction), uncapped, plus how often the stock moved the way the headline pointed |
+| Hand check | same | `driver_lab.py news-check` writes a 150-headline sample to label; run again for agreement (need 0.8). Second model + judge only if it falls short |
+| AI events in tags | `driver_lab.news_ai.use_in_tags` | Confident tags (>= 0.6, not NOT_NEWS) become events at the first open after publication |
+
+Cost: about $0.14 per 1,000 headlines on Haiku 5.5. Not done: second model / judge, president posts, GDELT, Wikipedia views.

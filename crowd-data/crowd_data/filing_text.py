@@ -29,8 +29,10 @@ def settings(cfg: dict) -> dict:
 
 
 def rules_id(cfg: dict) -> str:
-    """Short hash of the rules, stored on every row so a rule change is never silent."""
-    return hashlib.sha1(json.dumps(settings(cfg).get("rules") or [], sort_keys=True).encode()).hexdigest()[:10]
+    """Short hash of the rules (and boilerplate / negation lists), stored on every row so a change is never silent."""
+    S = settings(cfg)
+    keys = {k: S.get(k) for k in ("rules", "ignore_phrases", "negation_words", "negation_chars")}
+    return hashlib.sha1(json.dumps(keys, sort_keys=True).encode()).hexdigest()[:10]
 
 
 def _pattern(phrases: list[str]) -> re.Pattern | None:
@@ -48,14 +50,28 @@ def strip_html(raw: str) -> str:
 
 def score(text: str, items, cfg: dict) -> dict:
     """{severity (float or nan), driver (str or None), hits [(phrase, severity)]} for one filing's text."""
+    S = settings(cfg)
     low = (text or "").lower()
+    ign = _pattern(S.get("ignore_phrases") or [])
+    if ign:
+        low = ign.sub(" ", low)                                  # boilerplate never scores
+    neg = _pattern(S.get("negation_words") or [])
+    nchars = int(S.get("negation_chars") or 0)
     codes = {c.strip() for c in str(items).split(",")} if isinstance(items, str) else set()
     hits = []
-    for r in settings(cfg).get("rules") or []:
+    for r in S.get("rules") or []:
         if r.get("items") and not codes & set(r["items"]):
             continue
+        if r.get("skip_items") and codes & set(r["skip_items"]):
+            continue
         p = _pattern(r.get("any"))
-        m = p.search(low) if p else None
+        m = None
+        for cand in (p.finditer(low) if p else []):
+            before = low[max(0, cand.start() - nchars):cand.start()]
+            if neg and nchars and neg.search(before):
+                continue                                         # "no going concern doubt", "not a recall"
+            m = cand
+            break
         if not m:
             continue
         if r.get("with_any"):
@@ -98,7 +114,7 @@ def wanted(filings: pd.DataFrame | None, cfg: dict) -> pd.DataFrame:
     """The 8-Ks to score: form 8-K / 8-K/A, inside start..end, carrying one of the configured items, with an accession."""
     S = settings(cfg)
     if filings is None or filings.empty or "accession" not in filings:
-        return pd.DataFrame()
+        return pd.DataFrame(columns=list(filings.columns) if filings is not None else ["accession"])
     f = filings[filings["form"].astype(str).str.upper().isin(["8-K", "8-K/A"])].copy()
     f["filed"] = pd.to_datetime(f["filed"])
     f = f[(f["filed"] >= S["start"]) & (f["filed"] <= S["end"]) & f["accession"].notna()]
@@ -123,6 +139,8 @@ def run(cfg: dict, root: Path, get_json, get_text, tickers: list[str], limit: in
     for t in tickers:
         fil = read_filings(root, t)
         todo = wanted(fil, cfg)
+        if "accession" not in todo:
+            todo = todo.assign(accession=pd.Series(dtype=object))
         if fil is not None and "accession" not in fil:
             results[t] = {"ok": False, "error": "filings store has no accession numbers: re-run fetch_filings.py"}
             log(f"{t}: {results[t]['error']}")

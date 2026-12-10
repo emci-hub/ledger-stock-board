@@ -116,3 +116,46 @@ def test_mixed_event_frame_keeps_each_types_window():
                                    "detail": "x", "hint": None, "evidence": None}])], ignore_index=True)
     t = DR.tag_days(days, ev, {"JOBS": (0, 0), "LEADER_CHANGE": (0, 2)}, CFG)
     assert t.loc[6, "regime"] == "QUIET" and t.loc[17, "drivers"] == "SPILL" and t.loc[18, "regime"] == "QUIET"
+
+
+def test_keyword_boilerplate_negation_and_items():
+    from crowd_data import filing_text as FT
+    credit = "Upon an event of default, including bankruptcy of the borrower, the lenders may accelerate."
+    assert np.isnan(FT.score(credit, "1.01,2.03,9.01", CFG)["severity"])          # credit agreement boilerplate
+    assert np.isnan(FT.score("Amended and Restated Bylaws adopted.", "5.03", CFG)["severity"])
+    assert FT.score("The company filed a voluntary petition under chapter 11.", "1.03", CFG)["severity"] == -3
+    assert np.isnan(FT.score("There is no recall of any product.", "8.01", CFG)["severity"])   # negation
+    assert FT.score("The company announced a recall of its chips.", "8.01", CFG)["severity"] == -2
+
+
+def test_wanted_and_run_handle_nothing_to_score(tmp_path):
+    from crowd_data import filing_text as FT
+    fil = pd.DataFrame({"ticker": "XOM", "form": ["10-Q"], "filed": pd.to_datetime(["2026-08-01"]), "accepted": [None],
+                        "source": "sec_edgar", "items": [None], "cik": 1, "accession": ["a"], "primary_doc": ["x"]})
+    (tmp_path / "store" / "filings").mkdir(parents=True)
+    fil.to_parquet(tmp_path / "store" / "filings" / "XOM.parquet", index=False)
+    out = FT.run(CFG, tmp_path, None, None, ["XOM"], log=lambda *_: None)
+    assert out["results"]["XOM"]["new"] == 0
+
+
+def test_predecessor_cik_merges_old_history(tmp_path):
+    from crowd_data.sources import sec_filings
+    cfg = copy.deepcopy(CFG)
+    cfg["filings"]["predecessor_ciks"] = {"XOM": [34088]}
+    new = {"filings": {"recent": {"form": ["8-K"], "filingDate": ["2026-08-01"], "acceptanceDateTime": ["2026-08-01T21:00:00Z"],
+                                  "accessionNumber": ["n-1"], "primaryDocument": ["a.htm"], "items": ["8.01"]}}}
+    old = {"filings": {"recent": {"form": ["8-K"], "filingDate": ["2019-08-01"], "acceptanceDateTime": ["2019-08-01T21:00:00Z"],
+                                  "accessionNumber": ["o-1"], "primaryDocument": ["b.htm"], "items": ["5.02"]}}}
+    pages = {cfg["filings"]["tickers_url"]: {"0": {"cik_str": 2115436, "ticker": "XOM"}},
+             cfg["filings"]["submissions_url"].format(cik="0002115436"): new,
+             cfg["filings"]["submissions_url"].format(cik="0000034088"): old}
+    out = sec_filings.run(cfg, tmp_path, lambda u: pages.get(u), ["XOM"], log=lambda *_: None)
+    f = sec_filings.read_filings(tmp_path, "XOM")
+    assert len(f) == 2 and f.loc[0, "cik"] == 34088 and not out["results"]["XOM"]["short_history"]
+
+
+def test_world_events_tag_by_sector():
+    days = pd.bdate_range("2025-01-20", periods=10)
+    nv = PO.world_events_for("NVDA", days, CFG)
+    assert len(nv) == 1 and nv.loc[0, "date"] == pd.Timestamp("2025-01-27") and nv.loc[0, "evidence"].startswith("https://")
+    assert PO.world_events_for("JPM", days, CFG).empty

@@ -5,6 +5,9 @@
     python crowd-data/driver_lab.py tables                               empty desk tables (dial driver_lab.event_tables.enabled)
     python crowd-data/driver_lab.py relations                            10-K who-mentions-whom map (dial driver_lab.relations.enabled)
     python crowd-data/driver_lab.py policy                               Federal Register policy events (dial driver_lab.policy.enabled)
+    python crowd-data/driver_lab.py news-fetch                           Alpha Vantage headlines (dial driver_lab.news_ai.enabled)
+    python crowd-data/driver_lab.py news-tag [--limit 20]                one Claude model tags each headline (same dial)
+    python crowd-data/driver_lab.py news-check                           hand-check sample / agreement (reports/news_check.csv)
     python crowd-data/driver_lab.py tag [--refreeze]                     driver tags per ticker-day + report
                                                                          (dial driver_lab.classifier.enabled)
 
@@ -22,7 +25,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT  # noqa: E402
-from crowd_data import policy as PO, relations as RL  # noqa: E402
+from crowd_data import news_ai as NA, policy as PO, relations as RL  # noqa: E402
 from crowd_data import mini_regime as MR  # noqa: E402
 from crowd_data.clean_options import read_options  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
@@ -94,6 +97,56 @@ def cmd_policy(cfg, a):
     print(f"done in {time.monotonic() - t0:.0f}s: {out['documents']} documents, {out['signed']} with a clear sign")
 
 
+def _universe(cfg) -> list[str]:
+    C = DR.settings(cfg)
+    return sorted(set(C["tickers"]) | set(MR.settings(cfg)["benchmark"]))
+
+
+def cmd_news_fetch(cfg, a):
+    need(cfg, "driver_lab.news_ai.enabled")
+    import os
+    import requests
+    av = cfg["alphavantage"]
+    key = os.environ.get(av["key_env"], "")
+    if not key:
+        sys.exit(f"set {av['key_env']} first (the site's Alpha Vantage key); nothing fetched")
+
+    def get(params):
+        return requests.get(av["api"], params={**params, "apikey": key}, timeout=60).json()
+    out = NA.fetch(cfg, data_root(cfg), get, a.tickers or DR.settings(cfg)["tickers"])
+    print(f"{out['calls']} calls, {out['added']} headlines" + ("" if out["finished"] else " (not finished: rerun later)"))
+
+
+def cmd_news_tag(cfg, a):
+    need(cfg, "driver_lab.news_ai.enabled")
+    t0 = time.monotonic()
+    out = NA.tag(cfg, data_root(cfg), NA.make_call(cfg, _universe(cfg)), a.tickers or DR.settings(cfg)["tickers"], a.limit)
+    n = sum(v.get("tagged", 0) for v in out.values())
+    secs = time.monotonic() - t0
+    print(f"done in {secs:.0f}s: {n} headlines tagged" + (f" ({secs / n:.1f}s each)" if n else ""))
+
+
+def cmd_news_check(cfg, a):
+    need(cfg, "driver_lab.news_ai.enabled")
+    root = data_root(cfg)
+    p = root / "reports" / "news_check.csv"
+    if p.exists():
+        print(NA.agreement(pd.read_csv(p).fillna("")), "(need", NA.settings(cfg)["min_agreement"], ")")
+        return
+    parts = []
+    for t in DR.settings(cfg)["tickers"]:
+        tg, nw = NA.read_tags(root, t), NA.read_news(root, t)
+        if tg is not None and nw is not None and len(tg):
+            parts.append((tg, nw))
+    if not parts:
+        sys.exit("no tagged headlines yet (run news-fetch and news-tag)")
+    tg = pd.concat([x for x, _ in parts], ignore_index=True)
+    nw = pd.concat([y for _, y in parts], ignore_index=True)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    NA.check_sample(tg, nw, NA.settings(cfg)["check_sample"]).to_csv(p, index=False)
+    print(f"wrote {p}: fill human_type / human_direction, then run news-check again")
+
+
 def _rets(store: Path, t: str) -> pd.Series | None:
     p = store / "stocks" / f"{t}.parquet"
     if not p.exists():
@@ -112,6 +165,11 @@ def relations_line(root) -> str:
                      for x in r.itertuples()) + "."
 
 
+def news_agreement(root) -> dict | str:
+    p = root / "reports" / "news_check.csv"
+    return NA.agreement(pd.read_csv(p).fillna("")) if p.exists() else "not done yet"
+
+
 def cmd_tag(cfg, a):
     need(cfg, "driver_lab.classifier.enabled")
     t_all = time.monotonic()
@@ -122,6 +180,8 @@ def cmd_tag(cfg, a):
     bench = _rets(store, C["benchmark"])
     smh = _rets(store, "SMH")
     loaded, gaps, text_cov, fallback_added = {}, [], [], {}
+    N = NA.settings(cfg)
+    NA_on, ai_events = bool(N.get("enabled")), {}
     P = (cfg["driver_lab"].get("policy") or {})
     pol = PO.read_policy(root) if P.get("use_in_tags") else None
     if P.get("use_in_tags") and pol is None:
@@ -146,6 +206,13 @@ def cmd_tag(cfg, a):
         ev = ED.events(day["date"], earn, macro, fil, cfg, text=txt)
         if pol is not None:
             ev = pd.concat([ev, PO.events_for(t, day["date"], pol, cfg)], ignore_index=True).sort_values("i")
+        if (cfg["driver_lab"].get("world_events") or {}).get("use_in_tags"):
+            ev = pd.concat([ev, PO.world_events_for(t, day["date"], cfg)], ignore_index=True).sort_values("i")
+        if NA_on:
+            aiev = NA.events(NA.read_tags(root, t), day["date"], cfg)
+            ai_events[t] = aiev
+            if N.get("use_in_tags") and len(aiev):
+                ev = pd.concat([ev, aiev.drop(columns=["direction"])], ignore_index=True).sort_values("i")
         ev = ev[(ev["date"] >= M["start"]) & (ev["date"] <= M["end"])].reset_index(drop=True)
         tight = tag(day["date"], earn, macro, fil, cfg, macro_window=tuple(R["tight_macro_window"]))
         q = day.merge(tight, on="date")
@@ -156,6 +223,10 @@ def cmd_tag(cfg, a):
         text_cov.append({"ticker": t, "8k_to_score": want, "scored": 0 if txt is None else len(txt),
                          "with_hits": 0 if txt is None else int(txt["severity"].notna().sum()),
                          "oldest_filing": None if fil is None or fil.empty else str(pd.to_datetime(fil["filed"]).min().date())})
+        warn = (cfg.get("filings") or {}).get("history_warn_after")
+        if fil is not None and len(fil) and warn and str(pd.to_datetime(fil["filed"]).min().date()) > warn:
+            gaps.append(f"{t}: SEC filings only from {pd.to_datetime(fil['filed']).min().date()} (8-K events missing "
+                        "before that; check filings.predecessor_ciks and re-run fetch_filings.py)")
         if fil is None:
             gaps.append(f"{t}: no SEC filings in the store")
         elif "accession" not in fil:
@@ -208,6 +279,19 @@ def cmd_tag(cfg, a):
         absx = {t: (L["day"].set_index("date")["abn"].abs() / L["base"]) for t, L in loaded.items()}
         spill = DR.spill_effect(pairs, absx, by_link=rel is not None)
 
+    impact = pd.DataFrame()
+    if ai_events:
+        mv = []
+        for t, aiev in ai_events.items():
+            L = loaded.get(t)
+            if L is None or not len(aiev) or not L["base"] > 0:
+                continue
+            abn = L["day"]["abn"].to_numpy(dtype="float64")
+            ok = aiev[(aiev["date"] >= report_start) & (aiev["date"] <= pd.Timestamp(M["end"]))]
+            mv.append(pd.DataFrame({"type": ok["type"], "direction": ok["direction"],
+                                    "m0": [abn[i] / L["base"] for i in ok["i"]]}).dropna())
+        impact = NA.impact_table(pd.concat(mv, ignore_index=True)) if mv else pd.DataFrame()
+
     out_dir = store / "driver_lab" / "tags"
     out_dir.mkdir(parents=True, exist_ok=True)
     split_rows, drv_rows, unexpl = [], [], []
@@ -222,7 +306,7 @@ def cmd_tag(cfg, a):
         n = max(len(rp), 1)
         drv_rows.append({"ticker": t, "days": len(rp), "pct_event": round((rp["regime"] == "EVENT").mean() * 100, 1),
                          **{d: round((rp["drivers"].str.split(";").apply(lambda x, d=d: d in x)).sum() / n * 100, 1)
-                            for d in ["D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL", "POLICY"]},
+                            for d in ["D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL", "POLICY", "WORLD"]},
                          **{f"scope_{s}": round((rp["scopes"].str.split(";").apply(lambda x, s=s: s in x)).sum() / n * 100, 1)
                             for s in ["WORLD", "SECTOR", "COMPANY"]},
                          "unexplained": int(rp["unexplained"].sum())})
@@ -242,10 +326,10 @@ def cmd_tag(cfg, a):
         "",
         "## Share of days carrying each driver (%)",
         "D1 earnings, D3 macro, D4 fear/person/probe, D5 deal, D6 catalyst, E1 late filing, NEWS = company news not "
-        "yet classified, SPILL = spillover from a related pillar name, POLICY = US government document (step 1b). Scope: WORLD / SECTOR / COMPANY. A day can carry "
+        "yet classified, SPILL = spillover from a related pillar name, POLICY = US government document (step 1b), WORLD = hand-picked sourced shock day (calendars/world_events.csv). Scope: WORLD / SECTOR / COMPANY. A day can carry "
         "several. unexplained = QUIET day moving more than "
         f"{C['big_move_x']}x the ticker's normal day.",
-        md_table(drv_rows, ["ticker", "days", "pct_event", "D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL", "POLICY",
+        md_table(drv_rows, ["ticker", "days", "pct_event", "D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL", "POLICY", "WORLD",
                             "scope_WORLD", "scope_SECTOR", "scope_COMPANY", "unexplained"]),
         "",
         "## QUIET vs EVENT with these tags",
@@ -263,6 +347,16 @@ def cmd_tag(cfg, a):
         "10-K links (who names whom, dated by the filing; dial driver_lab.relations.use_in_spillover): "
         + (relations_line(root) if (cfg["driver_lab"].get("relations") or {}).get("use_in_spillover") else "off.")
         + " Moat / government stance are human-judgment notes (context_notes table), not model inputs.",
+        "",
+        "## AI news: measured impact by type and direction (no cap)",
+        ("AI news dial off." if not NA_on else
+         f"Tagged by {N['model']} (confidence >= {N['min_confidence']}); the AI says what and which way, the size is "
+         "measured: median |Day-0 move vs SPY| in x-normal-day units. share_same_way = how often the stock moved the "
+         "way the headline pointed. Day 0 = first open after publication. Hand-check agreement: "
+         + str(news_agreement(root)) + f" (need {N['min_agreement']}); used in the tags above: "
+         + ("yes" if N.get("use_in_tags") else "no") + "."),
+        md_table(impact.to_dict("records") if len(impact) else [],
+                 ["type", "direction", "n", "median_abs_x", "mean_signed_x", "share_same_way"]),
         "",
         "## Filing text coverage (keyword severity)",
         f"use_severity dial: {'on' if (cfg['driver_lab'].get('filing_text') or {}).get('use_severity') else 'off'}. "
@@ -297,9 +391,16 @@ if __name__ == "__main__":
     p = sub.add_parser("relations")
     p.add_argument("--tickers", nargs="*")
     sub.add_parser("policy")
+    p = sub.add_parser("news-fetch")
+    p.add_argument("--tickers", nargs="*")
+    p = sub.add_parser("news-tag")
+    p.add_argument("--tickers", nargs="*")
+    p.add_argument("--limit", type=int, help="at most this many headlines per ticker (pilot)")
+    sub.add_parser("news-check")
     p = sub.add_parser("tag")
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
     {"text": cmd_text, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
+     "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

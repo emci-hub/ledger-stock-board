@@ -164,6 +164,10 @@ filings:
   submissions_url: "https://data.sec.gov/submissions/CIK{cik}.json"
   max_per_second: 5               # SEC's limit is 10/second; stay well under
   timeout_seconds: 30
+  predecessor_ciks:               # older filings filed under an earlier CIK (fetched too, merged, de-duplicated)
+    XOM: [34088]                  # ExxonMobil redomiciled in 2026; SEC's ticker map now points at the new entity,
+                                  #   whose history starts 2026. 34088 = Exxon Mobil Corp's long-standing CIK.
+  history_warn_after: "2020-01-01"  # a ticker whose oldest filing is after this is reported as a data gap
 
 # ---- Chunk 1f: training scaffold. No result from this is a claim until Phase 2's gate. ----
 strategies:
@@ -518,22 +522,34 @@ driver_lab:
     # any = phrases (case-insensitive, whole words); with_any = a second list that must ALSO appear; items = only
     # for filings carrying one of these 8-K items. driver = optional driver hint (D4 fear, D5 deal, D6 catalyst).
     # Known limit: no negation handling ("no going concern doubt" still hits). No hit = severity null, not 0.
+    # PC run 2026-12-10: 110 filings scored -3 from boilerplate ("bankruptcy" default clauses in credit agreements,
+    # "Amended and Restated" bylaws, clawback "fraud"). Fixes: ignore_phrases are removed before scoring; a hit right
+    # after a negation word is dropped; skip_items keeps a rule off agreement / bylaw filings; restatement only on 4.02,
+    # bankruptcy only on 1.03. Changing rules changes rules_id, so every filing is re-scored (never silently).
+    ignore_phrases: ["amended and restated", "restated certificate", "restated bylaws", "restated articles",
+                     "restated charter", "event of default", "events of default", "clawback", "recovery of erroneously awarded",
+                     "in the event of bankruptcy", "bankruptcy or insolvency", "insolvency or bankruptcy",
+                     "forward-looking statements", "risk factors"]
+    negation_words: ["no", "not", "without", "neither", "nor", "none", "never"]
+    negation_chars: 30            # a negation word this close BEFORE the hit cancels it
     rules:
-      - {severity: -3, driver: D4, any: ["non-reliance", "should no longer be relied upon", "restatement", "restate"]}
-      - {severity: -3, driver: D4, any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "going concern", "chapter 11", "bankruptcy"]}
-      - {severity: -3, driver: D4, any: ["dismissed"], with_any: ["independent registered public accounting firm", "auditor"]}
-      - {severity: -2, driver: D4, any: ["recall", "data breach", "cybersecurity incident", "class action", "export control", "export restrictions", "investigation by"]}
+      - {severity: -3, driver: D4, any: ["non-reliance", "should no longer be relied upon"]}
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["restatement", "restate"]}
+      - {severity: -3, driver: D4, items: ["1.03"], any: ["chapter 11", "bankruptcy"]}
+      - {severity: -3, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "substantial doubt about our ability to continue as a going concern"]}
+      - {severity: -3, driver: D4, items: ["4.01"], any: ["dismissed"], with_any: ["independent registered public accounting firm", "auditor"]}
+      - {severity: -2, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], any: ["recall", "data breach", "cybersecurity incident", "class action", "export control", "export controls", "export restrictions", "investigation by"]}
       - {severity: -2, any: ["lowers guidance", "lowered guidance", "reduces guidance", "below expectations", "withdraws guidance", "withdrew guidance"]}
       - {severity: -2, driver: D5, any: ["terminated the merger", "termination of the merger", "merger agreement was terminated", "terminate the merger agreement"]}
-      - {severity: -2, driver: D4, items: ["5.02"], any: ["chief executive officer", "ceo"], with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "depart", "departure", "terminated", "leave of absence"]}
+      - {severity: -2, driver: D4, items: ["5.02"], any: ["chief executive officer", "ceo"], with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "will depart", "departure", "terminated", "leave of absence"]}
       - {severity: -1, driver: D4, items: ["5.02"], any: ["resign", "resigned", "resignation", "retire", "retirement", "departure"]}
-      - {severity: -1, any: ["layoff", "layoffs", "workforce reduction", "reduction in force", "delay", "delayed"]}
+      - {severity: -1, skip_items: ["1.01", "1.02", "2.03", "5.03"], any: ["layoff", "layoffs", "workforce reduction", "reduction in force"]}
       - {severity: 1, items: ["5.02"], any: ["appointed", "appointment of", "elected"]}
-      - {severity: 1, any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}
+      - {severity: 1, skip_items: ["1.01", "2.03", "5.03"], any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}
       - {severity: 2, any: ["raises guidance", "raised guidance", "raising its outlook", "raises outlook", "record revenue", "record quarterly revenue"]}
       - {severity: 2, driver: D6, any: ["awarded a contract", "contract award", "added to the s&p 500", "join the s&p 500", "to join the s&p 500"]}
       - {severity: 3, driver: D6, any: ["fda approval", "approved by the fda", "fda approves", "breakthrough therapy"]}
-      - {severity: 3, driver: D5, any: ["definitive agreement to be acquired", "agreed to be acquired", "to be acquired by"]}
+      - {severity: 3, driver: D5, items: ["1.01", "8.01", "7.01"], any: ["definitive agreement to be acquired", "agreed to be acquired"]}
   earnings_fallback:              # missing earnings dates (e.g. MSFT/AVGO gaps) from the 8-K Item 2.02 itself
     enabled: false                # dial
     match_days: 5                 # a 2.02 within this many calendar days of a stored report date = same report
@@ -563,6 +579,8 @@ driver_lab:
       IMPAIRMENT: NEWS
       SPILLOVER: SPILL
       POLICY: POLICY              # government (step 1b); scope per event: SECTOR when sector-targeted, else WORLD
+      WORLD_EVENT: WORLD          # calendars/world_events.csv (hand-picked, sourced; tagging only)
+      # AI news types (step 1c) map through driver_lab.news_ai.event_types
     scope_of_type:                # emci 13:10Z: WORLD (whole market) / SECTOR / COMPANY (internal)
       CPI: WORLD
       JOBS: WORLD
@@ -603,6 +621,9 @@ driver_lab:
       supplier: ["supplier", "suppliers", "supply", "vendor", "foundry", "purchase from", "manufactured by"]
       partner: ["partner", "partnership", "collaboration", "alliance"]
     share_pattern: "(\\d{1,2}(?:\\.\\d)?)\\s?%\\s+of\\s+(?:our\\s+)?(?:total\\s+)?(?:net\\s+)?(?:revenue|revenues|sales)"
+  world_events:
+    calendar: calendars/world_events.csv
+    use_in_tags: false            # dial: tag these days (scope + sectors per row; sectors via policy.ticker_sectors)
   policy:                         # python crowd-data/driver_lab.py policy  (PC: federalregister.gov, free, no key)
     enabled: false                # dial: fetch dated US policy documents
     use_in_tags: false            # dial: POLICY events tag the tickers in the matching sector
@@ -635,3 +656,40 @@ driver_lab:
       MSFT: [AI_SOFTWARE]
       JPM: [FINANCIALS]
       XOM: [ENERGY]
+  # ---- Part 7 step 1c (emci 13:25-13:29Z): AI news reader. The AI says WHAT and WHICH WAY; HOW BIG is measured. ----
+  news_ai:
+    enabled: false                # dial: driver_lab.py news-fetch / news-tag
+    use_in_tags: false            # dial: AI-tagged headlines become events in driver_lab.py tag
+    av_function: NEWS_SENTIMENT   # Alpha Vantage news (key alphavantage.key_env; counts toward its daily budget)
+    av_limit: 1000
+    start: "2022-03-01"           # Alpha Vantage news history starts about here
+    end: "2025-11-30"
+    window_days: 90               # one request per ticker per this many days of history
+    daily_budget: 20              # Alpha Vantage calls per run (plan allows 25/day; the site needs a few)
+    model: claude-haiku-5-5       # one model first; a second model + judge only if agreement < min_agreement
+    effort: low
+    max_tokens: 2048
+    api_key_env: ANTHROPIC_API_KEY   # or an `ant auth login` profile; never stored or printed
+    max_per_second: 4
+    min_confidence: 0.6           # tags below this are kept but not used as events
+    min_agreement: 0.8            # hand-check agreement needed before use_in_tags means anything
+    check_sample: 150
+    event_types:                  # the AI picks ONE; type -> driver for the classifier
+      EARNINGS: D1
+      GUIDANCE: D1
+      MACRO: D3
+      LEADER_CHANGE: D4
+      SCANDAL: D4
+      LEGAL_PROBE: D4
+      ACCOUNTING: D4
+      CYBER_INCIDENT: D4
+      DEAL: D5
+      PRODUCT_LAUNCH: D6
+      CONTRACT_WIN: D6
+      INDEX_CHANGE: D6
+      REGULATOR_DECISION: D6
+      POLICY: POLICY
+      ANALYST_CALL: NEWS
+      SUPPLY_CHAIN: NEWS
+      OTHER: NEWS
+      NOT_NEWS: null              # market recaps, listicles: no event

@@ -320,6 +320,17 @@ timing_chooser:                 # dial (default off; edge-reset chunk E, emci 20
   rich_structure: iron_condor   # premium_test structure used when expensive
                                 # Needs vol_target on (and premium_test for the sell side). Paper backtest only.
 
+lab:                            # the lab (crowd-data/lab.py): quick tries on a small sample. Research tool, no dial:
+  dev_tickers: [SPY, QQQ, IWM, NVDA, AMD, MSFT, AMZN, META, AVGO, MU, TSLA, NFLX, ORCL, QCOM, AMAT]
+  horizon: 10                   # trading days a straddle is held (must be one of vol_target.horizons)
+  validation_end: "2024-01-01"  # the lab never reads rows past this (= split.test_start) unless --final
+  first_test: "2021-01-01"      # first walk-forward test year
+  min_train_rows: 2000
+  min_names: 5                  # a day counts only with at least this many names quoted
+  groups: 3                     # top group = best 1/groups of names each day (3 = top third)
+  max_spread_pct: 8             # "tight" column: straddle spread at most this % of the mid
+  boosting: {max_depth: 3, max_iter: 200, learning_rate: 0.05, min_samples_leaf: 100, l2_regularization: 1.0}
+
 thetadata:                      # free EOD options through the Theta Terminal on the PC (fetch.py thetadata)
   url: "http://127.0.0.1:25503/v3/option/history/eod"
   tickers: [SPY, QQQ, IWM]      # the ETFs whose free history went stale; add names with --tickers

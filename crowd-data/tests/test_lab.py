@@ -1,0 +1,68 @@
+"""The lab: quick tries on a small sample, with the guards on (validation-only window, every run logged)."""
+import numpy as np
+import pandas as pd
+
+from crowd_data import lab
+from crowd_data.move_model import MOVE_FEATURES
+
+from fixtures import all_strategies_cfg  # noqa: E402
+
+CFG = all_strategies_cfg()
+H = CFG["lab"]["horizon"]
+
+
+def panel(n_days=900, names=8, seed=2, planted=True):
+    rng = np.random.default_rng(seed)
+    days = pd.bdate_range("2019-01-02", periods=n_days)
+    rows = []
+    for t in range(names):
+        for i, d in enumerate(days):
+            r = {"ticker": f"T{t}", "date": d, "iv_atm": rng.uniform(0.2, 0.6), "close": 50.0 + t,
+                 "straddle_spread_pct": 4.0 if t % 2 else 12.0}
+            for f in MOVE_FEATURES:
+                if f != "iv_atm":
+                    r[f] = rng.normal()
+            r[f"end_{H}"] = days[min(i + H, n_days - 1)] if i + H < n_days else pd.NaT
+            r[f"straddle_ret_{H}"] = (8 * r["term_slope"] if planted else 0) + rng.normal(-5, 10)
+            rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def test_window_never_reads_past_validation_end():
+    d = lab.window(panel(n_days=1400, planted=False), CFG)
+    end = pd.Timestamp(CFG["lab"]["validation_end"])
+    assert (pd.to_datetime(d[f"end_{H}"]) < end).all() and (d["date"] < end).all()
+    df = lab.window(panel(n_days=1400, planted=False), CFG, final=True)
+    assert (pd.to_datetime(df[f"end_{H}"]) < pd.Timestamp(CFG["training"]["holdout_start"])).all()
+
+
+def test_momentum_uses_only_exits_known_before_today():
+    p = panel(n_days=200, names=2, planted=False)
+    a = lab.add_features(p, H)
+    cut = p["date"].sort_values().unique()[120]
+    b = p.copy()
+    b.loc[b["date"] > cut, f"straddle_ret_{H}"] = 999.0                 # change the future only
+    bb = lab.add_features(b, H)
+    keep = a["date"] <= cut
+    pd.testing.assert_series_equal(a.loc[keep, "straddle_mom"].reset_index(drop=True),
+                                   bb.loc[bb["date"] <= cut, "straddle_mom"].reset_index(drop=True))
+
+
+def test_planted_cross_sectional_pattern_is_found_and_noise_is_not():
+    res = lab.run(panel(names=10), CFG, ["term_slope_rule", "calm_rule"])
+    assert res["term_slope_rule"]["all"]["ic"] > 0.3 and res["term_slope_rule"]["all"]["top_excess_pct"] > 0
+    assert abs(res["calm_rule"]["all"]["ic"]) < 0.05
+    assert res["term_slope_rule"]["tight"]["rows"] < res["term_slope_rule"]["all"]["rows"]   # tight = fewer names
+
+
+def test_every_idea_runs_and_every_run_is_a_logged_try(tmp_path):
+    p = panel(n_days=900, names=6)
+    cfg = {**CFG, "lab": {**CFG["lab"], "min_train_rows": 300}}
+    res = lab.run(p, cfg, list(lab.EXPERIMENTS))
+    log = tmp_path / "lab_log.csv"
+    for n in res:
+        lab.log_run(log, n, res[n], cfg, ["T0"], False)
+    assert lab.trials(log) == len(lab.EXPERIMENTS)
+    assert lab.bar(cfg, lab.trials(log)) >= cfg["data_check"]["preregistered"]["min_t"]
+    md = lab.to_markdown(res, cfg, lab.trials(log), False, ["T0"])
+    assert "validation years only" in md and "boost_ranked_plus" in md

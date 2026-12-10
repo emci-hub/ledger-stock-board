@@ -97,3 +97,45 @@ def tag(days, earnings: pd.DataFrame | None, macro: pd.DataFrame, filings: pd.Da
             reasons[j].append(why)
     return pd.DataFrame({"date": days, "regime": ["EVENT" if r else "QUIET" for r in reasons],
                          "reasons": ["; ".join(r) for r in reasons]})
+
+
+def earnings_from_8k(filings: pd.DataFrame | None, earnings: pd.DataFrame | None, cfg: dict) -> pd.DataFrame | None:
+    """Fill missing earnings dates from 8-K Item 2.02 (results of operations), when the dial
+    driver_lab.earnings_fallback.enabled is on. A 2.02 within match_days of a stored report = the same report (store
+    wins). Timing from the SEC acceptance time (New York): before the open = before-open; at/after after_close_et =
+    after-close; in between or no timestamp = timing unknown -> left out (never guessed). Added rows carry
+    surprise_pct null and source / evidence pointing at the filing."""
+    E = (cfg.get("driver_lab") or {}).get("earnings_fallback") or {}
+    if not E.get("enabled") or filings is None or filings.empty:
+        return earnings
+    from .sources.sec_filings import filing_url
+    R = settings(cfg)
+    open_hm = tuple(int(x) for x in R["market_open_et"].split(":"))
+    close_hm = tuple(int(x) for x in E["after_close_et"].split(":"))
+    have = pd.to_datetime(earnings["report_date"]) if earnings is not None and len(earnings) else pd.Series([], dtype="datetime64[ns]")
+    f = filings[filings["form"].astype(str).str.upper().isin(["8-K", "8-K/A"])]
+    f = f[f["items"].apply(lambda s: isinstance(s, str) and "2.02" in [c.strip() for c in s.split(",")])]
+    rows = []
+    for r in f.itertuples(index=False):
+        acc = pd.to_datetime(getattr(r, "accepted", None), utc=True, errors="coerce")
+        if pd.isna(acc):
+            continue
+        et = acc.tz_convert("America/New_York")
+        day = et.normalize().tz_localize(None)
+        if len(have) and (abs(have - day).dt.days <= E["match_days"]).any():
+            continue
+        if any(abs((pd.Timestamp(x["report_date"]) - day).days) <= E["match_days"] for x in rows):
+            continue
+        hm = (et.hour, et.minute)
+        when = "before market open" if hm < open_hm else "after market close" if hm >= close_hm else None
+        if when is None:
+            continue
+        rows.append({"report_date": day, "when": when, "surprise_pct": np.nan, "source": "sec_8k_2.02",
+                     "evidence": filing_url(getattr(r, "cik", None), getattr(r, "accession", None))
+                     or f"SEC 8-K 2.02 filed {pd.Timestamp(r.filed).date()}"})
+    if not rows:
+        return earnings
+    add = pd.DataFrame(rows)
+    if earnings is None or earnings.empty:
+        return add
+    return pd.concat([earnings, add], ignore_index=True).sort_values("report_date").reset_index(drop=True)

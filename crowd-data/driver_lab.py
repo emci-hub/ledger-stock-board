@@ -1,0 +1,254 @@
+"""Driver Lab, Part 7 step 1 ("What's driving it"). Descriptive only: no pass/fail, no trading rule, no model, not a trial.
+
+    python crowd-data/driver_lab.py text [--tickers NVDA ...] [--limit 5]   score 8-K text (dial driver_lab.filing_text.enabled;
+                                                                         needs SEC_USER_AGENT; stores hits only)
+    python crowd-data/driver_lab.py tables                               empty desk tables (dial driver_lab.event_tables.enabled)
+    python crowd-data/driver_lab.py tag [--refreeze]                     driver tags per ticker-day + report
+                                                                         (dial driver_lab.classifier.enabled)
+
+Writes <data_root>/store/driver_lab/tags/<TICKER>.parquet and <data_root>/reports/driver_tags.md.
+"""
+import argparse
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT  # noqa: E402
+from crowd_data import mini_regime as MR  # noqa: E402
+from crowd_data.clean_options import read_options  # noqa: E402
+from crowd_data.config import data_root, load_config  # noqa: E402
+from crowd_data.regimes import earnings_from_8k, load_macro, settings as reg_settings, tag  # noqa: E402
+from crowd_data.sources import sec_filings  # noqa: E402
+from crowd_data.sources.sec_filings import read_filings  # noqa: E402
+
+
+def calgary(ts=None) -> str:
+    from zoneinfo import ZoneInfo
+    return (ts or datetime.now(ZoneInfo("UTC"))).astimezone(ZoneInfo("America/Edmonton")).strftime("%Y-%m-%d %H:%M %Z")
+
+
+def md_table(rows: list[dict], cols: list[str]) -> str:
+    def f(v):
+        return "n/a" if v is None or (isinstance(v, float) and np.isnan(v)) else str(v)
+    return "\n".join(["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+                     + ["| " + " | ".join(f(r.get(c)) for c in cols) + " |" for r in rows])
+
+
+def need(cfg: dict, path: str):
+    node = cfg
+    for k in path.split("."):
+        node = (node or {}).get(k)
+    if not node:
+        sys.exit(f"Dial {path} is off: set it true in crowd-data/config.local.yaml.")
+
+
+def cmd_text(cfg, a):
+    need(cfg, "driver_lab.filing_text.enabled")
+    root = data_root(cfg)
+    names = a.tickers or DR.settings(cfg)["tickers"]
+    gj, gt = sec_filings.http_pair(cfg)
+    t0 = time.monotonic()
+    out = FT.run(cfg, root, gj, gt, names, a.limit)
+    secs = time.monotonic() - t0
+    new = sum(v.get("new", 0) for v in out["results"].values())
+    left = sum(len(FT.wanted(read_filings(root, t), cfg)) for t in names) - sum(
+        v.get("total", 0) for v in out["results"].values())
+    print(f"done in {secs:.0f}s: {new} filings scored" + (f" ({secs / new:.1f}s each); about {left} left, "
+                                                          f"~{left * secs / new / 60:.0f} min" if new else ""))
+
+
+def cmd_tables(cfg, a):
+    need(cfg, "driver_lab.event_tables.enabled")
+    for line in ET.write_empty(data_root(cfg)):
+        print(line)
+
+
+def _rets(store: Path, t: str) -> pd.Series | None:
+    p = store / "stocks" / f"{t}.parquet"
+    if not p.exists():
+        return None
+    s = pd.read_parquet(p)
+    return pd.Series(s["adj_close"].astype("float64").pct_change().values * 100, index=pd.to_datetime(s["date"]))
+
+
+def cmd_tag(cfg, a):
+    need(cfg, "driver_lab.classifier.enabled")
+    t_all = time.monotonic()
+    C, M, R, F = DR.settings(cfg), MR.settings(cfg), reg_settings(cfg), ED.freeze_settings(cfg)
+    root = data_root(cfg)
+    store = root / "store"
+    macro = load_macro(cfg)
+    bench = _rets(store, C["benchmark"])
+    smh = _rets(store, "SMH")
+    loaded, gaps, text_cov, fallback_added = {}, [], [], {}
+    for t in C["tickers"]:
+        sp = store / "stocks" / f"{t}.parquet"
+        if not sp.exists():
+            gaps.append(f"{t}: no stock prices in the store")
+            continue
+        stock = pd.read_parquet(sp)
+        ep = store / "earnings" / f"{t}.parquet"
+        earn = pd.read_parquet(ep) if ep.exists() else None
+        fil = read_filings(root, t)
+        txt = FT.read_text_scores(root, t)
+        n_before = 0 if earn is None else len(earn)
+        earn = earnings_from_8k(fil, earn, cfg)
+        fallback_added[t] = (0 if earn is None else len(earn)) - n_before
+        day = MR.daily_frame(stock, cfg)
+        day["abn"] = day["ret"] - (day["date"].map(bench) if bench is not None and t != C["benchmark"] else 0.0)
+        closes = pd.Series(pd.to_numeric(stock["close"], errors="coerce").values, index=pd.to_datetime(stock["date"]))
+        opt = MR.option_frame(read_options(store, t, cfg), closes, cfg)
+        ev = ED.events(day["date"], earn, macro, fil, cfg, text=txt)
+        ev = ev[(ev["date"] >= M["start"]) & (ev["date"] <= M["end"])].reset_index(drop=True)
+        tight = tag(day["date"], earn, macro, fil, cfg, macro_window=tuple(R["tight_macro_window"]))
+        q = day.merge(tight, on="date")
+        q = q[(q["regime"] == "QUIET") & (q["date"] >= M["start"]) & (q["date"] <= M["end"])]
+        base = float(q["abn"].abs().mean()) if len(q) else np.nan
+        loaded[t] = {"day": day, "opt": opt, "ev": ev, "base": base, "asof": str(day["date"].max().date())}
+        want = len(FT.wanted(fil, cfg)) if fil is not None and "accession" in fil else None
+        text_cov.append({"ticker": t, "8k_to_score": want, "scored": 0 if txt is None else len(txt),
+                         "with_hits": 0 if txt is None else int(txt["severity"].notna().sum()),
+                         "oldest_filing": None if fil is None or fil.empty else str(pd.to_datetime(fil["filed"]).min().date())})
+        if fil is None:
+            gaps.append(f"{t}: no SEC filings in the store")
+        elif "accession" not in fil:
+            gaps.append(f"{t}: filings have no accession numbers (re-run fetch_filings.py)")
+        if earn is None or earn.empty:
+            gaps.append(f"{t}: no earnings dates")
+        else:
+            gaps += [f"{t}: {g}" for g in MR.earnings_gaps(earn, M["start"], M["end"])]
+
+    # windows: frozen from early years (dial) or measured on the whole period (description only)
+    frozen_note, report_start = "", pd.Timestamp(M["start"])
+    if F.get("enabled"):
+        path = store / F["file"]
+        windows = ED.load_frozen(path)
+        if windows is None or a.refreeze:
+            paths = []
+            for t, L in loaded.items():
+                e = L["ev"][(L["ev"]["date"] >= F["measure_start"]) & (L["ev"]["date"] <= F["measure_end"])]
+                paths.append(ED.paths(t, L["day"].assign(iv_atm=np.nan), e, L["base"], cfg))
+            allp = pd.concat([p for p in paths if len(p)], ignore_index=True) if any(len(p) for p in paths) else pd.DataFrame()
+            summ, curve = ED.summarize(allp, cfg)
+            windows = ED.measured_windows(summ, curve, cfg) if len(summ) else {}
+            print(ED.save_frozen(path, ED.frozen_record(windows, summ, cfg, calgary()), a.refreeze))
+            windows = ED.load_frozen(path)
+        import json
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        frozen_note = (f"Windows FROZEN on {rec['measured_on'][0]}..{rec['measured_on'][1]} (saved {rec['as_of']}, "
+                       f"store/{F['file']}); results below cover only dates after {rec['measured_on'][1]}.")
+        report_start = pd.Timestamp(rec["measured_on"][1]) + pd.Timedelta(days=1)
+    else:
+        paths = [ED.paths(t, L["day"].assign(iv_atm=np.nan), L["ev"], L["base"], cfg) for t, L in loaded.items()]
+        allp = pd.concat([p for p in paths if len(p)], ignore_index=True) if any(len(p) for p in paths) else pd.DataFrame()
+        summ, curve = ED.summarize(allp, cfg)
+        windows = ED.measured_windows(summ, curve, cfg) if len(summ) else {}
+        frozen_note = ("Windows measured on the SAME history they describe (freeze dial off): a description, "
+                       "not a test.")
+
+    # spillover (dial)
+    S = C.get("spillover") or {}
+    pairs, spill = pd.DataFrame(), pd.DataFrame()
+    if S.get("enabled"):
+        rets = {t: L["day"].set_index("date")["ret"] for t, L in loaded.items()}
+        pairs = DR.spillover({t: L["ev"] for t, L in loaded.items()}, rets, cfg)
+        for t, L in loaded.items():
+            se = DR.spill_events(pairs, t, L["day"]["date"])
+            if len(se):
+                L["ev"] = pd.concat([L["ev"], se], ignore_index=True).sort_values("i").reset_index(drop=True)
+        absx = {t: (L["day"].set_index("date")["abn"].abs() / L["base"]) for t, L in loaded.items()}
+        spill = DR.spill_effect(pairs, absx)
+
+    out_dir = store / "driver_lab" / "tags"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    split_rows, drv_rows, unexpl = [], [], []
+    end = pd.Timestamp(M["end"])
+    for t, L in loaded.items():
+        tags, _ = DR.classify(L["day"], L["ev"], windows, cfg)
+        tags.insert(0, "ticker", t)
+        tags.to_parquet(out_dir / f"{t}.parquet", index=False)
+        rp = tags[(tags["date"] >= report_start) & (tags["date"] <= end)]
+        split_rows += MR.ticker_table(t, "ai_core" if t in M["ai_core"] else "control", L["day"],
+                                      rp[["date", "regime"]], L["opt"], smh, cfg)[0]
+        n = max(len(rp), 1)
+        drv_rows.append({"ticker": t, "days": len(rp), "pct_event": round((rp["regime"] == "EVENT").mean() * 100, 1),
+                         **{d: round((rp["drivers"].str.split(";").apply(lambda x, d=d: d in x)).sum() / n * 100, 1)
+                            for d in ["D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL"]},
+                         **{f"scope_{s}": round((rp["scopes"].str.split(";").apply(lambda x, s=s: s in x)).sum() / n * 100, 1)
+                            for s in ["WORLD", "SECTOR", "COMPANY"]},
+                         "unexplained": int(rp["unexplained"].sum())})
+        big = rp[rp["unexplained"]].nlargest(5, "move_x")
+        unexpl += [f"{t} {r.date.date()} {r.move_x:.1f}x normal" for r in big.itertuples()]
+    secs = time.monotonic() - t_all
+    period = f"{report_start.date()}..{end.date()}"
+    lines = [
+        "# Driver tags (Part 7 step 1): what was driving each ticker-day",
+        "",
+        f"Generated {calgary()} (Calgary). Data as of: " + ", ".join(f"{t} {L['asof']}" for t, L in loaded.items()) + ".",
+        "Descriptive only: no pass/fail, no trading rule, no model, not a trial. Not financial advice, research only.",
+        "",
+        f"Period shown: {period}. {frozen_note}",
+        "Windows (trading days around Day 0; unscheduled events never tag a day before they were public): "
+        + ", ".join(f"{k} {a_:+d}..{b:+d}" for k, (a_, b) in sorted(windows.items())),
+        "",
+        "## Share of days carrying each driver (%)",
+        "D1 earnings, D3 macro, D4 fear/person/probe, D5 deal, D6 catalyst, E1 late filing, NEWS = company news not "
+        "yet classified, SPILL = spillover from a related pillar name. Scope: WORLD / SECTOR / COMPANY. A day can carry "
+        "several. unexplained = QUIET day moving more than "
+        f"{C['big_move_x']}x the ticker's normal day.",
+        md_table(drv_rows, ["ticker", "days", "pct_event", "D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL",
+                            "scope_WORLD", "scope_SECTOR", "scope_COMPANY", "unexplained"]),
+        "",
+        "## QUIET vs EVENT with these tags",
+        md_table(split_rows, ["ticker", "group", "regime", "days", "pct_days", "avg_abs_move", "avg_abs_10d",
+                              "corr_smh", "iv_minus_rv", "spread_pct"]),
+        "",
+        "## Spillover: do related names move when a pillar has its own event?",
+        ("Dial off." if not S.get("enabled") else
+         f"Related = daily-move correlation with the pillar >= {S['min_corr']} over the {S['corr_days']} sessions "
+         "BEFORE Day 0. day0_x_normal = the other name's |move vs SPY| on Day 0, in its own normal-day units. "
+         "Compare related (True) with unrelated (False) names on the same days."),
+        md_table(spill.to_dict("records") if len(spill) else [],
+                 ["pillar", "type", "related", "n", "avg_corr", "day0_x_normal"]),
+        "",
+        "## Filing text coverage (keyword severity)",
+        f"use_severity dial: {'on' if (cfg['driver_lab'].get('filing_text') or {}).get('use_severity') else 'off'}. "
+        "Only keyword hits are stored, never the text. No hit = severity unknown (null).",
+        md_table(text_cov, ["ticker", "8k_to_score", "scored", "with_hits", "oldest_filing"]),
+        "",
+        "Earnings dates added from 8-K Item 2.02 (dial driver_lab.earnings_fallback): "
+        + ", ".join(f"{t} {n}" for t, n in fallback_added.items()),
+        "",
+        "## Biggest UNEXPLAINED days (check these are not missed events)",
+        *([f"- {u}" for u in unexpl] or ["- none"]),
+        "",
+        "## Data gaps",
+        *([f"- {g}" for g in gaps] or ["- none found"]),
+        "",
+        f"Run time {secs:.0f}s for {len(loaded)} tickers. Tags: store/driver_lab/tags/<TICKER>.parquet "
+        "(date, regime, drivers, scopes, reasons, evidence, move_x, unexplained).",
+    ]
+    rep = root / "reports"
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / "driver_tags.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"wrote {rep / 'driver_tags.md'} ({secs:.0f}s)")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("text")
+    p.add_argument("--tickers", nargs="*")
+    p.add_argument("--limit", type=int, help="at most this many filings per ticker (pilot)")
+    sub.add_parser("tables")
+    p = sub.add_parser("tag")
+    p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
+    args = ap.parse_args()
+    cfg = load_config()
+    {"text": cmd_text, "tables": cmd_tables, "tag": cmd_tag}[args.cmd](cfg, args)

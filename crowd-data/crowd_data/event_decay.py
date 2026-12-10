@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .regimes import settings as reg_settings
+from .sources.sec_filings import filing_url
 
 
 def settings(cfg: dict) -> dict:
@@ -45,8 +46,10 @@ def _known_at_open(days: pd.DatetimeIndex, accepted, filed, open_hm: tuple[int, 
 
 
 def events(days, earnings: pd.DataFrame | None, macro: pd.DataFrame | None, filings: pd.DataFrame | None,
-           cfg: dict, timing=None) -> pd.DataFrame:
-    """Day-0 index and type of every dateable event. Columns: i, date, type, detail."""
+           cfg: dict, timing=None, text: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Day-0 index and type of every dateable event. Columns: i, date, type, detail, severity, hint, evidence.
+    text = keyword scores (filing_text); used for a filing's severity only when driver_lab.filing_text.use_severity
+    is on. hint = the keyword driver hint (None without text). evidence = EDGAR link / calendar source / store."""
     D, R = settings(cfg), reg_settings(cfg)
     days = pd.DatetimeIndex(sorted(pd.to_datetime(pd.Series(days)).unique()))
     hm = tuple(int(x) for x in R["market_open_et"].split(":"))
@@ -59,6 +62,14 @@ def events(days, earnings: pd.DataFrame | None, macro: pd.DataFrame | None, fili
             if pd.notna(sp):
                 sev_of[pd.Timestamp(rd)] = float(np.sign(sp) * (2 if abs(sp) >= big else 1)) if sp != 0 else 0.0
     by_type = S.get("by_type") or {}
+    use_text = bool(((cfg.get("driver_lab") or {}).get("filing_text") or {}).get("use_severity"))
+    tmap = {}
+    if text is not None and len(text):
+        tmap = {a: (sv, dr) for a, sv, dr in text[["accession", "severity", "driver"]].itertuples(index=False)}
+    ev_src = {}
+    if earnings is not None and len(earnings) and "evidence" in earnings:
+        ev_src = {pd.Timestamp(a): b for a, b in earnings[["report_date", "evidence"]].itertuples(index=False)
+                  if isinstance(b, str)}
     if earnings is not None and len(earnings):
         for rd, when in earnings[["report_date", "when"]].itertuples(index=False) if "when" in earnings else \
                 ((r, None) for r in earnings["report_date"]):
@@ -70,12 +81,15 @@ def events(days, earnings: pd.DataFrame | None, macro: pd.DataFrame | None, fili
                 continue
             i = i if t == "bmo" else i + 1
             if i < len(days):
-                out.append((i, "EARNINGS", f"report {pd.Timestamp(rd).date()} ({t})", sev_of.get(pd.Timestamp(rd), np.nan)))
+                out.append((i, "EARNINGS", f"report {pd.Timestamp(rd).date()} ({t})", sev_of.get(pd.Timestamp(rd), np.nan),
+                            None, ev_src.get(pd.Timestamp(rd), "earnings store")))
     if macro is not None:
-        for d, ev in macro[["date", "event"]].itertuples(index=False):
+        src = macro["source"] if "source" in macro else pd.Series([None] * len(macro))
+        for d, ev, so in zip(macro["date"], macro["event"], src):
             i = _idx(days, d)
             if i is not None:
-                out.append((i, ev, str(pd.Timestamp(d).date()), by_type.get(ev, np.nan)))
+                out.append((i, ev, str(pd.Timestamp(d).date()), by_type.get(ev, np.nan), None,
+                            so if isinstance(so, str) else "macro calendar"))
     if filings is not None and len(filings):
         late = {f.upper() for f in D["late_filing_forms"]}
         for r in filings.itertuples(index=False):
@@ -91,9 +105,13 @@ def events(days, earnings: pd.DataFrame | None, macro: pd.DataFrame | None, fili
                 continue
             i = _known_at_open(days, getattr(r, "accepted", None), r.filed, hm)
             if i is not None:
-                out.append((i, typ, f"{form} {items or ''} filed {pd.Timestamp(r.filed).date()}".strip(),
-                            by_type.get(typ, np.nan)))
-    df = pd.DataFrame(out, columns=["i", "type", "detail", "severity"])
+                acc = getattr(r, "accession", None)
+                tsev, hint = tmap.get(acc, (np.nan, None))
+                sev = tsev if use_text and pd.notna(tsev) else by_type.get(typ, np.nan)
+                url = filing_url(getattr(r, "cik", None), acc) or f"SEC {form} filed {pd.Timestamp(r.filed).date()}"
+                out.append((i, typ, f"{form} {items or ''} filed {pd.Timestamp(r.filed).date()}".strip(), sev,
+                            hint if isinstance(hint, str) else None, url))
+    df = pd.DataFrame(out, columns=["i", "type", "detail", "severity", "hint", "evidence"])
     df["date"] = days[df["i"].to_numpy()] if len(df) else pd.Series(dtype="datetime64[ns]")
     return df.drop_duplicates(["i", "type"]).sort_values("i").reset_index(drop=True)
 
@@ -374,3 +392,43 @@ def quiet_only(ret: pd.Series, regime: pd.Series) -> dict:
     return {"vol_full": round(fv, 2), "vol_quiet": round(qv, 2), "steadier_x": round(fv / qv, 2) if qv else np.nan,
             "fat_tails_full": round(fk, 1), "fat_tails_quiet": round(qk, 1),
             "pct_3sd_days_full": round(fb, 2), "pct_3sd_days_quiet": round(qb, 2)}
+
+
+# ---- frozen windows (Part 7 step 1): measure on early years, apply to later years, never re-measure silently ----
+def freeze_settings(cfg: dict) -> dict:
+    return (cfg.get("driver_lab") or {}).get("freeze") or {}
+
+
+def frozen_record(windows: dict, summary: pd.DataFrame, cfg: dict, as_of: str) -> dict:
+    F, D = freeze_settings(cfg), settings(cfg)
+    n = dict(zip(summary["type"], summary["events"].astype(int))) if len(summary) else {}
+    return {"as_of": as_of, "measured_on": [F["measure_start"], F["measure_end"]],
+            "rule": f"back to normal = <= {D['normal_ratio']}x for {D['normal_run']} days; fewer than "
+                    f"{D['min_events']} events = fallback {list(D['chunk_fallback'])}",
+            "windows": {k: [int(a), int(b)] for k, (a, b) in windows.items()}, "events": n}
+
+
+def save_frozen(path, record: dict, refreeze: bool = False) -> str:
+    """Writes the frozen windows. An existing file is never replaced unless refreeze; then the old one is kept as
+    windows_<old as_of>.json beside it. Returns what happened."""
+    import json
+    from pathlib import Path
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists():
+        if not refreeze:
+            return f"kept existing {p.name} (use --refreeze to replace it)"
+        old = json.loads(p.read_text(encoding="utf-8"))
+        stamp = str(old.get("as_of", "old")).replace(":", "").replace(" ", "_")
+        p.replace(p.with_name(f"{p.stem}_{stamp}.json"))
+    p.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    return f"wrote {p.name}"
+
+
+def load_frozen(path) -> dict[str, tuple[int, int]] | None:
+    import json
+    from pathlib import Path
+    p = Path(path)
+    if not p.exists():
+        return None
+    return {k: (int(a), int(b)) for k, (a, b) in json.loads(p.read_text(encoding="utf-8"))["windows"].items()}

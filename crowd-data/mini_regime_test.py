@@ -15,10 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from crowd_data import event_decay as ED, mini_regime as MR  # noqa: E402
+from crowd_data import event_decay as ED, filing_text as FT, mini_regime as MR  # noqa: E402
 from crowd_data.clean_options import read_options  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
-from crowd_data.regimes import load_macro, settings as reg_settings, tag  # noqa: E402
+from crowd_data.regimes import earnings_from_8k, load_macro, settings as reg_settings, tag  # noqa: E402
 from crowd_data.sources.sec_filings import read_filings  # noqa: E402
 
 
@@ -74,6 +74,8 @@ if __name__ == "__main__":
         ep = store / "earnings" / f"{t}.parquet"
         earn = pd.read_parquet(ep) if ep.exists() and group != "benchmark" else None
         fil = read_filings(root, t) if group != "benchmark" else None
+        if group != "benchmark":
+            earn = earnings_from_8k(fil, earn, cfg)          # dial driver_lab.earnings_fallback (default off)
         opts = read_options(store, t, cfg)
         day = MR.daily_frame(stock, cfg)
         closes = pd.Series(pd.to_numeric(stock["close"], errors="coerce").values, index=pd.to_datetime(stock["date"]))
@@ -103,7 +105,8 @@ if __name__ == "__main__":
         full["abn"] = full["ret"] - bench
         quiet = full[(full["regime"] == "QUIET") & (full["date"] >= M["start"]) & (full["date"] <= M["end"])]
         base = float(quiet["abn"].abs().mean()) if len(quiet) else float("nan")   # mean, like the curve
-        ev = ED.events(full["date"], earn, macro, fil, cfg)
+        ev = ED.events(full["date"], earn, macro, fil, cfg,
+                       text=FT.read_text_scores(root, t) if group != "benchmark" else None)
         ev = ev[(ev["date"] >= M["start"]) & (ev["date"] <= M["end"])]
         decay_paths.append(ED.paths(t, full, ev, base, cfg))
         decay_moves.append(ED.event_moves(t, full, ev, base, cfg))

@@ -504,3 +504,78 @@ driver_lab:
     stack_days: 3                 # stacking (emci 2026-12-10): company events whose Day 0s are within this many
     stack_move_days: 3            #   trading days form one stack; its move = sum of moves vs SPY from the first
                                   #   Day 0 to the last Day 0 + stack_move_days - 1, in "x normal" units
+  # ---- Part 7 step 1 (emci go 2026-12-10 13:07Z): classifier, filing-text severity, frozen windows. All dials off.
+  filing_text:                    # python crowd-data/driver_lab.py text  (runs on the PC: needs SEC_USER_AGENT)
+    enabled: false                # dial: fetch 8-K text and store ONLY keyword hits + severity (never the text)
+    use_severity: false           # dial: event severity of a scored 8-K = its keyword severity (else by_type above)
+    start: "2020-01-01"
+    end: "2025-11-30"
+    items: ["1.01", "1.02", "1.05", "2.01", "2.02", "2.05", "2.06", "3.01", "4.01", "4.02", "5.02", "7.01", "8.01"]
+    max_docs: 4                   # primary document + exhibits (.htm/.txt) per filing, smallest names first
+    max_doc_bytes: 1500000        # bigger documents (contracts, full reports) are skipped and counted
+    archive_index_url: "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/index.json"
+    # Keyword rules: a filing's severity = the hit with the largest |severity| (a tie goes to the NEGATIVE side).
+    # any = phrases (case-insensitive, whole words); with_any = a second list that must ALSO appear; items = only
+    # for filings carrying one of these 8-K items. driver = optional driver hint (D4 fear, D5 deal, D6 catalyst).
+    # Known limit: no negation handling ("no going concern doubt" still hits). No hit = severity null, not 0.
+    rules:
+      - {severity: -3, driver: D4, any: ["non-reliance", "should no longer be relied upon", "restatement", "restate"]}
+      - {severity: -3, driver: D4, any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "going concern", "chapter 11", "bankruptcy"]}
+      - {severity: -3, driver: D4, any: ["dismissed"], with_any: ["independent registered public accounting firm", "auditor"]}
+      - {severity: -2, driver: D4, any: ["recall", "data breach", "cybersecurity incident", "class action", "export control", "export restrictions", "investigation by"]}
+      - {severity: -2, any: ["lowers guidance", "lowered guidance", "reduces guidance", "below expectations", "withdraws guidance", "withdrew guidance"]}
+      - {severity: -2, driver: D5, any: ["terminated the merger", "termination of the merger", "merger agreement was terminated", "terminate the merger agreement"]}
+      - {severity: -2, driver: D4, items: ["5.02"], any: ["chief executive officer", "ceo"], with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "depart", "departure", "terminated", "leave of absence"]}
+      - {severity: -1, driver: D4, items: ["5.02"], any: ["resign", "resigned", "resignation", "retire", "retirement", "departure"]}
+      - {severity: -1, any: ["layoff", "layoffs", "workforce reduction", "reduction in force", "delay", "delayed"]}
+      - {severity: 1, items: ["5.02"], any: ["appointed", "appointment of", "elected"]}
+      - {severity: 1, any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}
+      - {severity: 2, any: ["raises guidance", "raised guidance", "raising its outlook", "raises outlook", "record revenue", "record quarterly revenue"]}
+      - {severity: 2, driver: D6, any: ["awarded a contract", "contract award", "added to the s&p 500", "join the s&p 500", "to join the s&p 500"]}
+      - {severity: 3, driver: D6, any: ["fda approval", "approved by the fda", "fda approves", "breakthrough therapy"]}
+      - {severity: 3, driver: D5, any: ["definitive agreement to be acquired", "agreed to be acquired", "to be acquired by"]}
+  earnings_fallback:              # missing earnings dates (e.g. MSFT/AVGO gaps) from the 8-K Item 2.02 itself
+    enabled: false                # dial
+    match_days: 5                 # a 2.02 within this many calendar days of a stored report date = same report
+    after_close_et: "16:00"       # accepted at/after this = after-close report; before market_open_et = before-open;
+                                  #   in between = timing unknown -> skipped (never guessed)
+  freeze:                         # decay windows measured on early years only, then applied to later years
+    enabled: false                # dial: chunk windows come from store/driver_lab/windows.json, never re-measured
+    measure_start: "2020-01-01"
+    measure_end: "2022-12-31"     # windows measured here; the classifier's report covers dates after this
+    file: driver_lab/windows.json # under <data_root>/store; never overwritten without --refreeze (old copy kept)
+  classifier:                     # python crowd-data/driver_lab.py tag  (rules table, not ML)
+    enabled: false                # dial
+    scheduled_types: [EARNINGS, CPI, JOBS, FOMC]   # only these may tag the day BEFORE Day 0 (known in advance)
+    driver_of_type:               # event type -> driver (a filing's keyword driver hint wins over this)
+      EARNINGS: D1
+      CPI: D3
+      JOBS: D3
+      FOMC: D3
+      LEADER_CHANGE: D4
+      RESTATEMENT: D4
+      CYBER_INCIDENT: D4
+      LATE_FILING: E1
+      DEAL_SIGNED: D5
+      ACQUISITION_DONE: D5
+      COMPANY_NEWS: NEWS          # unclassified company news until its text says more
+      RESTRUCTURING: NEWS
+      IMPAIRMENT: NEWS
+      SPILLOVER: SPILL
+    scope_of_type:                # emci 13:10Z: WORLD (whole market) / SECTOR / COMPANY (internal)
+      CPI: WORLD
+      JOBS: WORLD
+      FOMC: WORLD
+      SPILLOVER: SECTOR
+      default: COMPANY
+    big_move_x: 2.0               # a QUIET day moving more than this x the ticker's average QUIET-day move = UNEXPLAINED
+    tickers: [NVDA, AMD, MSFT, MU, AVGO, JPM, XOM]
+    benchmark: SPY
+    spillover:                    # emci 13:10Z: a pillar name's own event spills onto related names
+      enabled: false              # dial
+      pillars: [NVDA, MSFT]       # names whose company events are checked for spillover
+      corr_days: 120              # relation = correlation of daily moves over this many days ENDING the day before Day 0
+      min_corr: 0.6               #   (dated, no look-ahead); related when >= this
+      source_types: [LEADER_CHANGE, RESTATEMENT, CYBER_INCIDENT, LATE_FILING, DEAL_SIGNED, ACQUISITION_DONE, COMPANY_NEWS, EARNINGS]
+  event_tables:                   # empty tables (Appendix B fields) for the desks; filled only with verified cases
+    enabled: false                # dial: driver_lab.py tables writes empty parquet files under store/driver_lab/events

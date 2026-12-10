@@ -673,10 +673,17 @@ driver_lab:
     max_per_second: 4
     min_confidence: 0.6           # tags below this are kept but not used as events
     min_agreement: 0.8            # hand-check agreement needed before use_in_tags means anything
+    # Look-ahead risk: the model's training data includes what happened after old headlines. It only labels the
+    # text (never prices or sizes), sizes are measured, and the report must compare hit rates before vs after the
+    # model's training cutoff (leakage audit) before any test uses these tags.
     check_sample: 150
     event_types:                  # the AI picks ONE; type -> driver for the classifier
       EARNINGS: D1
       GUIDANCE: D1
+      BUYBACK: NEWS               # BUYBACK..CLINICAL_TRIAL borrowed from the EDT corporate-event set (Zhou et al. 2021)
+      DIVIDEND_CHANGE: NEWS
+      STOCK_SPLIT: NEWS
+      CLINICAL_TRIAL: D6
       MACRO: D3
       LEADER_CHANGE: D4
       SCANDAL: D4

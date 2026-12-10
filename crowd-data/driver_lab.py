@@ -154,7 +154,7 @@ def cmd_filing_ai_check(cfg, a):
              f"recall {pct(r['recall'])} (need {G.get('min_recall', 0.8):.0%}); agreement {pct(r['agreement'])} "
              f"(reported only).{bur} {'PASS' if gt['pass'] else 'NOT YET'}", "",
              "| ticker | filed | items | hand | AI tone | new? | category | quote |", "|---|---|---|---|---|---|---|---|"]
-    lines[3:3] = FA.exam_extras(lab, g, r) + [""]
+    lines[3:3] = FA.exam_extras(lab, g, r, cfg) + [""]
     if FA.cascade_on(cfg) and "cascade_tier" in lab and lab["cascade_tier"].notna().any():
         cl, cr = FA.cascade_report(cfg, lab, g)
         lines[3:3] = cl + [""]
@@ -228,9 +228,14 @@ def cmd_filing_ai_sheet(cfg, a):
         head = (f"# Exam 8 blind sheet: grade each filing day 0-10 (column `grade` in {out.name}; leave real_bad blank, "
                 f"it follows from the grade). buried = 1 when the bad news sits inside an otherwise-good report.\n\n"
                 + "\n".join(f"- **{k}**: {v}" for k, v in A.items()))
+    if FA.layers_on(cfg):                           # layer-aware: same scale, like-for-like anchors per layer
+        head += "\n\nLayer anchors (same 0-10 scale; grade against the company's own layer):\n\n" + "\n".join(
+            f"- **{n.replace('_', ' ')}** ({', '.join(L['tickers']) or 'none listed'}): {L['taxonomy']}. Anchors: "
+            + "; ".join(f"{k} = {v}" for k, v in L["anchors"].items()) for n, L in FA.settings(cfg)["layers"]["map"].items())
     lines = [head, ""]
     for i, r in enumerate(df.itertuples(index=False), 1):
-        lines += [f"## {i}. {r.ticker} {r.filed} (items {r.items})", f"{r.url}", "", f"> {r.excerpt}", ""]
+        lay = f", layer {FA.layer_of(cfg, r.ticker)}" if FA.layers_on(cfg) and FA.layer_of(cfg, r.ticker) else ""
+        lines += [f"## {i}. {r.ticker} {r.filed} (items {r.items}{lay})", f"{r.url}", "", f"> {r.excerpt}", ""]
     (rep / f"{a.out}.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote reports/{a.out}.csv + {a.out}.md ({len(df)} filings, {len(excl)} earlier exam days skipped)")
 

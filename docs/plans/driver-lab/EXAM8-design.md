@@ -115,3 +115,40 @@ Written before any exam 8 row was drawn on these names, graded, or read by AI.
   - That exam runs only after the home exam passes, on the same bars.
 - **Scope label until branch-out passes:** "validated AI-race regime only".
 - **Bars, anchors, tiers, band scoring and the decay loop (2021-23 only) are unchanged.**
+
+## Amendment 4 (emci 19:32Z 2026-12-10): layer-aware reader
+
+Written before any exam 8 AI-race row was graded or read by AI.
+
+**What the reader gets.** With the dial `filing_ai.layers.enabled` on, the stage-1 reader and the critic both receive,
+in the user message, three things:
+- the ticker's AI-Complex layer
+- that layer's bad-news taxonomy
+- like-for-like anchors on the same 0-10 scale
+
+The layer context is part of the prompt id.
+
+**The layers:**
+- anchor chips
+- custom chips
+- memory
+- chip tools
+- analog semis
+- networking
+- servers/storage
+- power/cooling
+- landlords
+- model labs (none listed yet)
+- AI software
+- buyers
+
+Every AI-race name sits in exactly one layer. The assignments were made by Claude at 19:4xZ, because no stored AI
+Complex Map was found in the repo. emci may swap a name before the AI run; after that they are frozen.
+
+**Examples stay generic, with no real dated events.** A real event in the prompt could be an exam or holdout row.
+
+**Hand grading uses the same layer anchors.** Each sheet row shows its layer.
+
+**Reporting.** Precision and recall are reported per layer, next to per class. Arm B is shown by layer as well.
+
+**Unchanged:** the bars, the tiers and the stop rule.

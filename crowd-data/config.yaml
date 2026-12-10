@@ -709,6 +709,59 @@ driver_lab:
           "5-6": "contained bad: an ordinary slump or margin squeeze in line with the outlook, guidance withheld for macro reasons, a soft quarter with no cut"
           "7-8": "event: guidance cut or withdrawn for company reasons, a clear miss vs the company's own guide, a large new charge or write-down not from a chosen exit"
           "9-10": "severe: going-concern doubt, missed debt payments, bankruptcy risk, material weakness or restatement, a massive charge that resets the business"
+    layers:                       # emci 19:32Z: layer-aware reader (AI Complex Map). Frozen 19:4xZ before any exam 8 row was graded
+      enabled: false              # dial: the reader + critic get the ticker's layer, its bad-news taxonomy and like-for-like
+                                  #   0-10 anchors (same scale as critic.cascade.anchors); checks report precision/recall per layer
+      # Generic examples only (no real dated events: a real event in the prompt could leak into an exam row).
+      map:
+        anchor_chips:
+          tickers: [NVDA, AMD, INTC]
+          taxonomy: "export-control licence denial or new restriction with a revenue or inventory charge; China/region revenue lost; product delay or yield problem; guide cut; big customer moving to its own silicon; antitrust or trade probe"
+          anchors: {"9-10": "export ban wiping a region's sales with a multi-billion charge, or a flagship delay that resets the roadmap", "7-8": "guide cut or charge from a new licence rule or a product slip", "5-6": "gross margin squeeze or slower data-center growth inside the outlook", "3-4": "a probe disclosed with no finding or number", "1-2": "known rule restated, an exec swap with a named successor"}
+        custom_chips:
+          tickers: [AVGO, MRVL, QCOM]
+          taxonomy: "lost hyperscaler design win or socket; customer concentration loss; program pushed out; export restriction; guide cut"
+          anchors: {"9-10": "largest custom-silicon customer lost or program cancelled with a guide reset", "7-8": "a named program delayed or a socket lost with a guide cut", "5-6": "lumpy custom revenue inside the outlook", "3-4": "customer diversification risk mentioned, no number", "1-2": "planned product transition, successor named"}
+        memory:
+          tickers: [MU, WDC, STX]
+          taxonomy: "pricing collapse or inventory write-down; HBM or high-end qualification failure; export ban by a country; utilisation cuts; guide cut"
+          anchors: {"9-10": "inventory write-down plus sharp guide cut in a price collapse", "7-8": "a country bans the products, or a qualification lost, with a revenue hit", "5-6": "cycle softness, lower bit shipments inside the outlook", "3-4": "pricing pressure mentioned, no change to guide", "1-2": "planned capacity timing"}
+        chip_tools:
+          tickers: [AMAT, LRCX, KLAC, TER, ENTG, SNPS, CDNS]
+          taxonomy: "new export-control rule or entity-listed customers cutting China sales; government probe or subpoena on shipments; order push-outs; guide cut"
+          anchors: {"9-10": "a rule bars a large share of sales with a guide reset", "7-8": "subpoena or probe on export shipments, or a guide cut from new rules", "5-6": "digestion or order timing inside the outlook", "3-4": "rule under review, impact not quantified", "1-2": "known rule restated"}
+        analog_semis:
+          tickers: [TXN, ADI, MCHP, ON, NXPI, MPWR]
+          taxonomy: "inventory correction with a guide cut; distributor destocking; large customer loss; restructuring charge from falling demand"
+          anchors: {"9-10": "guide cut far below the company's own range with a large charge", "7-8": "guide cut for company-specific reasons", "5-6": "cyclical softness inside the outlook", "3-4": "cautious commentary, no number", "1-2": "planned site consolidation"}
+        networking:
+          tickers: [ANET, CSCO, CIEN, COHR, LITE, CRDO, ALAB]
+          taxonomy: "hyperscaler customer concentration loss; order push-outs; component shortage capping supply; guide cut; product transition stall"
+          anchors: {"9-10": "a top customer stops buying, guide reset", "7-8": "push-outs or shortage cut the guide", "5-6": "lumpy orders inside the outlook", "3-4": "concentration risk mentioned, no number", "1-2": "planned product transition"}
+        servers_storage:
+          tickers: [DELL, HPE, SMCI, PSTG, NTAP]
+          taxonomy: "late filing, auditor resignation, restatement or internal-control weakness; export-compliance probe; AI-server margin collapse; delisting notice; guide cut"
+          anchors: {"9-10": "auditor resigns or filings late with a delisting notice", "7-8": "margin collapse or a probe with a guide cut", "5-6": "thin AI-server margins inside the outlook", "3-4": "a review opened, no finding", "1-2": "planned auditor rotation"}
+        power_cooling:
+          tickers: [VRT, ETN, GEV, CEG, VST, TLN]
+          taxonomy: "regulator rejects a data-center power deal or co-location; plant outage or extreme-weather loss; project or order cancelled; guide cut"
+          anchors: {"9-10": "storm or outage loss that resets the year with buybacks halted", "7-8": "a regulator blocks a key deal, or a guide cut", "5-6": "weather or timing noise inside the outlook", "3-4": "a regulatory filing pending, no ruling", "1-2": "planned maintenance outage"}
+        landlords:
+          tickers: [CRWV, CORZ, IREN]
+          taxonomy: "financing stress: missed payments, covenant breach, going-concern doubt, emergency dilution; anchor tenant or GPU contract lost or delayed; bankruptcy"
+          anchors: {"9-10": "missed debt payments or going-concern doubt", "7-8": "anchor tenant delays or cancels, or an emergency raise on harsh terms", "5-6": "slower ramp inside the plan", "3-4": "financing terms tighter, no breach", "1-2": "routine at-the-market equity programme"}
+        model_labs:
+          tickers: []             # no listed pure model lab in the universe yet (the big labs are private)
+          taxonomy: "safety incident or regulator action on a model; compute contract shortfall; key researcher exodus; licensing loss"
+          anchors: {"9-10": "regulator halts a flagship model", "7-8": "compute or licensing deal lost with a revenue hit", "5-6": "slower adoption inside the outlook", "3-4": "a safety review opened", "1-2": "planned leadership change, successor named"}
+        ai_software:
+          tickers: [PLTR, SNOW, NOW, CRM, ADBE, APP]
+          taxonomy: "guide cut; seat or usage compression blamed on AI; regulator or SEC probe; large customer loss; accounting questions"
+          anchors: {"9-10": "SEC probe into revenue accounting with a guide withdrawal", "7-8": "company-specific guide cut or a probe disclosed", "5-6": "slower growth inside the outlook", "3-4": "short-seller claims denied, no probe", "1-2": "planned CFO handover with a successor"}
+        buyers:
+          tickers: [MSFT, GOOGL, AMZN, META, ORCL, IBM, TSLA]
+          taxonomy: "capex overrun with financing strain; cloud or AI revenue miss vs own guide; antitrust ruling or remedy; large charge; debt or rating stress"
+          anchors: {"9-10": "an antitrust remedy forces a breakup, or a rating cut on AI capex debt", "7-8": "cloud miss vs own guide or a large new charge", "5-6": "higher capex inside a kept outlook", "3-4": "a lawsuit filed, no ruling", "1-2": "known case step"}
     gate:                         # exam gate (emci 2026-12-10): agreement % alone never passes
       min_real_bad: 20
       min_precision: 0.75         # false alarms under 1 in 4 flags

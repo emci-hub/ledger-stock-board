@@ -42,6 +42,32 @@ def two_stage_on(cfg: dict) -> bool:
     return bool((settings(cfg).get("two_stage") or {}).get("enabled"))
 
 
+def layers_on(cfg: dict) -> bool:
+    return bool((settings(cfg).get("layers") or {}).get("enabled"))
+
+
+def layer_of(cfg: dict, ticker: str) -> str | None:
+    """The ticker's AI-Complex layer (config filing_ai.layers.map); None = not mapped."""
+    for name, L in ((settings(cfg).get("layers") or {}).get("map") or {}).items():
+        if ticker in (L.get("tickers") or []):
+            return name
+    return None
+
+
+def layer_block(cfg: dict, ticker: str) -> str:
+    """Per-ticker context for the reader and the critic (user message, so the system prompt stays cached): the layer,
+    its bad-news taxonomy and like-for-like 0-10 anchors on the same scale. Empty when the dial is off or unmapped."""
+    if not layers_on(cfg):
+        return ""
+    name = layer_of(cfg, ticker)
+    if not name:
+        return ""
+    L = settings(cfg)["layers"]["map"][name]
+    return (f"Company layer: {name.replace('_', ' ')}. Bad news typical for this layer: {L['taxonomy']}. "
+            "Like-for-like badness anchors for this layer (0-10): "
+            + "; ".join(f"{k} = {v}" for k, v in L["anchors"].items()) + ".\n")
+
+
 def schema(cfg: dict) -> dict:
     sch = _schema(cfg)
     if two_stage_on(cfg):
@@ -124,6 +150,8 @@ def system_prompt(cfg: dict) -> str:
 def prompt_id(cfg: dict) -> str:
     S = settings(cfg)
     b = {"p": system_prompt(cfg), "s": schema(cfg), "m": S["model"], "c": S["max_chars"]}
+    if layers_on(cfg):                                  # the layer context is part of the label version
+        b["layers"] = S["layers"]["map"]
     if critic_on(cfg):                                  # the critic and its rule are part of the label version
         C = S["critic"]
         b["critic"] = {"p": critic_prompt(cfg), "s": critic_schema(cfg), "m": C.get("model") or S["model"],
@@ -204,7 +232,8 @@ def make_call(cfg: dict):
             model=S["model"], max_tokens=S["max_tokens"],
             system=[{"type": "text", "text": sysp, "cache_control": {"type": "ephemeral"}}],
             output_config={"effort": S["effort"], "format": {"type": "json_schema", "schema": sch}},
-            messages=[{"role": "user", "content": f"Company ticker: {ticker}\nFiling date: {filed}\n\n{text}"}])
+            messages=[{"role": "user", "content": f"Company ticker: {ticker}\n{layer_block(cfg, ticker)}"
+                                                  f"Filing date: {filed}\n\n{text}"}])
         if r.stop_reason != "end_turn":
             return None
         out = next((b.text for b in r.content if b.type == "text"), None)
@@ -296,7 +325,8 @@ def make_critic_call(cfg: dict):
             model=C.get("model") or S["model"], max_tokens=S["max_tokens"],
             system=[{"type": "text", "text": sysp, "cache_control": {"type": "ephemeral"}}],
             output_config={"effort": S["effort"], "format": {"type": "json_schema", "schema": sch}},
-            messages=[{"role": "user", "content": f"Company ticker: {ticker}\nFiling date: {filed}\n"
+            messages=[{"role": "user", "content": f"Company ticker: {ticker}\n{layer_block(cfg, ticker)}"
+                                                  f"Filing date: {filed}\n"
                                                   f"Prosecution's flag: {json.dumps(s1)}\n\n{text}"}])
         if r.stop_reason != "end_turn":
             return None
@@ -629,7 +659,7 @@ def gate(cfg: dict, r: dict, gold: pd.DataFrame) -> dict:
     return out
 
 
-def exam_extras(labels: pd.DataFrame, gold: pd.DataFrame, r: dict) -> list[str]:
+def exam_extras(labels: pd.DataFrame, gold: pd.DataFrame, r: dict, cfg: dict | None = None) -> list[str]:
     """Exam 7 reporting: per-class precision, earnings vs not, stage-1 vs final exchange rate, critic tiers and
     confidence calibration (report only; nothing here changes a rule)."""
     rows = r["rows"]
@@ -652,6 +682,11 @@ def exam_extras(labels: pd.DataFrame, gold: pd.DataFrame, r: dict) -> list[str]:
         tp, fp, fn, p, rc = pr(d)
         if tp + fp + fn:
             out.append(f"| {cat} | {int(d['real_bad'].sum())} | {tp + fp} | {tp} | {fp} | {fn} | {p} | {rc} |")
+    if cfg is not None and layers_on(cfg):              # emci 19:32Z: which layers the reader understands
+        lay = mm["ticker"].map(lambda t: layer_of(cfg, t) or "unmapped")
+        for name, d in mm.groupby(lay):
+            tp, fp, fn, p, rc = pr(d)
+            out.append(f"| layer: {name} | {int(d['real_bad'].sum())} | {tp + fp} | {tp} | {fp} | {fn} | {p} | {rc} |")
     earn = mm["items"].astype(str).str.contains("2.02", regex=False) if "items" in mm else pd.Series(False, index=mm.index)
     for name, d in (("earnings days (2.02)", mm[earn]), ("non-earnings days", mm[~earn])):
         tp, fp, fn, p, rc = pr(d)
@@ -749,6 +784,18 @@ def cascade_report(cfg: dict, labels: pd.DataFrame, gold: pd.DataFrame) -> tuple
            f"{f(res['confirmed_recall'])} | {f(res['watch_share'])} (bar <= {B['watch_max_share']:.0%}) |",
            f"| arm B: CONFIRMED + WATCH | | {f(res['cw_recall'])} (bar {B['cw_recall']:.0%}) | |", "",
            f"Arm B bars: {'PASS' if ok else 'NOT YET'}" + ("" if res["n_bad"] >= 20 else " (too few real bad: plumbing check only)"), ""]
+    if layers_on(cfg):
+        out += ["Arm B by layer:", "", "| layer | days | real bad | CONFIRMED | right | CONFIRMED precision | C+W recall |",
+                "|---|---|---|---|---|---|---|"]
+        lay = m["ticker"].map(lambda t: layer_of(cfg, t) or "unmapped")
+        for name, d in m.groupby(lay):
+            rbd = d["real_bad"].astype(int)
+            cd = d["ctier"].eq("confirmed")
+            cwd = d["ctier"].isin(["confirmed", "watch"])
+            out.append(f"| {name} | {len(d)} | {int(rbd.sum())} | {int(cd.sum())} | {int((cd & (rbd == 1)).sum())} | "
+                       f"{f(pct(int((cd & (rbd == 1)).sum()), int(cd.sum())))} | "
+                       f"{f(pct(int((cwd & (rbd == 1)).sum()), int(rbd.sum())))} |")
+        out.append("")
     if "buried" in m and m["buried"].notna().any():
         bb = m[(pd.to_numeric(m["buried"], errors="coerce") == 1) & (rb == 1)]
         out.append(f"Buried bad news: arm A caught {int(bb['a'].sum())} of {len(bb)}; arm B CONFIRMED+WATCH "

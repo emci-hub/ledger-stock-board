@@ -360,3 +360,33 @@ def test_gold_grades_make_real_bad_and_cascade_report_scores_both_arms():
     assert r["pass"] is False and "too few real bad" in "\n".join(lines)
     assert "Buried bad news: arm A caught 0 of 1; arm B CONFIRMED+WATCH 1 of 1" in "\n".join(lines)
     assert "confirmed_precision_weighted" in r and "band_agreement" in r
+
+
+def test_layers_feed_reader_context_version_and_report():
+    c = _casc_cfg()
+    L = c["driver_lab"]["filing_ai"]["layers"]
+    pid_off = FA.prompt_id(c)
+    assert FA.layer_block(c, "NVDA") == ""                                             # dial off
+    L["enabled"] = True
+    assert FA.prompt_id(c) != pid_off
+    name = FA.layer_of(c, "NVDA")
+    assert name and "Company layer" in FA.layer_block(c, "NVDA") and L["map"][name]["taxonomy"] in FA.layer_block(c, "NVDA")
+    assert FA.layer_block(c, "NOT_MAPPED") == ""
+    ai = set(c["driver_lab"]["ai_race"]["tickers"])
+    mapped = {t for v in L["map"].values() for t in v["tickers"]}
+    assert ai == mapped                                                                 # every AI-race name has one layer
+    assert sum(len(v["tickers"]) for v in L["map"].values()) == len(mapped)            # and only one
+    days = pd.date_range("2022-01-03", periods=4).astype(str)
+    gold = pd.DataFrame({"ticker": ["NVDA", "NVDA", "CRWV", "CRWV"], "filed": days, "items": "8.01", "real_bad": [1, 0, 1, 0]})
+    lab = gold[["ticker", "filed"]].copy()
+    lab["tone"], lab["category"] = "x", "OTHER"
+    lab["severity"] = [-2.0, np.nan, np.nan, np.nan]
+    lab["stage1_severity"] = [-2.0, np.nan, -1.0, np.nan]
+    lab["tier"] = ["event", None, "watch", None]
+    lab["cascade_tier"] = ["confirmed", "clean", "watch", "clean"]
+    lab["grade"] = [8, np.nan, 5, np.nan]
+    lab["veto_reason"], lab["critic_verdict"], lab["critic_conf"] = None, ["uphold", None, "uphold", None], [0.9, np.nan, 0.5, np.nan]
+    txt = "\n".join(FA.exam_extras(lab, gold, FA.gold_agreement(lab, gold), c))
+    assert f"layer: {name}" in txt and "layer: landlords" in txt
+    lines, _ = FA.cascade_report(c, lab, gold)
+    assert "Arm B by layer:" in "\n".join(lines) and "| landlords | 2 | 1 | 0 | 0 | n/a | 100% |" in "\n".join(lines)

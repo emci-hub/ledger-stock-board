@@ -81,6 +81,8 @@ def test_stacking_adds_vs_multiplies_by_hand():
     assert s["median_ratio"] == pytest.approx(14 / 6, abs=0.01) and s["share_more_than_sum"] == 100
     assert s["second_event_vs_alone"] == 3.0                         # 12x vs 4x for a leader change alone
     assert st.loc["single event", "n"] == 6
+    combos = ED.stacking(ED.event_moves("ABC", frame, ev, 1.0, CFG), CFG).attrs["combos"]
+    assert combos.iloc[0]["combo"] == "COMPANY_NEWS+LEADER_CHANGE" and combos.iloc[0]["n"] == 1
 
 
 def test_measured_windows_and_chunks():

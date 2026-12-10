@@ -204,7 +204,8 @@ def stacking(moves: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         signs = {np.sign(r.m0) for r in s if np.isfinite(r.m0) and r.m0 != 0}
         kind = "stack, same direction" if len(signs) == 1 else "stack, opposite directions"
         second = abs(s[1].m0) / alone["abs_m0"].get(s[1].type) if s[1].type in alone.index and alone["abs_m0"].get(s[1].type) else np.nan
-        rows.append({"kind": kind, "actual": actual,
+        combo = "+".join(sorted({r.type for r in s}))
+        rows.append({"kind": kind, "combo": combo, "actual": actual,
                      "expected": float(np.sum(exp)) if all(x is not None and np.isfinite(x) for x in exp) else np.nan,
                      "second_vs_alone": second, "types": "+".join(r.type for r in s)})
     df = pd.DataFrame(rows)
@@ -220,10 +221,22 @@ def stacking(moves: pd.DataFrame, cfg: dict) -> pd.DataFrame:
                     "second_event_vs_alone": round(float(g["second_vs_alone"].median()), 2)
                     if "second_vs_alone" in g and g["second_vs_alone"].notna().any() else np.nan})
     sg = df[df["kind"] == "single event"]
+    single_ref = float(sg.dropna(subset=["ratio"])["ratio"].median()) if len(sg) else np.nan
     for flag, g in sg.groupby(sg["macro_day"].astype(bool)):
         out.append({"kind": "single event ON a macro day" if flag else "single event, no macro day",
                     "n": int(len(g)), "avg_actual_x_normal": round(float(g["actual"].mean()), 2)})
-    return pd.DataFrame(out)
+    res = pd.DataFrame(out)
+    combos = []
+    st = df[df["kind"] != "single event"]
+    for combo, g in (st.groupby("combo") if len(st) else []):
+        ok = g.dropna(subset=["ratio"])
+        combos.append({"combo": combo, "n": int(len(g)), "same_direction": int((g["kind"] == "stack, same direction").sum()),
+                       "avg_actual_x_normal": round(float(g["actual"].mean()), 2),
+                       "avg_sum_of_singles": round(float(ok["expected"].mean()), 2) if len(ok) else np.nan,
+                       "median_ratio": round(float(ok["ratio"].median()), 2) if len(ok) else np.nan,
+                       "vs_single_ref": round(float(ok["ratio"].median() / single_ref), 2) if len(ok) and single_ref else np.nan})
+    res.attrs["combos"] = pd.DataFrame(combos).sort_values("n", ascending=False) if combos else pd.DataFrame()
+    return res
 
 
 # ---- chunk view: windows sized by each event type's own measured decay ----

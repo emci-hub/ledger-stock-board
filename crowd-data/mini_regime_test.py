@@ -214,6 +214,12 @@ if __name__ == "__main__":
                  ["kind", "n", "n_with_baseline", "avg_actual_x_normal", "avg_sum_of_singles", "median_ratio",
                   "share_more_than_sum", "second_event_vs_alone"]),
         "",
+        "By combination (which event types piled up). vs_single_ref > 1 = this combo moves more, relative to the sum "
+        "of its parts, than a lone event does: the events amplify; < 1 = they overlap or cancel. Small n = anecdote.",
+        md_table(stack.attrs["combos"].to_dict("records") if len(stack) and len(stack.attrs.get("combos", [])) else [],
+                 ["combo", "n", "same_direction", "avg_actual_x_normal", "avg_sum_of_singles", "median_ratio",
+                  "vs_single_ref"]),
+        "",
         "Not dateable on free data yet: product launches, index additions, deal rumours, filing deadlines that were met "
         "(only missed ones show up, as NT filings). Full curves: reports/mini_regime/decay_curves.csv.",
         "",

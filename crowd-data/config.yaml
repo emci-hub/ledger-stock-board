@@ -562,6 +562,7 @@ driver_lab:
       RESTRUCTURING: NEWS
       IMPAIRMENT: NEWS
       SPILLOVER: SPILL
+      POLICY: POLICY              # government (step 1b); scope per event: SECTOR when sector-targeted, else WORLD
     scope_of_type:                # emci 13:10Z: WORLD (whole market) / SECTOR / COMPANY (internal)
       CPI: WORLD
       JOBS: WORLD
@@ -579,3 +580,58 @@ driver_lab:
       source_types: [LEADER_CHANGE, RESTATEMENT, CYBER_INCIDENT, LATE_FILING, DEAL_SIGNED, ACQUISITION_DONE, COMPANY_NEWS, EARNINGS]
   event_tables:                   # empty tables (Appendix B fields) for the desks; filled only with verified cases
     enabled: false                # dial: driver_lab.py tables writes empty parquet files under store/driver_lab/events
+  # ---- Part 7 step 1b (emci 13:16-13:17Z): relationship map + government POLICY events. All dials off. ----
+  relations:                      # python crowd-data/driver_lab.py relations  (PC: needs SEC_USER_AGENT)
+    enabled: false                # dial: read each 10-K's main document, store only who-mentions-whom
+    use_in_spillover: false       # dial: spillover table split by 10-K link (linked / not linked)
+    start: "2019-01-01"
+    end: "2025-11-30"
+    forms: ["10-K", "10-K/A"]
+    max_doc_bytes: 25000000       # 10-Ks are big; the text is read once and never stored
+    context_chars: 250            # relation word looked for this close to the company's name
+    aliases:                      # names as written in filings (lower case, whole words)
+      NVDA: ["nvidia"]
+      AMD: ["advanced micro devices", "amd"]
+      MSFT: ["microsoft"]
+      MU: ["micron"]
+      AVGO: ["broadcom"]
+      JPM: ["jpmorgan", "jp morgan"]
+      XOM: ["exxon", "exxonmobil", "exxon mobil"]
+    relation_words:               # the relation word NEAREST the company's name wins
+      competitor: ["compete", "competes", "competitor", "competitors", "competition", "competing"]
+      customer: ["customer", "customers", "sell to", "sales to"]
+      supplier: ["supplier", "suppliers", "supply", "vendor", "foundry", "purchase from", "manufactured by"]
+      partner: ["partner", "partnership", "collaboration", "alliance"]
+    share_pattern: "(\\d{1,2}(?:\\.\\d)?)\\s?%\\s+of\\s+(?:our\\s+)?(?:total\\s+)?(?:net\\s+)?(?:revenue|revenues|sales)"
+  policy:                         # python crowd-data/driver_lab.py policy  (PC: federalregister.gov, free, no key)
+    enabled: false                # dial: fetch dated US policy documents
+    use_in_tags: false            # dial: POLICY events tag the tickers in the matching sector
+    api_url: "https://www.federalregister.gov/api/v1/documents.json"
+    start: "2019-01-01"
+    end: "2025-11-30"
+    max_per_second: 2
+    queries:                      # one search per line; results de-duplicated by document number
+      - {name: bis_semis, "conditions[agencies][]": industry-and-security-bureau, "conditions[type][]": RULE, "conditions[term]": semiconductor}
+      - {name: bis_computing, "conditions[agencies][]": industry-and-security-bureau, "conditions[type][]": RULE, "conditions[term]": "advanced computing"}
+      - {name: eo_ai, "conditions[presidential_document_type][]": executive_order, "conditions[term]": "artificial intelligence"}
+      - {name: eo_semis, "conditions[presidential_document_type][]": executive_order, "conditions[term]": semiconductor}
+      - {name: tariffs, "conditions[presidential_document_type][]": proclamation, "conditions[term]": tariff}
+      - {name: eo_tariffs, "conditions[presidential_document_type][]": executive_order, "conditions[term]": tariff}
+    sector_words:                 # title + abstract -> sectors hit (several allowed); none = WORLD
+      SEMIS: ["semiconductor", "semiconductors", "integrated circuit", "advanced computing", "chip", "chips", "artificial intelligence"]
+      AI_SOFTWARE: ["artificial intelligence", "cloud", "data center", "data centers"]
+      FINANCIALS: ["bank", "banks", "banking", "financial institution", "financial institutions"]
+      ENERGY: ["oil", "petroleum", "crude", "natural gas", "energy"]
+    world_words: ["tariff", "tariffs", "duties", "reciprocal"]   # market-wide
+    sign_words:                   # tailwind (+1) vs headwind (-1); both or neither = unknown (null), never guessed
+      tailwind: ["rescind", "rescinding", "revoke", "revocation", "removal of", "incentive", "incentives", "award", "promote", "promoting", "accelerate", "accelerating", "removing barriers", "exemption", "exclusion", "leadership"]
+      headwind: ["export controls", "restrict", "restriction", "restrictions", "entity list", "tariff", "tariffs", "duties", "prohibit", "prohibition", "ban"]
+    ticker_sectors:               # which tickers a sector-targeted policy event tags
+      NVDA: [SEMIS, AI_SOFTWARE]
+      AMD: [SEMIS]
+      MU: [SEMIS]
+      AVGO: [SEMIS]
+      SMH: [SEMIS]
+      MSFT: [AI_SOFTWARE]
+      JPM: [FINANCIALS]
+      XOM: [ENERGY]

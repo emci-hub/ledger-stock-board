@@ -44,6 +44,12 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
         ("headline_url", "string"), ("headline_source", "string"), ("end_date", "datetime64[ns]"),
         ("sources_json", "string"), ("verified_by", "string"), ("verified_at", "string"), ("notes", "string"),
     ],
+    "context_notes": [                                                        # emci 13:16Z: moat, government stance
+        ("ticker", "string"), ("kind", "string"),   # moat / government_stance / dependency / other
+        ("note", "string"), ("direction", "string"),                          # tailwind / headwind / unclear
+        ("as_of", "datetime64[ns]"), ("source_url", "string"), ("author", "string"),
+        ("label", "string"),                    # always "human judgment, not a model input"
+    ],
 }
 
 

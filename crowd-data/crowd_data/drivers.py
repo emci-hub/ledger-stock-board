@@ -47,12 +47,14 @@ def tag_days(days, ev: pd.DataFrame, windows: dict, cfg: dict) -> pd.DataFrame:
     n = len(days)
     drv, scp, why, evd = ([set() for _ in range(n)] for _ in range(4))
     for e in ev.itertuples(index=False):
-        wtype = getattr(e, "window_type", None) or e.type
+        wtype = getattr(e, "window_type", None)
+        wtype = wtype if isinstance(wtype, str) and wtype else e.type      # NaN after a concat is not a type
         a, b = windows.get(wtype, fb)
         if e.type not in sched and not (e.type == "SPILLOVER" and wtype in sched):
             a = max(a, 0)                                  # unscheduled: never before it was public
         d = driver_of(e.type, getattr(e, "hint", None), cfg)
-        s = scope_of(e.type, cfg)
+        s = getattr(e, "scope", None)
+        s = s if isinstance(s, str) and s else scope_of(e.type, cfg)
         for j in range(max(e.i + a, 0), min(e.i + b, n - 1) + 1):
             drv[j].add(d)
             scp[j].add(s)
@@ -77,9 +79,12 @@ def classify(frame: pd.DataFrame, ev: pd.DataFrame, windows: dict, cfg: dict) ->
     return t, base
 
 
-def spillover(src_events: dict[str, pd.DataFrame], rets: dict[str, pd.Series], cfg: dict) -> pd.DataFrame:
-    """One row per (pillar event, other ticker): corr over the corr_days sessions before Day 0, related flag.
+def spillover(src_events: dict[str, pd.DataFrame], rets: dict[str, pd.Series], cfg: dict,
+              relations: pd.DataFrame | None = None) -> pd.DataFrame:
+    """One row per (pillar event, other ticker): corr over the corr_days sessions before Day 0, related flag, and
+    (step 1b) the newest 10-K link between the two filed BEFORE Day 0 (link, share_pct, link_url; None = no link).
     rets: ticker -> daily % move Series indexed by date."""
+    from .relations import link_before
     S = settings(cfg).get("spillover") or {}
     rows = []
     for p in S.get("pillars") or []:
@@ -100,8 +105,11 @@ def spillover(src_events: dict[str, pd.DataFrame], rets: dict[str, pd.Series], c
                              "corr_to": both.index.max() if len(both) else pd.NaT,
                              "related": bool(np.isfinite(c) and c >= S["min_corr"]),
                              "evidence": getattr(e, "evidence", None)})
+                lk = link_before(relations, p, o, d0)
+                rows[-1].update({"link": lk["relation"] if lk else None, "share_pct": lk["share_pct"] if lk else np.nan,
+                                 "link_url": lk["url"] if lk else None})
     return pd.DataFrame(rows, columns=["pillar", "type", "date", "ticker", "corr", "corr_from", "corr_to", "related",
-                                       "evidence"])
+                                       "evidence", "link", "share_pct", "link_url"])
 
 
 def spill_events(pairs: pd.DataFrame, ticker: str, days) -> pd.DataFrame:
@@ -119,13 +127,18 @@ def spill_events(pairs: pd.DataFrame, ticker: str, days) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["i", "type", "date", "window_type", "hint", "severity", "evidence", "detail"])
 
 
-def spill_effect(pairs: pd.DataFrame, abn_x: dict[str, pd.Series]) -> pd.DataFrame:
-    """Day-0 |move| (x normal) of related vs unrelated names on pillar event days. abn_x: ticker -> Series date->x."""
+def spill_effect(pairs: pd.DataFrame, abn_x: dict[str, pd.Series], by_link: bool = False) -> pd.DataFrame:
+    """Day-0 |move| (x normal) of related vs unrelated names on pillar event days. abn_x: ticker -> Series date->x.
+    by_link: also split by the 10-K link known before Day 0 ('none' = no link)."""
     if pairs.empty:
         return pd.DataFrame()
     p = pairs.copy()
     p["day0_x"] = [abn_x.get(t, pd.Series(dtype=float)).get(d, np.nan) for t, d in zip(p["ticker"], p["date"])]
-    g = p.groupby(["pillar", "type", "related"])
+    keys = ["pillar", "type", "related"]
+    if by_link:
+        p["link"] = p["link"].fillna("none") if "link" in p else "none"
+        keys.append("link")
+    g = p.groupby(keys)
     out = g.agg(n=("day0_x", lambda s: int(s.notna().sum())), avg_corr=("corr", "mean"),
                 day0_x_normal=("day0_x", "mean")).reset_index()
     return out.round({"avg_corr": 2, "day0_x_normal": 2})

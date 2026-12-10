@@ -3,6 +3,8 @@
     python crowd-data/driver_lab.py text [--tickers NVDA ...] [--limit 5]   score 8-K text (dial driver_lab.filing_text.enabled;
                                                                          needs SEC_USER_AGENT; stores hits only)
     python crowd-data/driver_lab.py tables                               empty desk tables (dial driver_lab.event_tables.enabled)
+    python crowd-data/driver_lab.py relations                            10-K who-mentions-whom map (dial driver_lab.relations.enabled)
+    python crowd-data/driver_lab.py policy                               Federal Register policy events (dial driver_lab.policy.enabled)
     python crowd-data/driver_lab.py tag [--refreeze]                     driver tags per ticker-day + report
                                                                          (dial driver_lab.classifier.enabled)
 
@@ -20,6 +22,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT  # noqa: E402
+from crowd_data import policy as PO, relations as RL  # noqa: E402
 from crowd_data import mini_regime as MR  # noqa: E402
 from crowd_data.clean_options import read_options  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
@@ -69,12 +72,44 @@ def cmd_tables(cfg, a):
         print(line)
 
 
+def cmd_relations(cfg, a):
+    need(cfg, "driver_lab.relations.enabled")
+    _, gt = sec_filings.http_pair(cfg)
+    t0 = time.monotonic()
+    out = RL.run(cfg, data_root(cfg), gt, a.tickers or DR.settings(cfg)["tickers"])
+    print(f"done in {time.monotonic() - t0:.0f}s: {out['links']} links stored")
+
+
+def cmd_policy(cfg, a):
+    need(cfg, "driver_lab.policy.enabled")
+    import requests
+
+    def get_json(url, params=None):
+        r = requests.get(url, params=params, headers={"User-Agent": "Ledger research (personal, non-commercial)"},
+                         timeout=60)
+        r.raise_for_status()
+        return r.json()
+    t0 = time.monotonic()
+    out = PO.run(cfg, data_root(cfg), get_json)
+    print(f"done in {time.monotonic() - t0:.0f}s: {out['documents']} documents, {out['signed']} with a clear sign")
+
+
 def _rets(store: Path, t: str) -> pd.Series | None:
     p = store / "stocks" / f"{t}.parquet"
     if not p.exists():
         return None
     s = pd.read_parquet(p)
     return pd.Series(s["adj_close"].astype("float64").pct_change().values * 100, index=pd.to_datetime(s["date"]))
+
+
+def relations_line(root) -> str:
+    rel = RL.read_relations(root)
+    if rel is None or rel.empty:
+        return "no relations.parquet (run driver_lab.py relations)."
+    r = rel.dropna(subset=["mentioned"]).sort_values("filed").groupby(["filer", "mentioned"]).tail(1)
+    return "; ".join(f"{x.filer}->{x.mentioned} {x.relation} ({x.mentions}x, 10-K {pd.Timestamp(x.filed).date()}"
+                     + (f", {x.share_pct:g}% of revenue" if pd.notna(x.share_pct) else "") + ")"
+                     for x in r.itertuples()) + "."
 
 
 def cmd_tag(cfg, a):
@@ -87,6 +122,10 @@ def cmd_tag(cfg, a):
     bench = _rets(store, C["benchmark"])
     smh = _rets(store, "SMH")
     loaded, gaps, text_cov, fallback_added = {}, [], [], {}
+    P = (cfg["driver_lab"].get("policy") or {})
+    pol = PO.read_policy(root) if P.get("use_in_tags") else None
+    if P.get("use_in_tags") and pol is None:
+        gaps.append("policy dial on but no policy_events.parquet: run driver_lab.py policy")
     for t in C["tickers"]:
         sp = store / "stocks" / f"{t}.parquet"
         if not sp.exists():
@@ -105,6 +144,8 @@ def cmd_tag(cfg, a):
         closes = pd.Series(pd.to_numeric(stock["close"], errors="coerce").values, index=pd.to_datetime(stock["date"]))
         opt = MR.option_frame(read_options(store, t, cfg), closes, cfg)
         ev = ED.events(day["date"], earn, macro, fil, cfg, text=txt)
+        if pol is not None:
+            ev = pd.concat([ev, PO.events_for(t, day["date"], pol, cfg)], ignore_index=True).sort_values("i")
         ev = ev[(ev["date"] >= M["start"]) & (ev["date"] <= M["end"])].reset_index(drop=True)
         tight = tag(day["date"], earn, macro, fil, cfg, macro_window=tuple(R["tight_macro_window"]))
         q = day.merge(tight, on="date")
@@ -157,13 +198,15 @@ def cmd_tag(cfg, a):
     pairs, spill = pd.DataFrame(), pd.DataFrame()
     if S.get("enabled"):
         rets = {t: L["day"].set_index("date")["ret"] for t, L in loaded.items()}
-        pairs = DR.spillover({t: L["ev"] for t, L in loaded.items()}, rets, cfg)
+        RLs = cfg["driver_lab"].get("relations") or {}
+        rel = RL.read_relations(root) if RLs.get("use_in_spillover") else None
+        pairs = DR.spillover({t: L["ev"] for t, L in loaded.items()}, rets, cfg, rel)
         for t, L in loaded.items():
             se = DR.spill_events(pairs, t, L["day"]["date"])
             if len(se):
                 L["ev"] = pd.concat([L["ev"], se], ignore_index=True).sort_values("i").reset_index(drop=True)
         absx = {t: (L["day"].set_index("date")["abn"].abs() / L["base"]) for t, L in loaded.items()}
-        spill = DR.spill_effect(pairs, absx)
+        spill = DR.spill_effect(pairs, absx, by_link=rel is not None)
 
     out_dir = store / "driver_lab" / "tags"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -179,7 +222,7 @@ def cmd_tag(cfg, a):
         n = max(len(rp), 1)
         drv_rows.append({"ticker": t, "days": len(rp), "pct_event": round((rp["regime"] == "EVENT").mean() * 100, 1),
                          **{d: round((rp["drivers"].str.split(";").apply(lambda x, d=d: d in x)).sum() / n * 100, 1)
-                            for d in ["D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL"]},
+                            for d in ["D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL", "POLICY"]},
                          **{f"scope_{s}": round((rp["scopes"].str.split(";").apply(lambda x, s=s: s in x)).sum() / n * 100, 1)
                             for s in ["WORLD", "SECTOR", "COMPANY"]},
                          "unexplained": int(rp["unexplained"].sum())})
@@ -199,10 +242,10 @@ def cmd_tag(cfg, a):
         "",
         "## Share of days carrying each driver (%)",
         "D1 earnings, D3 macro, D4 fear/person/probe, D5 deal, D6 catalyst, E1 late filing, NEWS = company news not "
-        "yet classified, SPILL = spillover from a related pillar name. Scope: WORLD / SECTOR / COMPANY. A day can carry "
+        "yet classified, SPILL = spillover from a related pillar name, POLICY = US government document (step 1b). Scope: WORLD / SECTOR / COMPANY. A day can carry "
         "several. unexplained = QUIET day moving more than "
         f"{C['big_move_x']}x the ticker's normal day.",
-        md_table(drv_rows, ["ticker", "days", "pct_event", "D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL",
+        md_table(drv_rows, ["ticker", "days", "pct_event", "D1", "D3", "D4", "D5", "D6", "E1", "NEWS", "SPILL", "POLICY",
                             "scope_WORLD", "scope_SECTOR", "scope_COMPANY", "unexplained"]),
         "",
         "## QUIET vs EVENT with these tags",
@@ -215,7 +258,11 @@ def cmd_tag(cfg, a):
          "BEFORE Day 0. day0_x_normal = the other name's |move vs SPY| on Day 0, in its own normal-day units. "
          "Compare related (True) with unrelated (False) names on the same days."),
         md_table(spill.to_dict("records") if len(spill) else [],
-                 ["pillar", "type", "related", "n", "avg_corr", "day0_x_normal"]),
+                 ["pillar", "type", "related"] + (["link"] if "link" in spill else []) + ["n", "avg_corr", "day0_x_normal"]),
+        "",
+        "10-K links (who names whom, dated by the filing; dial driver_lab.relations.use_in_spillover): "
+        + (relations_line(root) if (cfg["driver_lab"].get("relations") or {}).get("use_in_spillover") else "off.")
+        + " Moat / government stance are human-judgment notes (context_notes table), not model inputs.",
         "",
         "## Filing text coverage (keyword severity)",
         f"use_severity dial: {'on' if (cfg['driver_lab'].get('filing_text') or {}).get('use_severity') else 'off'}. "
@@ -247,8 +294,12 @@ if __name__ == "__main__":
     p.add_argument("--tickers", nargs="*")
     p.add_argument("--limit", type=int, help="at most this many filings per ticker (pilot)")
     sub.add_parser("tables")
+    p = sub.add_parser("relations")
+    p.add_argument("--tickers", nargs="*")
+    sub.add_parser("policy")
     p = sub.add_parser("tag")
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "tables": cmd_tables, "tag": cmd_tag}[args.cmd](cfg, args)
+    {"text": cmd_text, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
+     "tag": cmd_tag}[args.cmd](cfg, args)

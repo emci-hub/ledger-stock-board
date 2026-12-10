@@ -39,3 +39,17 @@ python crowd-data\driver_lab.py tables
 python crowd-data\driver_lab.py tag
 ```
 Dials in config.local.yaml first. Pilot (`--limit 5`) prints seconds per filing and the time for the rest.
+
+## Step 1b (emci 13:16-13:17Z): relationships + government
+| Piece | Dial | What it does |
+|---|---|---|
+| 10-K relationship map | `driver_lab.relations.enabled` | `driver_lab.py relations`: each universe 10-K, which other universe names it mentions, nearest relation word (competitor / customer / supplier / partner), "% of revenue" in the same sentence. Dated by the filing; links + EDGAR URL only stored |
+| Links in spillover | `driver_lab.relations.use_in_spillover` | Spillover table split by the 10-K link known BEFORE Day 0 |
+| POLICY events | `driver_lab.policy.enabled` | `driver_lab.py policy`: Federal Register (BIS chip/computing rules, AI/semiconductor/tariff executive orders, tariff proclamations). Sector + sign by keyword rules; both/neither = unknown |
+| POLICY in tags | `driver_lab.policy.use_in_tags` | POLICY driver on tickers in the matching sector (SECTOR) or all (WORLD tariffs). Day 0 = next session after signing (time unknown) else publication day |
+| context_notes table | `driver_lab.event_tables.enabled` | Moat / government stance as dated human-judgment notes with a source, label "not a model input" |
+
+Not covered: CHIPS Act awards (no clean dated API), president posts (news layer). A frozen windows file made before
+POLICY existed has no POLICY window (fallback 0..3) until `tag --refreeze`.
+Fix in 1b: a mixed event frame (spillover rows) made every other event use the fallback window; tags from 8e98b49
+with spillover on must be re-run.

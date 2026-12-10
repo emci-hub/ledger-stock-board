@@ -22,6 +22,7 @@ const CALLS = new Set(["CALL", "PUT", "NO TRADE"]);
 const MAX_TICKETS = 1000;
 const MAX_NOTE = 280;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_CHART_CLOSES = 260; // a year of sessions at most; the PC sends crowd-data signals.chart.closes_days
 
 class CrowdSignalError extends Error {
   constructor(errors) {
@@ -47,6 +48,13 @@ function validateTicket(t, i, errors) {
   if (!isObj(t.odds)) errors.push(`${at}.odds must be an object`);
   if (!isObj(t.judge)) errors.push(`${at}.judge must be an object`);
   if ((t.call === "CALL" || t.call === "PUT") && !isObj(t.contract)) errors.push(`${at}.contract is required for ${t.call}`);
+  if (t.chart != null) {                    // optional: real daily closes for the pick chart
+    const cl = isObj(t.chart) ? t.chart.closes : null;
+    if (!Array.isArray(cl)) errors.push(`${at}.chart.closes must be an array`);
+    else if (cl.length > MAX_CHART_CLOSES) errors.push(`${at}.chart.closes has more than ${MAX_CHART_CLOSES} rows`);
+    else if (cl.some((c) => !isObj(c) || !DATE_RE.test(String(c.date || "")) || typeof c.close !== "number" || !Number.isFinite(c.close)))
+      errors.push(`${at}.chart.closes rows need date YYYY-MM-DD and a numeric close`);
+  }
 }
 
 function validateUpdate(u, i, errors) {

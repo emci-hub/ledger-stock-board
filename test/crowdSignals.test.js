@@ -80,6 +80,15 @@ test("validation: synthetic docs, missing paper_only and non-open new tickets ar
   }
 });
 
+test("validation: optional chart.closes must be dated numeric rows", () => {
+  const ok = real(example.open_run);
+  ok.tickets[0].chart = { closes: [{ date: "2026-12-08", close: 182.4 }] };
+  assert.doesNotThrow(() => crowd.validateRun(ok));
+  const bad = real(example.open_run);
+  bad.tickets[0].chart = { closes: [{ date: "Dec 8", close: "182" }] };
+  assert.throws(() => crowd.validateRun(bad), (err) => err.errors.some((e) => e.includes("tickets[0].chart.closes")));
+});
+
 test("scoreboard: validated, stored append-only, newest shown in the summary", async () => {
   assert.throws(() => crowd.validateScoreboard({ schema: crowd.SCOREBOARD_SCHEMA, specialists: [] }), /paper_only/);
   const db = new Map();

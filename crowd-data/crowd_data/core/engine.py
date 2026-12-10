@@ -45,6 +45,17 @@ def usable_tickers(root: Path) -> pd.DataFrame:
     return t[t["tier"].isin(["FULL", "PARTIAL"])]
 
 
+def recent_closes(stock: pd.DataFrame, as_of, cfg: dict) -> dict:
+    """The stock's real daily closes up to the signal day, for the pick chart on /signals.
+    Only stored closes; a missing close is left out, never filled."""
+    n = int((cfg["signals"].get("chart") or {}).get("closes_days") or 0)
+    if n <= 0 or stock is None or stock.empty:
+        return {"closes": []}
+    s = stock[pd.to_datetime(stock["date"]) <= pd.Timestamp(as_of)].dropna(subset=["close"]).tail(n)
+    return {"closes": [{"date": str(pd.Timestamp(d).date()), "close": round(float(c), 4)}
+                       for d, c in zip(s["date"], s["close"])]}
+
+
 def ticker_tickets(ticker: str, tier: str | None, stock, opts, earn, as_of, cfg, specialists, origin) -> list[dict]:
     sig = run_strategies(stock, cfg, {"options": opts, "earnings": earn})
     sig = sig[pd.to_datetime(sig["date"]) == as_of] if len(sig) else sig
@@ -55,6 +66,7 @@ def ticker_tickets(ticker: str, tier: str | None, stock, opts, earn, as_of, cfg,
     und_row = stock.loc[stock["date"] == as_of, "close"]
     und = float(und_row.iloc[0]) if len(und_row) else None
     pers = personality(stock, opts, as_of, cfg)
+    chart = recent_closes(stock, as_of, cfg)
     out = []
     for _, s in sig.iterrows():
         for sp in specialists:
@@ -65,7 +77,7 @@ def ticker_tickets(ticker: str, tier: str | None, stock, opts, earn, as_of, cfg,
                  "id": ticket_id(as_of.date(), ticker, sp.name, s["strategy"], s["direction"], S["model_version"]),
                  "created_at": now_iso(), "signal_date": str(as_of.date()), "ticker": ticker, "tier": tier,
                  "strategy": s["strategy"], "direction": s["direction"], "specialist": sp.name,
-                 "model_version": S["model_version"], "underlying_close": und, "personality": pers,
+                 "model_version": S["model_version"], "underlying_close": und, "personality": pers, "chart": chart,
                  "status": "open", "paper_only": True, "outcome": None, **fields}
             out.append(t)
     return out

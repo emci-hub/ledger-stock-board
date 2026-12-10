@@ -284,6 +284,8 @@ signals:
       - {name: Low, min_double_chance: 40}
       - {name: Medium, min_double_chance: 25, max_double_chance: 40}
       - {name: High, min_double_chance: 0, max_double_chance: 25}
+  chart:
+    closes_days: 30               # real daily closes sent with each ticket for the /signals pick chart (0 = none)
   personality:
     range_days: 20                # typical daily range over this many days
     mover_daily_move_pct: 3.0     # realized daily move (std of returns, %) at or above this = Mover, else Calm

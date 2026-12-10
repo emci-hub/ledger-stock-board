@@ -225,6 +225,41 @@ def cmd_filing_ai_sheet(cfg, a):
     print(f"wrote reports/{a.out}.csv + {a.out}.md ({len(df)} filings, {len(excl)} earlier exam days skipped)")
 
 
+def cmd_corpus_check(cfg, a):
+    """Corpus manifest + clean-up of corrupt / empty pulls and exact duplicate rows only (report only without --fix)."""
+    from crowd_data import corpus as CO
+    need(cfg, "driver_lab.corpus.enabled")
+    CO.check(cfg, data_root(cfg), fix=a.fix)
+
+
+def cmd_corpus_labels(cfg, a):
+    """Import exam sheets into the versioned hand-label store and write reports/corpus_labels.md (tiers; never removes)."""
+    from crowd_data import corpus as CO
+    need(cfg, "driver_lab.corpus.enabled")
+    root = data_root(cfg)
+    rep = Path(__file__).resolve().parent / "reports"
+    files = [Path(f) for f in (a.files or sorted(rep.glob("*_gold.csv")))]
+    hand = CO.import_hand(cfg, root, files, labeller=a.labeller)
+    labs = [FA.read_labels(root, t) for t in sorted(set(hand["ticker"]))]
+    labs = [x for x in labs if x is not None and len(x)]
+    ai = pd.concat(labs, ignore_index=True) if labs else None
+    if ai is not None:
+        ai = ai[ai["prompt_id"].isin(a.prompts or [FA.prompt_id(cfg)])]
+    k = float((FA.settings(cfg)["critic"].get("cascade") or {}).get("gold_bad_min_grade", 7))
+    t = CO.tiers(cfg, hand, ai, k)
+    lines = [f"# Hand-label corpus ({calgary()} Calgary)", "",
+             f"{len(hand)} label rows (all versions) from {hand['sheet'].nunique()} sheets; {len(t)} filing days. "
+             f"AI compared: prompt(s) {', '.join(a.prompts or [FA.prompt_id(cfg)])}. Nothing is ever removed here.", "",
+             "| tier | days |", "|---|---|"] + [f"| {k_} | {v} |" for k_, v in t["tier"].value_counts().items()] + [
+             "", "Contested days (humans split, or a human and the AI disagree):", "",
+             "| ticker | filed | votes | bad votes | grades | AI disagree | labellers | sheets |", "|---|---|---|---|---|---|---|---|"]
+    for x in t[t["tier"] == "contested"].itertuples(index=False):
+        lines.append(f"| {x.ticker} | {x.filed} | {x.votes} | {int(x.bad_votes)} | {x.grade_min}-{x.grade_max} | "
+                     f"{x.ai_disagree} | {x.labellers} | {x.sheets} |")
+    (rep / "corpus_labels.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"hand labels: {len(hand)} rows, {len(t)} days; tiers {t['tier'].value_counts().to_dict()}; wrote reports/corpus_labels.md")
+
+
 def cmd_pilot(cfg, a):
     """Calendar pilot (descriptive only): events, day calendar, draft chains, fade, failures -> reports/pilot_calendar.md.
     No return sign, no P&L, no odds. Nothing here changes a rule."""
@@ -786,6 +821,12 @@ if __name__ == "__main__":
     p.add_argument("--shock-min-x", type=float, default=-2.0, help="big down move = excess vs SPY <= this x normal")
     p.add_argument("--exclude", nargs="*", help="earlier exam CSVs (ticker, filed): those filing days are skipped")
     p.add_argument("--out", default="fresh_gold", help="sheet name under reports/ (never overwritten)")
+    p = sub.add_parser("corpus-check")
+    p.add_argument("--fix", action="store_true", help="remove corrupt / empty cache files + exact duplicate rows only")
+    p = sub.add_parser("corpus-labels")
+    p.add_argument("--files", nargs="*", help="exam sheet CSVs (default: reports/*_gold.csv)")
+    p.add_argument("--labeller", default="claude_hand", help="who labelled these sheets (e.g. emci)")
+    p.add_argument("--prompts", nargs="*", help="AI prompt ids to compare (default: the current one)")
     p = sub.add_parser("spill-days")
     p.add_argument("--source", required=True)
     p.add_argument("--days", nargs="+", required=True, help="YYYY-MM-DD event days")
@@ -808,6 +849,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

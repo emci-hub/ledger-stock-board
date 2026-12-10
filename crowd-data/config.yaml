@@ -512,6 +512,11 @@ driver_lab:
     stack_move_days: 3            #   trading days form one stack; its move = sum of moves vs SPY from the first
                                   #   Day 0 to the last Day 0 + stack_move_days - 1, in "x normal" units
   # ---- Part 7 step 1 (emci go 2026-12-10 13:07Z): classifier, filing-text severity, frozen windows. All dials off.
+  corpus:                         # emci 19:23Z: keep every pulled filing locally; exams score from disk, only new filings pull
+    enabled: false                # dial: `driver_lab.py corpus-check [--fix]` and `corpus-labels` (needs filing_text.cache_text on)
+    min_chars: 200                # cached text under this = flagged "thin" (kept); zero chars = empty pull (removed by --fix)
+                                  # --fix removes ONLY corrupt / empty cache files and exact duplicate label rows; borderline
+                                  #   and disagreed rows are never removed: flagged + tiered (contested / borderline / clear)
   filing_text:                    # python crowd-data/driver_lab.py text  (runs on the PC: needs SEC_USER_AGENT)
     enabled: false                # dial: fetch 8-K text and store ONLY keyword hits + severity (never the text)
     use_severity: false           # dial: event severity of a scored 8-K = its keyword severity (else by_type above)

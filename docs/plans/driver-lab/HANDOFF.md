@@ -62,3 +62,18 @@
   - `cascade_report` (arm A vs B, buried, band agreement, re-weighted precision)
   - sheet strata columns
   - Amendment 1 in EXAM8-design.md.
+
+## Filing corpus (emci 19:23Z)
+- `crowd_data/corpus.py`, dial `driver_lab.corpus.enabled` (off).
+- `driver_lab.py corpus-check [--fix]`:
+  - writes the manifest (store/corpus/manifest.parquet: hash, size, docs, chars, cached time, status ok/thin/empty/corrupt).
+  - `--fix` removes ONLY corrupt or empty cache files (re-pulled on the next `text` run) and exact duplicate rows in
+    filings_ai / filings_text. Removals are logged to store/corpus/removed.csv.
+- `corpus-labels [--files] [--labeller emci]`:
+  - Versioned hand-label store (store/corpus/hand_labels.parquet). A changed label gets a new label_version; nothing is
+    overwritten or removed.
+  - Tiers: contested (humans split, or human vs the current AI disagree), borderline, clear. Written to
+    reports/corpus_labels.md.
+- emci's exam 7 ceiling calls: docs/plans/driver-lab/emci_ceiling_exam7.csv (import with `--labeller emci`).
+- The text cache (`filing_text.cache_text`) is already how exams read filings; keep it on in config.local.
+- Pitfall seen twice today: `itertuples` renames columns that start with `_`. Use plain names.

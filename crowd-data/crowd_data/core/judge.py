@@ -7,7 +7,7 @@ from __future__ import annotations
 
 def _eligible(t: dict, j: dict) -> bool:
     o = t["odds"]
-    return (t["call"] in ("CALL", "PUT") and o.get("enough") and o.get("expected_profit_pct") is not None
+    return (t["call"] in ("CALL", "PUT") and not t.get("trial") and o.get("enough") and o.get("expected_profit_pct") is not None
             and o["expected_profit_pct"] > j["min_expected_profit_pct"]
             and (o.get("double") or 0) >= j["min_double_chance"])
 
@@ -27,6 +27,8 @@ def judge(tickets: list[dict], cfg: dict) -> list[dict]:
             picked = t is best
             if picked:
                 reason = "highest expected profit after costs"
+            elif t.get("trial") and t["call"] in ("CALL", "PUT"):
+                reason = "setup on trial: never picked until it clears the luck bar (shadow trade)"
             elif t["call"] == "NO TRADE":
                 reason = t.get("no_trade_reason") or "no trade"
             elif not t["odds"].get("enough"):

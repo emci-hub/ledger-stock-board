@@ -1,0 +1,8 @@
+{
+  "_note": "Every stock we watch on /signals (docs/plans/signals-tickers/PLAN.md). Off by default: enabled=false and env CROWD_SIGNAL_TICKERS unset. emci flips it after merge. Numbers come from the PC (run health.checked + scoreboard ticker_stats); the site only counts stored paper outcomes, like the track record.",
+  "enabled": false,
+  "envDial": "CROWD_SIGNAL_TICKERS",
+  "minCases": 10,
+  "recentTickets": 30,
+  "maxCheckedTickers": 400
+}

@@ -6,6 +6,7 @@ const express = require("express");
 const cors = require("cors");
 const { createSiteGate } = require("./lib/siteGate");
 const signalChart = require("./lib/signalChart");
+const signalTickers = require("./lib/signalTickers");
 const crowdSignals = require("./services/crowdSignals");
 const crowdSignalSamples = require("./services/crowdSignalSamples");
 const cron = require("node-cron");
@@ -973,11 +974,58 @@ app.get("/api/signals/summary", async (req, res) => {
     let scoreboard = await crowdSignals.latestScoreboard().catch(() => null);
     // Sample preview only: with no real scoreboard pushed yet, show the sample one (marked sample: true).
     if (sample && !scoreboard) scoreboard = crowdSignalSamples.sampleScoreboard();
+    if (scoreboard && scoreboard.ticker_stats) scoreboard = { ...scoreboard, ticker_stats: undefined };   // served by /api/signals/tickers
     return res.json({ paperOnly: true, sample, groups: crowdSignals.trackRecord(tickets),
       calibration: crowdSignals.calibration(tickets), scoreboard });
   } catch (err) {
     console.error("[GET /api/signals/summary]", err.message);
     return res.status(500).json({ error: "Track record is unavailable right now." });
+  }
+});
+
+/* Every stock we watch (dial CROWD_SIGNAL_TICKERS, config/signalsTickers.json; lib/signalTickers.js).
+ * GET /api/signals/tickers           the list
+ * GET /api/signals/tickers/:ticker   one stock: readings, backtest per setup, paper results, latest pick */
+async function tickerInputs(req, ticker) {
+  const run = await crowdSignals.latestRun({ withChecked: true }).catch((err) => {
+    if (!crowdSignalSamples.samplesOn()) throw err;
+    return null;
+  });
+  if (crowdSignalSamples.wantSamples(req.query, Boolean(run))) {
+    const s = crowdSignalSamples.sampleData(String(req.query.look || ""));
+    const tickets = ticker ? s.tickets.filter((t) => t.ticker === ticker) : s.tickets;
+    const x = signalTickers.sampleInputs(s.run, s.tickets, crowdSignalSamples.sampleScoreboard());
+    return { sample: true, run: x.run, tickets, scoreboard: x.scoreboard };
+  }
+  const tickets = ticker ? await crowdSignals.listTicketsFor(ticker) : await crowdSignals.listTickets({ limit: 2000 });
+  const scoreboard = await crowdSignals.latestScoreboard().catch(() => null);
+  return { sample: false, run, tickets, scoreboard };
+}
+
+app.get("/api/signals/tickers", async (req, res) => {
+  if (!signalTickers.tickersOn()) return res.status(404).json({ enabled: false });
+  try {
+    const x = await tickerInputs(req, null);
+    return res.json({ enabled: true, paperOnly: true, sample: x.sample, ...signalTickers.board(x) });
+  } catch (err) {
+    console.error("[GET /api/signals/tickers]", err.message);
+    return res.status(500).json({ error: "The stock list is unavailable right now." });
+  }
+});
+
+app.get("/api/signals/tickers/:ticker", async (req, res) => {
+  if (!signalTickers.tickersOn()) return res.status(404).json({ enabled: false });
+  const tk = String(req.params.ticker || "").toUpperCase();
+  if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(tk)) return res.status(400).json({ error: "bad ticker" });
+  try {
+    const x = await tickerInputs(req, tk);
+    const d = signalTickers.detail(tk, x);
+    if (!d.known) return res.status(404).json({ error: "Not on the watch list." });
+    if (d.latestPick && d.latestPick.status === "open") [d.latestPick] = await withChartViews([d.latestPick], x.sample);
+    return res.json({ enabled: true, paperOnly: true, sample: x.sample, chart: signalChart.chartOn(), ...d });
+  } catch (err) {
+    console.error("[GET /api/signals/tickers/:ticker]", err.message);
+    return res.status(500).json({ error: "That stock is unavailable right now." });
   }
 });
 

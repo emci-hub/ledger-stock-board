@@ -56,6 +56,29 @@ python crowd-data\fetch.py earnings-av
 The first uses DoltHub's website (can be refused when busy), the second a small local copy, the third Alpha Vantage (10 tickers a day so the site keeps its quota; run it again each day until done). Report time missing means unknown, never guessed.
 
 
+## SEC filing dates (free, for the shock-move setup)
+Form and date of every 10-Q, 10-K, 8-K and late-filing notice (NT 10-Q) from SEC EDGAR. Only dates, never text.
+SEC asks for a name and contact in the User-Agent; set it for the window first:
+```
+$env:SEC_USER_AGENT = "Ledger research you@example.com"
+python crowd-data\fetch_filings.py
+python crowd-data\fetch_filings.py --tickers NVDA
+```
+ETFs (SPY, QQQ, IWM) are "skipped": they don't file like companies.
+
+## New setups on trial and the stock list (dials, default off)
+In `crowd-data\config.local.yaml`:
+```
+strategies:
+  trial: [cp_near_52w_low, cp_trend_break, cp_news_shock, em_trend_continuation, cp_earnings_vol]
+signals:
+  ticker_board: {enabled: true}
+```
+A trial setup is labelled, backtested and shown on the coach report and as shadow tickets, but never picked and
+never given a risk tier. Move a name to `strategies.enabled` only once its rows clear the luck bar.
+`ticker_board` makes the daily run record every stock it checked (and how close each setup came) and makes
+train.py add per-stock results to the scoreboard. Then run train.py, push the scoreboard, and run the day.
+
 ## Single-stock options (chunk 1d)
 DoltHub's option table holds hundreds of rows per ticker per day, so the SQL API would take most of a day. A local copy is much faster:
 ```

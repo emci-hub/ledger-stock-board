@@ -36,6 +36,35 @@ def _clean(d: dict) -> dict:
     return {k: (None if (isinstance(v, float) and pd.isna(v)) else v) for k, v in d.items()}
 
 
+def ticker_stats(labels: pd.DataFrame, cfg: dict) -> dict | None:
+    """Per ticker x setup x expiry bucket, from the labelled past cases (dial signals.ticker_board).
+    Only cases that signalled before the locked holdout (training.holdout_start) are counted, so the holdout
+    stays unseen. closed = cases with a known exit; doubled = sold at the 2x target; avg = mean return after
+    costs (labels already pay the spread and fees). Display only: the site never recomputes these."""
+    if not (cfg["signals"].get("ticker_board") or {}).get("enabled"):
+        return None
+    end = pd.Timestamp(cfg["training"]["holdout_start"])
+    trial = set(cfg["strategies"].get("trial") or [])
+    lab = labels[pd.to_datetime(labels["signal_date"]) < end] if len(labels) else labels
+    def stats(g):
+        done = g[g["return_pct"].notna() & (g["outcome"] != "no_exit_data") & (pd.to_datetime(g["exit_date"]) < end)]
+        n = len(done)
+        return {"cases": int(len(g)), "closed": int(n),
+                "doubled_pct": round(float((done["outcome"] == "target").mean() * 100), 1) if n else None,
+                "win_pct": round(float((done["return_pct"] > 0).mean() * 100), 1) if n else None,
+                "avg_return_pct": round(float(done["return_pct"].mean()), 2) if n else None}
+
+    rows = []
+    for (t, s, b), g in (lab.groupby(["ticker", "strategy", "bucket"]) if len(lab) else []):
+        rows.append({"ticker": t, "strategy": s, "bucket": b, **stats(g),
+                     "first": str(pd.Timestamp(g["signal_date"].min()).date()),
+                     "last": str(pd.Timestamp(g["signal_date"].max()).date()), "trial": s in trial})
+    live = lab[~lab["strategy"].isin(trial)] if len(lab) else lab          # totals: setups that can pick only
+    totals = {t: stats(g) for t, g in (live.groupby("ticker") if len(live) else [])}
+    return {"until": str(end.date()), "min_cases": int(cfg["signals"]["ticker_board"]["min_cases"]),
+            "rows": rows, "totals": totals}
+
+
 def build(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict, settings_id: str, specialists: dict,
           suite: dict | None = None, tier_bt: dict | None = None) -> dict:
     """specialists: {name: bucket} for the specialists listed in config signals.specialists."""
@@ -53,6 +82,7 @@ def build(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict, settings_id: str
             str_tr = tr[tr["strategy"] == s] if len(tr) else tr
             str_te = te[te["strategy"] == s] if len(te) else te
             strategies.append({"strategy": s, "job": strategy_job(s),
+                               "trial": s in set(cfg["strategies"].get("trial") or []),
                                "tickers": sorted(set(str_tr.get("ticker", [])) | set(str_te.get("ticker", []))),
                                "train": _clean(metrics(str_tr["return_pct"] if len(str_tr) else pd.Series(dtype=float))),
                                "test": _clean(metrics(str_te["return_pct"] if len(str_te) else pd.Series(dtype=float)))})
@@ -70,4 +100,6 @@ def build(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict, settings_id: str
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "test_period": {"from": cfg["split"]["test_start"], "to": cfg["training"]["holdout_start"]},
             "risk_tier_luck": (tier_bt or {}).get("luck"),
+            "trial": sorted(cfg["strategies"].get("trial") or []),
+            **({"ticker_stats": ts} if (ts := ticker_stats(labels, cfg)) else {}),
             "specialists": out}

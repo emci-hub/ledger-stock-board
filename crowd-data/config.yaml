@@ -155,6 +155,16 @@ checks:
                                   # strikes within this % of the stock price: far-out strikes with no bid are normal
                                   # market structure, not bad data, and the labels never trade them (coach round 1)
 
+# ---- SEC filings (EDGAR, free): `python crowd-data/fetch.py filings` -> store/filings/<TICKER>.parquet ----
+# SEC asks every automated client for a User-Agent with a contact: set it in the environment variable below
+# (e.g. "Ledger research you@example.com"). It is never stored in a file. Used by cp_news_shock.
+filings:
+  user_agent_env: SEC_USER_AGENT
+  tickers_url: "https://www.sec.gov/files/company_tickers.json"
+  submissions_url: "https://data.sec.gov/submissions/CIK{cik}.json"
+  max_per_second: 5               # SEC's limit is 10/second; stay well under
+  timeout_seconds: 30
+
 # ---- Chunk 1f: training scaffold. No result from this is a claim until Phase 2's gate. ----
 strategies:
   # Seven CLAUDE-PROPOSED setups (cp_ = Claude-proposed, 2026-12-09), each from published research
@@ -171,6 +181,20 @@ strategies:
   cp_pre_earnings_runup: {days_before: 10, trend_days: 20, min_trend_pct: 0.0} # e
   cp_iv_spread: {min_dte: 7, max_dte: 60, target_dte: 30, history_days: 60, min_history_days: 40, z_entry: 2.0}  # f
   cp_put_call_extreme: {min_dte: 0, max_dte: 60, target_dte: 30, history_days: 60, min_history_days: 40, z_entry: 2.0, puts: false}  # g
+  # On trial (dial, default off = empty list). A setup listed here runs everywhere (labels, backtest, coach report,
+  # daily run as shadow tickets) but the judge NEVER picks it and it gets no risk tier. Promote it by moving the
+  # name to `enabled` only after the coach report shows its rows clear the luck bar (data_check.strict).
+  # Added 2026-12-10 for the coverage gaps found on NVDA (docs/plans/signals-tickers/DIAGNOSIS.md):
+  #   cp_near_52w_low, cp_trend_break (bear side), cp_news_shock (needs `fetch.py filings`),
+  #   em_trend_continuation (emci's "trend continuation"), cp_earnings_vol (big move either way).
+  trial: []
+  cp_near_52w_low: {lookback_days: 252, within_pct: 2.0, reset_days: 10}                  # bear mirror of b
+  cp_trend_break: {trend_days: 200, held_days: 20, calls: false}                           # bear: lost the long trend
+  cp_news_shock: {vol_days: 20, shock_sd: 2.5, min_move_pct: 4.0, require_filing: true, filing_window_days: 3,
+                  filing_forms: ["8-K", "8-K/A", "NT 10-Q", "NT 10-K", "10-Q", "10-K", "10-Q/A", "10-K/A"],
+                  skip_earnings_days: true}
+  em_trend_continuation: {fast_days: 20, mid_days: 50, slow_days: 200, slope_days: 10, touch_days: 5, puts: true}
+  cp_earnings_vol: {days_before: 5, past_events: 8, min_past_events: 4, move_ratio: 1.0}
 
 labels:
   # Entry: the trading day AFTER the signal (signals are made after the close), at the ask
@@ -347,6 +371,9 @@ signals:
     window: 100                   # most recent picked cases checked for drift
     min_cases: 30                 # fewer than this: no drift call either way
     max_gap_pct: 15               # |actual - stated| above this on the recent window = drift
+  ticker_board:                   # dial (default off): every checked ticker's status + how close each setup came,
+    enabled: false                #   in the run (health.checked), and per-ticker backtest rows in the scoreboard
+    min_cases: 10                 #   (ticker_stats). /signals "Every stock we watch" reads them. Fewer = "too few to say".
   health:
     max_stale_days: 0             # stock and options must have a row ON the run date (0 = same day)
   closing:

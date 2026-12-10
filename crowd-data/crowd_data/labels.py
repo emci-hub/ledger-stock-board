@@ -108,21 +108,25 @@ def build_ticker(ticker: str, stock: pd.DataFrame, options: pd.DataFrame, cfg: d
 
 
 def build_dataset(cfg: dict, data_root: Path, tickers: list[str], log=print) -> pd.DataFrame:
+    from .progress import Progress
     store = data_root / "store"
     frames = []
+    prog = Progress(len(tickers), "labels", log)
     for t in tickers:
         sp = store / "stocks" / f"{t}.parquet"
         if not sp.exists():
+            prog.done_one(f"{t}: no stock prices, skipped")
             continue
         opts = read_options(store, t, cfg)
         if opts.empty:
+            prog.done_one(f"{t}: no options, skipped")
             continue
         ep = store / "earnings" / f"{t}.parquet"
         earn = pd.read_parquet(ep) if ep.exists() else None
         fp = store / "filings" / f"{t}.parquet"
         fil = pd.read_parquet(fp) if fp.exists() else None
         df = build_ticker(t, pd.read_parquet(sp), opts, cfg, earn, fil)
-        log(f"{t}: {len(df)} labelled signals")
+        prog.done_one(f"{t}: {len(df)} labelled signals")
         if len(df):
             frames.append(df)
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=LABEL_COLS)

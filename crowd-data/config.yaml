@@ -185,6 +185,10 @@ labels:
     dte_7_14: {min_dte: 7, max_dte: 14}
     dte_30_45: {min_dte: 30, max_dte: 45}
 
+trial_settings:                 # what the settings id (reports/trial_log.csv, coach "Round settings") hashes.
+  sections: [training, strategies, labels, split, model, features, data_check, signals, checks, move_model]
+  skip: [signals.push]          # machine/target details that never change a result
+
 split:
   test_start: "2024-01-01"      # train on labels that EXIT before this; test from here to the holdout
 model:
@@ -229,6 +233,33 @@ features:
     skew_otm_pct: 10            # skew: put strike this % below the stock price
     rank_days: 252              # IV percentile window (chain days)
     rank_min_days: 60           # fewer past days than this = no percentile
+
+move_model:                     # dial (default off): the split brain (crowd_data/move_model.py, options-trader review rec 1).
+  enabled: false                #   On = train.py also writes reports/move_model.md. Report only: tickets keep counted odds.
+  horizons: [5, 10, 20]         # trading days ahead the stock move is measured (each ticket uses the nearest to its time-out)
+  day_stride: 1                 # use every Nth chain day per ticker (2 = half the rows, faster)
+  min_iv: 0.05                  # ATM IV below this = bad quote, day skipped
+  min_train_rows: 500           # fewer stock-move rows than this before a fold: no model for that fold
+  min_spread: 0.05              # floor on the predicted spread of z (keeps the residual scaling sane)
+  max_residuals: 4000           # residual draws used to price each ticket
+  exit_haircut_pct: 5           # exit value = model price minus this % (half a typical spread) minus the fee
+  rate: 0.0                     # interest rate in the Black-Scholes math
+  boosting: {max_depth: 3, max_iter: 200, learning_rate: 0.05, min_samples_leaf: 200, l2_regularization: 1.0}
+
+thetadata:                      # free EOD options through the Theta Terminal on the PC (fetch.py thetadata)
+  url: "http://127.0.0.1:25503/v3/option/history/eod"
+  tickers: [SPY, QQQ, IWM]      # the ETFs whose free history went stale; add names with --tickers
+  history_days: 365             # free tier: about one year back
+  window_days: 30               # calendar days per request
+  max_dte: 60                   # only expiries the labels use (7-14 and 30-45 days)
+  strike_range: 10              # strikes each side of the money
+  max_per_minute: 20            # free-tier limit
+  timeout_seconds: 120
+  # Dial: models read it only when "thetadata_options" is added to options_schema_source_priority
+  # (in config.local.yaml). Until then it is downloaded and checked, never used.
+
+freshness:
+  max_age_days: 7               # fetch.py freshness: a source whose newest quote is older than this is STALE
 
 # ---- Adding data later: no code needed ----
 # Tickers: add the symbol to a list under `tickers` above. The next run_all.py fetches it everywhere,
@@ -297,6 +328,12 @@ signals:
       - {name: Low, min_double_chance: 40}
       - {name: Medium, min_double_chance: 25, max_double_chance: 40}
       - {name: High, min_double_chance: 0, max_double_chance: 25}
+  trader_ticket:                  # dial (default off): trader's view on each pick (review rec 5). Black-Scholes on the
+    enabled: false                #   stored quote's IV: delta, time decay $/day, IV sensitivity $/point, expected move
+    spread_badges:                #   (stock x IV x sqrt(days/365), about 2 in 3 odds of finishing inside), OI, volume.
+      - {name: green, max_pct: 5}     # bid-ask gap as % of the mid; first match wins
+      - {name: amber, max_pct: 10}
+      - {name: red, max_pct: 1000000}
   chart:
     closes_days: 30               # real daily closes sent with each ticket for the /signals pick chart (0 = none)
   personality:

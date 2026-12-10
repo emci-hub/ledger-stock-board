@@ -66,14 +66,14 @@ test("closes: only dated numeric rows pass through", () => {
 test("pros/cons use config thresholds; NOT YET con unless the tier passed the luck check", () => {
   const { pros, cons } = sc.prosCons(base(), null);
   assert.ok(pros.some((p) => p.text.includes("Doubled in")));
-  assert.ok(pros.some((p) => p.text.includes("Tight spread")));
+  assert.ok(pros.some((p) => p.text.includes("buy/sell gap")));
   assert.ok(cons.some((c) => c.text.includes("Lost most")));
   assert.ok(cons.some((c) => c.text.includes("Melts")));
   assert.ok(cons.some((c) => c.text.includes("NOT YET")));
   const below = base();
   below.odds.double = CFG.pros.minDoubleChancePct - 1;
   below.checker.spread_pct = CFG.pros.maxSpreadPct + 1;
-  assert.ok(!sc.prosCons(below, null).pros.some((p) => p.text.includes("Doubled in") || p.text.includes("Tight spread")));
+  assert.ok(!sc.prosCons(below, null).pros.some((p) => p.text.includes("Doubled in") || p.text.includes("buy/sell gap")));
   assert.ok(!sc.prosCons(base(), CFG.passVerdict).cons.some((c) => c.text.includes("NOT YET")));
 });
 
@@ -83,7 +83,7 @@ test("modifiers carry a source tag; data flags from config", () => {
   t.judge = { conflict: true };
   t.contract.quote_date = "2026-12-01";
   const tags = sc.modifiers(t).map((m) => `${m.tag}:${m.title}`);
-  for (const want of ["REAL:setup", "COUNTED:Track record", "MARKET:Mover", "COUNTED:Low risk tier", "REAL:Conflict", "DATA:Wide spread", "DATA:Old quote"])
+  for (const want of ["REAL:setup", "COUNTED:Track record", "MARKET:Mover", "COUNTED:Low risk", "REAL:Conflict", "DATA:Big buy/sell gap", "DATA:Old price"])
     assert.ok(tags.includes(want), want);
 });
 

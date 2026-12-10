@@ -220,3 +220,12 @@ a.ui-rows-row:hover{background:rgba(62,224,255,.06);}
 .ui-empty b{display:block;color:var(--ink);font-size:var(--ui-fs-md);margin-bottom:4px;}
 
 @media (prefers-reduced-motion:reduce){ .ui-card{transition:none;} a.ui-card:hover{transform:none;} }
+
+/* ---------- glossary tips (public/glossary.js): plain words first, the trader's term on tap / hover ---------- */
+.ui-term{display:inline;white-space:normal;}
+.ui-tip{display:inline-grid;place-items:center;width:18px;height:18px;margin-left:4px;padding:0;border-radius:50%;border:1px solid rgba(150,198,255,.35);background:rgba(62,224,255,.08);color:var(--accent);font:700 11px/1 var(--ui-mono);cursor:help;vertical-align:1px;text-transform:none;letter-spacing:0;}
+.ui-tip:hover,.ui-tip[aria-expanded="true"]{background:rgba(62,224,255,.22);}
+.ui-tip::before{content:"";position:absolute;width:36px;height:36px;margin:-9px;}  /* bigger tap target */
+.ui-tip{position:relative;}
+.ui-tip-bubble{position:absolute;z-index:1000;display:grid;gap:4px;padding:10px 12px;border-radius:var(--ui-radius-sm);background:#0f1726;border:1px solid rgba(150,198,255,.35);box-shadow:0 12px 30px -10px rgba(0,0,0,.7);font-size:var(--ui-fs-sm);line-height:1.4;color:var(--ink-bright,#f2f6fb);text-transform:none;letter-spacing:0;}
+.ui-tip-bubble b{font:600 var(--ui-fs-xs)/1.2 var(--ui-mono);color:var(--accent);letter-spacing:.02em;}

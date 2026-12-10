@@ -7,6 +7,8 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const NA = "unavailable";
+  const GL = window.GLOSSARY;
+  const T = (k, shown) => GL.term(k, shown);
   const TIER_ICON = { Low: "🛡", Medium: "⚖️", High: "🎲", YOLO: "🚀" };
   const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
   const pct = (v, d = 0) => (num(v) == null ? NA : `${num(v).toFixed(d)}%`);
@@ -21,9 +23,11 @@
   const SPECIALIST = { expiry_7_14: "7–14 days", expiry_30_45: "30–45 days" };
   const RESULT = { target: "Doubled 🎯", stop: "Stopped out", timeout: "Timed out", no_trade: "No trade", no_entry_quote: "No entry quote" };
   const stratName = (s) => esc(STRATEGY[s] || s || NA);
-  const claudeTag = (s) => (STRATEGY[s] ? `<span class="ui-pill is-purple" title="A strategy Claude picked from published research">Claude-proposed</span>` : "");
+  const claudeTag = (s) => (STRATEGY[s] ? `<span class="ui-pill is-purple">${T("claude")}</span>` : "");
+  const setupLine = (s, tech) => (GL.setups[s] ? `${esc(GL.setups[s])}${tech ? GL.tip(tech, "The exact rule") : ""}` : esc(tech || ""));
   const specName = (s) => esc(SPECIALIST[s] || s || NA);
-  const callPill = (c) => `<span class="ui-pill is-lg ${c === "CALL" ? "is-call" : c === "PUT" ? "is-put" : ""}">${c === "CALL" ? "▲ " : c === "PUT" ? "▼ " : ""}${esc(c)}</span>`;
+  const callPill = (c) => `<span class="ui-pill is-lg ${c === "CALL" ? "is-call" : c === "PUT" ? "is-put" : ""}" title="${c === "CALL" ? "Call: a bet the stock goes up" : c === "PUT" ? "Put: a bet the stock goes down" : "No bet today"}">${c === "CALL" ? "▲ " : c === "PUT" ? "▼ " : ""}${esc(c)}</span>`;
+  const callWords = (c) => (c === "CALL" ? T("call") : c === "PUT" ? T("put") : "");
   const day = (d) => {
     if (!d) return NA;
     const t = new Date(`${d}T12:00:00Z`);
@@ -53,9 +57,9 @@
     if (sec) sec.classList.toggle("sig-is-sample", Boolean(on));
   }
 
-  function meter(label, v, cls) {
+  function meter(label, v, cls, gloss) {
     const n = num(v);
-    return `<div class="ui-meter ${cls}${n == null ? " is-na" : ""}"><div class="ui-meter-top"><span>${esc(label)}</span><b>${pct(n)}</b></div>
+    return `<div class="ui-meter ${cls}${n == null ? " is-na" : ""}"><div class="ui-meter-top"><span>${gloss ? T(gloss, esc(label)) : esc(label)}</span><b>${pct(n)}</b></div>
       <div class="ui-bar"><i style="--v:${n == null ? 0 : Math.max(0, Math.min(100, n))}"></i></div></div>`;
   }
 
@@ -71,21 +75,21 @@
       const n = num(f[`x${m}`]);
       return `<div class="ui-heat-step" style="--h:${n == null ? 0 : n}"><small>${m}x 🔥</small><b>${pct(n)}</b></div>`;
     };
-    return `<div class="ui-stack" style="gap:6px"><span class="ui-score-label">🔥 If you'd held (display only, from ${num(f.n) ?? 0} cases)</span>
+    return `<div class="ui-stack" style="gap:6px"><span class="ui-score-label">🔥 ${T("fire", "If you'd kept holding instead of selling")} <span class="ui-muted">(from ${num(f.n) ?? 0} cases)</span></span>
       <div class="ui-heat">${step(2)}${step(3)}${step(5)}</div></div>`;
   }
 
   function basisText(o) {
-    return o.basis === "strategy_direction" ? "this setup, same direction" : o.basis === "strategy" ? "this setup, both directions" : o.basis === "bucket" ? "all setups in this expiry" : "no history";
+    return o.basis === "strategy_direction" ? "same setup, same direction" : o.basis === "strategy" ? "same setup, up or down" : o.basis === "bucket" ? "every setup with this end date" : "no history";
   }
 
   /* Pick chart (dial CROWD_SIGNAL_CHART): the server sends t.view; without it the card is unchanged. */
   const SCEN = { good: ["Good · doubles 🎯", "#22c55e"], messy: ["Messy · small win or loss", "#eab308"], bad: ["Bad · loses most", "#ef4444"] };
   const TAGCLS = { REAL: "real", COUNTED: "counted", MARKET: "market", DATA: "flag" };
-  const VERDICT_PILL = { "passes luck check": ["is-ok", "✅ Passed luck check (test years)"], "positive, could be luck": ["is-warn", "🎲 Could still be luck"], "not paying": ["is-bad", "🧊 Not paying"] };
+  const VERDICT_PILL = { "passes luck check": ["is-ok", "✅ Beat luck in practice years"], "positive, could be luck": ["is-warn", "🎲 Up, but could be luck"], "not paying": ["is-bad", "🧊 Not making money"] };
   function verdictPill(v) {
-    const p = VERDICT_PILL[v] || ["is-warn", "📝 Paper only · NOT YET"];
-    return `<span class="ui-pill ${p[0]}" title="Risk-tier verdict from the pushed scoreboard">${p[1]}</span>`;
+    const p = VERDICT_PILL[v] || ["is-warn", "📝 Pretend money · NOT PROVEN YET"];
+    return `<span class="ui-pill ${p[0]}">${T("luck", p[1])}</span>`;
   }
   function scenarioWhere(key, z) {
     if (!z) return "";
@@ -108,7 +112,7 @@
       <div class="sc-wrap" data-ticket="${esc(t.id)}"></div>
       ${v.closes && v.closes.length ? "" : `<div class="ui-meta">No price history sent with this pick yet, so only today's price is drawn.</div>`}
       ${legend}
-      <div class="sc-note">Chances are counted from ${esc(n)} past paper cases of this setup, not a forecast. The lines are the contract math at expiry.${v.cone ? " Grey wedge: the move the options market prices in (about 2 times in 3)." : ""} Paths show which zone, not a price target.</div>
+      <div class="sc-note">Chances are counted from ${esc(n)} ${T("cases")} of this setup, not a forecast. The lines show where the stock must be on the end date for each result.${v.cone ? " Grey wedge: the move the options market prices in (about 2 times in 3)." : ""} Paths show which zone, not a price target.</div>
       ${mods ? `<h4 class="sc-h">What moved this pick</h4><div class="sc-mods">${mods}</div>` : ""}
       <h4 class="sc-h">Pros and cons</h4>
       <div class="sc-pc"><div class="ui-card sc-pc-box"><h4 class="ui-gain">👍 Pros</h4><ul>${(v.pros || []).map(li).join("") || "<li><span></span><span class='ui-muted'>None from the numbers.</span></li>"}</ul></div>
@@ -135,43 +139,44 @@
     const exp = num(o.expected_profit_pct);
     const odds = !o.n
       ? `<div class="ui-banner is-warn"><span class="ui-ico">🫥</span><div class="ui-banner-body">No past cases yet: odds unavailable.</div></div>`
-      : `${ring(o.double, "Chance it doubles", `Expected after costs <span class="${tone(exp)}">${signed(exp)}</span>`)}
-        <div class="ui-meters">${meter("Clears breakeven", o.breakeven, "is-good")}${meter("Doubles (+100%)", o.double, "")}${meter("Loses most", o.lose_most, "is-bad")}</div>
-        <div class="ui-meta">From <b>${esc(o.n)}</b> past cases (${esc(basisText(o))})${o.enough ? "" : ` · <strong class="ui-loss">too few cases to pick</strong>`}</div>
+      : `${ring(o.double, "Chance it doubles", `${T("expected", "Average result after fees")} <span class="${tone(exp)}">${signed(exp)}</span>`)}
+        <div class="ui-meters">${meter("Makes any profit", o.breakeven, "is-good", "breakeven")}${meter("Doubles (+100%)", o.double, "", "double")}${meter("Loses half or more", o.lose_most, "is-bad", "loseMost")}</div>
+        <div class="ui-meta">From <b>${esc(o.n)}</b> ${T("cases")} (${esc(basisText(o))})${o.enough ? "" : ` · <strong class="ui-loss">too few cases to pick</strong>`}</div>
         ${heat(o.fire)}`;
     return `<article class="ui-card is-hot${sample ? " is-sample" : ""}">
       <div class="ui-card-head">
         <div class="ui-stack" style="gap:6px">
           <div class="ui-ticker">${esc(t.ticker)} ${callPill(t.call)}</div>
           <div class="ui-row-wrap">
-            <span class="ui-pill is-info">⏱ ${specName(t.specialist)}</span>
-            ${p.label ? `<span class="ui-pill" title="How much it usually moves">${p.label === "Mover" ? "⚡" : "🌊"} ${esc(p.label)}</span>` : ""}
-            ${t.judge && t.judge.conflict ? `<span class="ui-pill is-warn" title="Another specialist pointed the other way">⚠ conflict</span>` : ""}
-            ${t.risk_tier ? `<span class="ui-pill" title="Risk tier (paper bet)">${TIER_ICON[t.risk_tier] || ""} ${esc(t.risk_tier)} risk</span>` : ""}
+            <span class="ui-pill is-info">⏱ ${T("expiry", `ends in ${specName(t.specialist)}`)}</span>
+            ${p.label ? `<span class="ui-pill">${p.label === "Mover" ? "⚡" : "🌊"} ${T(p.label === "Mover" ? "mover" : "calm", esc(p.label))}</span>` : ""}
+            ${t.judge && t.judge.conflict ? `<span class="ui-pill is-warn">⚠ ${T("conflict")}</span>` : ""}
+            ${t.risk_tier ? `<span class="ui-pill">${TIER_ICON[t.risk_tier] || ""} ${T("riskTier", `${esc(t.risk_tier)} risk`)}</span>` : ""}
             ${t.view ? verdictPill(t.view.verdict) : ""}
           </div>
         </div>
       </div>
-      <div class="ui-meta">${stratName(t.strategy)} ${claudeTag(t.strategy)} · signal ${esc(t.signal_date)}</div>
+      <div class="ui-meta"><b>${callWords(t.call)}</b> · ${stratName(t.strategy)} ${claudeTag(t.strategy)} · signal ${esc(t.signal_date)}</div>
+      ${GL.setups[t.strategy] && !t.view ? `<div class="ui-meta">Why: ${esc(GL.setups[t.strategy])}</div>` : ""}
       ${chartBlock(t)}
       ${t.view ? `<hr class="ui-divider">` : ""}
       ${odds}
       <hr class="ui-divider">
       <div class="sig-contract">${c.strike != null
-        ? `<b>$${esc(c.strike)} ${c.type === "C" ? "call" : "put"}</b><span class="ui-muted">expires ${esc(c.expiry)} · ${esc(c.dte)} days</span>`
+        ? `<b>$${esc(c.strike)} ${c.type === "C" ? "call" : "put"}</b><span class="ui-muted">${T("strike", `target price $${esc(c.strike)}`)} · ends ${esc(c.expiry)} (${esc(c.dte)} days)</span>`
         : `<span class="ui-muted">Contract ${NA}</span>`}</div>
       <div class="ui-tiles is-compact">
-        <div class="ui-tile"><small>Cost · 1 contract</small><b>${money(k.cost_per_contract)}</b><span>the most it can lose</span></div>
-        <div class="ui-tile"><small>Breakeven</small><b>${money(k.breakeven_price)}</b><span>${signed(k.move_needed_pct)} from ${money(t.underlying_close)}</span></div>
-        <div class="ui-tile is-good"><small>Sell at (2x)</small><b>${money(k.target_value)}</b><span>a share</span></div>
-        <div class="ui-tile is-bad"><small>Stop</small><b>${money(k.stop_value)}</b><span>a share</span></div>
+        <div class="ui-tile"><small>${T("contract", "Cost of one bet")}</small><b>${money(k.cost_per_contract)}</b><span>the most it can lose</span></div>
+        <div class="ui-tile"><small>${T("breakeven", "Stock must reach")}</small><b>${money(k.breakeven_price)}</b><span>${signed(k.move_needed_pct)} from ${money(t.underlying_close)} to break even</span></div>
+        <div class="ui-tile is-good"><small>${T("target")}</small><b>${money(k.target_value)}</b><span>option price a share (2x)</span></div>
+        <div class="ui-tile is-bad"><small>${T("stop")}</small><b>${money(k.stop_value)}</b><span>option price a share</span></div>
       </div>
-      <details class="ui-details"><summary>Quote and fine print</summary><div class="ui-details-body"><dl class="ui-kv">
-        <dt>Quote</dt><dd>bid ${money(c.bid)} / ask ${money(c.ask)} on ${esc(c.quote_date || NA)}</dd>
-        <dt>Spread</dt><dd>${pct(k.spread_pct, 1)}</dd>
-        <dt>Premium above intrinsic</dt><dd>${money(k.tax_per_share)} a share (${pct(k.tax_pct_of_premium)} of the price), about ${money(k.tax_per_day)} a day</dd>
-        <dt>Stock moves</dt><dd>${p.label ? `${esc(p.label)} · daily range ${pct(p.daily_range_pct, 1)} · IV rank ${pct(p.iv_rank_pct)}` : NA}</dd>
-        <dt>Desk</dt><dd>${esc(t.desk || NA)} · model ${esc(t.model_version || NA)}</dd>
+      <details class="ui-details"><summary>Price quote and fine print</summary><div class="ui-details-body"><dl class="ui-kv">
+        <dt>Price quote</dt><dd>buyers ${money(c.bid)} / sellers ${money(c.ask)} on ${esc(c.quote_date || NA)}</dd>
+        <dt>${T("spread")}</dt><dd>${pct(k.spread_pct, 1)}</dd>
+        <dt>${T("timeValue")}</dt><dd>${money(k.tax_per_share)} a share (${pct(k.tax_pct_of_premium)} of the price), about ${money(k.tax_per_day)} a day</dd>
+        <dt>How it moves</dt><dd>${p.label ? `${esc(p.label)} · usual daily range ${pct(p.daily_range_pct, 1)} · ${T("ivRank")} ${pct(p.iv_rank_pct)}` : NA}</dd>
+        <dt>Made by</dt><dd>${esc(t.desk || NA)} · model ${esc(t.model_version || NA)}</dd>
       </dl></div></details>
       ${t.status !== "open" ? `<div class="ui-meta">Status: ${esc(t.status)} ${resultText(t.outcome)}</div>` : ""}
     </article>`;
@@ -181,13 +186,13 @@
     if (!rows.length) return `<div class="ui-empty"><b>Nothing else today.</b>Every signal made the cut, or none fired.</div>`;
     const cols = "--cols:minmax(70px,.6fr) minmax(90px,.7fr) minmax(90px,.7fr) minmax(150px,1.2fr) minmax(90px,.6fr) minmax(200px,2fr)";
     return `<div class="ui-rows" style="${cols}">
-      <div class="ui-rows-head"><span>Ticker</span><span>Call</span><span>Expiry</span><span>Setup</span><span>Odds</span><span>Why not picked</span></div>
+      <div class="ui-rows-head"><span>Stock</span><span>Bet</span><span>Ends in</span><span>Setup</span><span>Doubles</span><span>Why not picked</span></div>
       ${rows.map((t) => `<div class="ui-rows-row">
         <strong data-label="Ticker" style="font-size:var(--ui-fs-md)">${esc(t.ticker)}${tagIf(ticketsSample)}</strong>
         <span data-label="Call">${callPill(t.call)}${t.judge && t.judge.conflict ? ` <span title="conflict">⚠</span>` : ""}${t.risk_tier ? ` <span title="${esc(t.risk_tier)} risk tier">${TIER_ICON[t.risk_tier] || ""}</span>` : ""}</span>
         <span data-label="Expiry">${specName(t.specialist)}</span>
         <span data-label="Setup">${stratName(t.strategy)}</span>
-        <span data-label="Doubles" class="ui-mono">${pct(t.odds && t.odds.double)}<span class="ui-muted"> · n ${esc((t.odds && t.odds.n) ?? 0)}</span></span>
+        <span data-label="Doubles" class="ui-mono">${pct(t.odds && t.odds.double)}<span class="ui-muted"> · ${esc((t.odds && t.odds.n) ?? 0)} cases</span></span>
         <span data-label="Why not picked" class="is-wide sig-why">${esc((t.judge && t.judge.reason) || t.no_trade_reason || "")}</span>
       </div>`).join("")}</div>`;
   }
@@ -212,29 +217,29 @@
     const spec = Object.entries(r.bySpecialist || {});
     return `<div class="ui-card${ticketsSample ? " is-sample" : ""}">
       <div class="ui-tiles">
-        <div class="ui-tile"><small>Win rate</small><b>${pct(rate)}</b><span>${r.wins} of ${r.trades} picks</span></div>
-        <div class="ui-tile ${num(r.avgReturnPct) > 0 ? "is-good" : num(r.avgReturnPct) < 0 ? "is-bad" : ""}"><small>Average after costs</small><b>${signed(r.avgReturnPct)}</b><span>per closed pick</span></div>
+        <div class="ui-tile"><small>${T("winRate")}</small><b>${pct(rate)}</b><span>${r.wins} of ${r.trades} picks</span></div>
+        <div class="ui-tile ${num(r.avgReturnPct) > 0 ? "is-good" : num(r.avgReturnPct) < 0 ? "is-bad" : ""}"><small>${T("perTrade", "Average per pick")}</small><b>${signed(r.avgReturnPct)}</b><span>after fees, finished picks</span></div>
         <div class="ui-tile is-good"><small>Doubled 🎯</small><b>${r.doubled}</b><span>hit the 2x target</span></div>
         <div class="ui-tile"><small>Best</small><b class="ui-gain">${signed(r.bestReturnPct)}</b><span>single pick</span></div>
         <div class="ui-tile is-bad"><small>Worst</small><b>${signed(r.worstReturnPct)}</b><span>single pick</span></div>
-        <div class="ui-tile"><small>Still open</small><b>${r.open}</b><span>${r.noTrade} NO TRADE calls</span></div>
-        <div class="ui-tile"><small>Shadow trades</small><b>${r.shadow.trades}</b><span>avg ${signed(r.shadow.avgReturnPct)}</span></div>
+        <div class="ui-tile"><small>Still open</small><b>${r.open}</b><span>${r.noTrade} days it sat out</span></div>
+        <div class="ui-tile"><small>${T("shadow")}</small><b>${r.shadow.trades}</b><span>avg ${signed(r.shadow.avgReturnPct)}</span></div>
       </div>
-      ${meter("Win rate", rate, "is-good")}
+      ${meter("How often it won", rate, "is-good", "winRate")}
       ${spec.length ? `<div class="sig-spec">${spec.map(([k, v]) => `<div class="ui-tile"><small>⏱ ${specName(k)}</small>
         <b>${pct(v.trades ? (v.wins / v.trades) * 100 : null)}</b><span>${v.trades} trades · avg <span class="${tone(v.avgReturnPct)}">${signed(v.avgReturnPct)}</span></span></div>`).join("")}</div>` : ""}
     </div>`;
   }
 
   function honesty(lines) {
-    const NAMES = { breakeven: "Clears breakeven", double: "Doubles" };
+    const NAMES = { breakeven: "Makes any profit", double: "Doubles" };
     const entries = Object.entries(lines || {});
     if (!entries.length) return `<div class="ui-empty"><b>Not enough closed tickets yet.</b>This fills in once stated chances can be checked.</div>`;
     return entries.map(([line, rows]) => `<div class="ui-card${ticketsSample ? " is-sample" : ""}">
       <h3>${esc(NAMES[line] || line)}</h3>
-      <div class="ui-compare-legend"><span><i style="background:rgba(197,208,224,.55)"></i>Said</span><span><i style="background:var(--accent)"></i>Happened</span></div>
+      <div class="ui-compare-legend"><span><i style="background:rgba(197,208,224,.55)"></i>Chance it said</span><span><i style="background:var(--accent)"></i>What really happened</span></div>
       <div class="ui-compare">${rows.map((r) => `<div class="ui-compare-row">
-        <span class="ui-mono ui-muted">${esc(r.bin)}%<br><small>n ${esc(r.n)}</small></span>
+        <span class="ui-mono ui-muted">${esc(r.bin)}%<br><small>${esc(r.n)} cases</small></span>
         <div class="ui-compare-bars">
           <div class="ui-meter-top ui-small"><span>said ${pct(r.statedAvg, 1)}</span><b>happened ${pct(r.actual, 1)}</b></div>
           <div class="ui-bar is-said"><i style="--v:${num(r.statedAvg) ?? 0}"></i></div>
@@ -252,19 +257,19 @@
   }
 
   /* Model scoreboard: pushed from the PC (test years) + live paper record from closed tickets. Never mixed. */
-  const ENGINE = { counted: "Counted past cases", counted_shrunk: "Counted, steadied for small samples",
-    logistic: "Logistic model", boosting: "Small boosted trees" };
+  const engineName = (e) => (GL.engines[e] || {}).plain || e || NA;
+  const engineTech = (e) => (GL.engines[e] || {}).tech || e || "";
   function badge(test, minTrades) {
     const n = num(test && test.n) || 0;
-    if (n < (num(minTrades) || 0)) return `<span class="ui-pill is-warn" title="Fewer than ${esc(minTrades)} test trades">🌱 Still learning · n ${n}</span>`;
+    if (n < (num(minTrades) || 0)) return `<span class="ui-pill is-warn" title="Fewer than ${esc(minTrades)} practice-year trades">🌱 Still learning · ${n} trades</span>`;
     return num(test.expectancy_pct) > 0 ? `<span class="ui-pill is-ok">🔥 Earning its keep</span>` : `<span class="ui-pill is-bad">🧊 Not paying yet</span>`;
   }
   function testTiles(t) {
     return `<div class="ui-tiles">
-      <div class="ui-tile"><small>Win rate (test)</small><b>${pct(num(t.win_rate) == null ? null : t.win_rate * 100)}</b><span>${esc(t.n ?? 0)} trades</span></div>
-      <div class="ui-tile is-good"><small>Avg win</small><b>${signed(t.avg_win_pct)}</b><span>after costs</span></div>
-      <div class="ui-tile is-bad"><small>Avg loss</small><b>${signed(t.avg_loss_pct)}</b><span>after costs</span></div>
-      <div class="ui-tile ${num(t.expectancy_pct) > 0 ? "is-good" : num(t.expectancy_pct) < 0 ? "is-bad" : ""}"><small>Per trade</small><b>${signed(t.expectancy_pct)}</b><span>expected, after costs</span></div>
+      <div class="ui-tile"><small>${T("winRate")}</small><b>${pct(num(t.win_rate) == null ? null : t.win_rate * 100)}</b><span>of ${esc(t.n ?? 0)} practice-year trades</span></div>
+      <div class="ui-tile is-good"><small>Average win</small><b>${signed(t.avg_win_pct)}</b><span>after fees</span></div>
+      <div class="ui-tile is-bad"><small>Average loss</small><b>${signed(t.avg_loss_pct)}</b><span>after fees</span></div>
+      <div class="ui-tile ${num(t.expectancy_pct) > 0 ? "is-good" : num(t.expectancy_pct) < 0 ? "is-bad" : ""}"><small>${T("perTrade")}</small><b>${signed(t.expectancy_pct)}</b><span>after fees</span></div>
     </div>`;
   }
   /* Risk tiers (paper forever): test-year backtest beside the live paper record per tier. Never mixed. */
@@ -281,22 +286,25 @@
       const lv = (live || {})[sp.name];
       const strategies = sp.strategies || [];
       return `<div class="ui-card${board.sample ? " is-sample" : ""}">
-        <div class="ui-row-wrap"><h3>⏱ ${specName(sp.name)}</h3>${badge(t, min)}<span class="ui-pill is-info" title="${esc(e.why || "")}">Odds: ${esc(ENGINE[e.name] || e.name || NA)}</span></div>
+        <div class="ui-row-wrap"><h3>⏱ Options that end in ${specName(sp.name)}</h3>${badge(t, min)}<span class="ui-pill is-info">${T("engine", "Chances from")}: ${esc(engineName(e.name))}${GL.tip(e.why || "", engineTech(e.name))}</span></div>
         <p class="ui-muted">${esc(sp.job || "")}</p>
         ${testTiles(t)}
-        ${sc ? `<div class="ui-row-wrap ui-small"><span class="ui-pill" title="Average gap between the stated chance and what happened, unseen years">Said vs happened gap ${pct(sc.ece_pct, 1)}</span>
-          <span class="ui-pill" title="0.5 = coin flip">Ranking (AUC) ${esc(sc.auc ?? NA)}</span><span class="ui-pill" title="Lower is better">Brier ${esc(sc.brier ?? NA)}</span></div>` : ""}
-        <div class="ui-row-wrap ui-small"><span class="ui-pill is-ok">📝 Live paper: ${lv ? `${pct(lv.trades ? (lv.wins / lv.trades) * 100 : null)} of ${esc(lv.trades)} · avg ${signed(lv.avgReturnPct)}` : "no closed picks yet"}</span>
+        ${sc ? `<div class="sig-grades">
+          <div class="sig-grade"><small>${T("calibration")}</small><b>${num(sc.ece_pct) == null ? NA : esc(GL.band("calibration", num(sc.ece_pct)))}</b><span>its chances were off by ${pct(sc.ece_pct, 1)} on average</span></div>
+          <div class="sig-grade"><small>${T("auc")}</small><b>${num(sc.auc) == null ? NA : esc(GL.band("auc", num(sc.auc)))}</b><span>${num(sc.auc) == null ? NA : `${Math.round(num(sc.auc) * 100)} out of 100 (a coin flip is 50)`}</span></div>
+          <div class="sig-grade"><small>${T("brier")}</small><b>${num(sc.brier) == null ? NA : num(sc.brier).toFixed(2)}</b><span>lower is better · always saying 50/50 scores 0.25</span></div>
+        </div>` : ""}
+        <div class="ui-row-wrap ui-small"><span class="ui-pill is-ok">📝 ${T("paper", "Pretend-money results")}: ${lv ? `won ${pct(lv.trades ? (lv.wins / lv.trades) * 100 : null)} of ${esc(lv.trades)} · avg ${signed(lv.avgReturnPct)}` : "no finished picks yet"}</span>
           <span class="ui-pill">Covers ${esc((sp.tickers || []).length)} stocks</span></div>
-        ${(sp.risk_tiers || []).length ? `<a class="ui-small" href="#h-arena">🏟 Risk tiers for this specialist are in the tier arena ↑</a>` : ""}
+        ${(sp.risk_tiers || []).length ? `<a class="ui-small" href="#h-arena">🏟 Its risk levels race each other in the arena ↑</a>` : ""}
         <details class="ui-details"><summary>Setups it trades (${strategies.length}) and stocks it covers</summary><div class="ui-details-body">
           ${strategies.map((x) => `<div class="sig-feed-item"><div><strong>${stratName(x.strategy)}</strong> ${badge(x.test, min)}
-            <div class="ui-muted ui-small">${esc(x.job || "")}</div></div>
-            <span class="ui-mono">${esc((x.test && x.test.n) ?? 0)} test · ${pct(num(x.test && x.test.win_rate) == null ? null : x.test.win_rate * 100)} win · <b class="${tone(x.test && x.test.expectancy_pct)}">${signed(x.test && x.test.expectancy_pct)}</b></span></div>`).join("")}
+            <div class="ui-muted ui-small">${setupLine(x.strategy, x.job)}</div></div>
+            <span class="ui-mono">${esc((x.test && x.test.n) ?? 0)} trades · won ${pct(num(x.test && x.test.win_rate) == null ? null : x.test.win_rate * 100)} · <b class="${tone(x.test && x.test.expectancy_pct)}">${signed(x.test && x.test.expectancy_pct)}</b> a bet</span></div>`).join("")}
           <p class="ui-muted ui-small">${(sp.tickers || []).map(esc).join(" · ") || "No stocks yet."}</p>
         </div></details>
       </div>`;
-    }).join("") + `<p class="ui-muted ui-small">Test years ${esc((board.test_period || {}).from || NA)} to ${esc((board.test_period || {}).to || NA)} (the locked holdout is never used). Settings ${esc(board.settings_id || NA)}.</p>`;
+    }).join("") + `<p class="ui-muted ui-small">${T("backtest")}: ${esc((board.test_period || {}).from || NA)} to ${esc((board.test_period || {}).to || NA)}. The ${T("holdout")} are never used here. Settings version ${esc(board.settings_id || NA)}.</p>`;
   }
 
   /* ---- Risk tier arena: Low / Medium / High vs the YOLO control group. Test years and live paper never mixed. ---- */
@@ -320,7 +328,7 @@
   function arenaControls(modes, specs) {
     const seg = (key, items, cur) => `<div class="ui-seg" role="group">${items.map(([v, label]) =>
       `<button type="button" data-${key}="${esc(v)}" aria-pressed="${v === cur}">${label}</button>`).join("")}</div>`;
-    $("arena-controls").innerHTML = seg("mode", modes.map((m) => [m, m === "test" ? "📚 Test years" : "📝 Live paper"]), arenaMode) +
+    $("arena-controls").innerHTML = seg("mode", modes.map((m) => [m, m === "test" ? "📚 Practice years" : "📝 Pretend money, live"]), arenaMode) +
       (specs.length > 1 ? seg("spec", specs.map((x) => [x, `⏱ ${specName(x)}`]), arenaSpec) : "");
     $("arena-controls").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
       if (b.dataset.mode) arenaMode = b.dataset.mode;
@@ -333,9 +341,9 @@
     if (!r) return `<div class="arena-side"><div class="arena-emoji">${kind === "brain" ? "🧠" : "🚀"}</div><div class="ui-muted">${kind === "brain" ? "No filtered tier yet" : "No YOLO bets in this record yet"}</div></div>`;
     return `<div class="arena-side is-${kind}${winner ? " is-winner" : ""}">
       <div class="arena-emoji">${kind === "brain" ? "🧠" : "🎯🚀"}</div>
-      <div class="arena-who">${kind === "brain" ? `The brain · best tier: ${TIER_ICON[r.tier] || ""} ${esc(r.tier)}` : "The darts · 🚀 YOLO, every signal"}</div>
+      <div class="arena-who">${kind === "brain" ? `The brain · best risk level: ${TIER_ICON[r.tier] || ""} ${esc(r.tier)}` : "The darts · 🚀 YOLO bets on everything"}</div>
       <div class="arena-big ${tone(r.per)}">${signed(r.per)}</div>
-      <div class="ui-muted ui-small">per bet, after costs · ${esc(r.n)} bets${num(min) != null && r.n < min ? " · 🌱 still learning" : ""}</div>
+      <div class="ui-muted ui-small">average per bet, after fees · ${esc(r.n)} bets${num(min) != null && r.n < min ? " · 🌱 still learning" : ""}</div>
       ${winner ? `<div><span class="ui-pill is-warn">🏆 Winning</span></div>` : ""}
     </div>`;
   }
@@ -352,10 +360,10 @@
       brainWins = !early && gap > 0;
       dartsWin = !early && gap <= 0;
       call = early ? `🌱 Too early to call: one side has fewer than ${esc(min)} bets.`
-        : gap > 0 ? `🧠 The brain beats the darts by <b class="ui-gain">${gap.toFixed(1)} pts</b> a bet. ${mode === "test"
-          ? (brain.verdict === "passes luck check" ? `<span class="ui-pill is-ok">✅ passes luck check</span>` : `<span class="ui-pill is-warn">🎲 could still be luck</span>`)
-          : `<span class="ui-pill">live: no luck check yet</span>`}`
-        : `🚀 The darts are winning by <b class="ui-loss">${Math.abs(gap).toFixed(1)} pts</b> a bet. The filters aren't earning their keep yet.`;
+        : gap > 0 ? `🧠 The brain beats the darts by <b class="ui-gain">${gap.toFixed(1)}%</b> a bet. ${mode === "test"
+          ? (brain.verdict === "passes luck check" ? `<span class="ui-pill is-ok">✅ ${T("luck", "beat luck")}</span>` : `<span class="ui-pill is-warn">🎲 ${T("luck", "could still be luck")}</span>`)
+          : `<span class="ui-pill">${T("luck", "no luck check yet")}</span>`}`
+        : `🚀 The darts are winning by <b class="ui-loss">${Math.abs(gap).toFixed(1)}%</b> a bet. Picking carefully isn't paying off yet.`;
     } else if (!darts) {
       call = "YOLO isn't in this record yet, so there's nothing to race.";
     }
@@ -378,23 +386,23 @@
       const yolo = r.tier === YOLO;
       const badges = [
         i === 0 && r.per != null ? `<span class="ui-pill is-warn">👑 Top of the table</span>` : "",
-        yolo ? `<span class="ui-pill is-bad">🎯 Control group</span>` : "",
+        yolo ? `<span class="ui-pill is-bad">🎯 ${T("control")}</span>` : "",
         steadiest === r ? `<span class="ui-pill is-info">🧊 Steadiest</span>` : "",
         wipeouts === r && r.wipe > 0 ? `<span class="ui-pill is-bad">💀 Most wipeouts</span>` : "",
         doubles === r && r.doubled > 0 ? `<span class="ui-pill is-ok">🎯 Most doubles</span>` : "",
         num(min) != null && r.n < min ? `<span class="ui-pill is-warn">🌱 Still learning</span>` : "",
-        r.verdict && r.verdict !== "still learning" ? `<span class="ui-pill ${TIER_VERDICT[r.verdict] || ""}">${esc(r.verdict)}</span>` : "",
+        r.verdict && r.verdict !== "still learning" ? `<span class="ui-pill ${TIER_VERDICT[r.verdict] || ""}">${T("luck", esc(GL.verdicts[r.verdict] || r.verdict))}</span>` : "",
       ].join("");
       return `<article class="ui-card arena-card${arenaSample ? " is-sample" : ""}${yolo ? " is-yolo" : ""}${i === 0 && r.per != null ? " is-hot" : ""}">
         <div class="ui-card-head"><div class="ui-row-wrap"><span class="arena-medal">${MEDAL[i] || `#${i + 1}`}</span>
           <span class="arena-name">${TIER_ICON[r.tier] || ""} ${esc(r.tier)}</span></div></div>
-        <div><div class="arena-per ${tone(r.per)}">${signed(r.per)}</div><div class="ui-muted ui-small">per bet after costs · ${esc(r.n)} bets</div></div>
+        <div><div class="arena-per ${tone(r.per)}">${signed(r.per)}</div><div class="ui-muted ui-small">average per bet, after fees · ${esc(r.n)} bets</div></div>
         <div class="arena-badges">${badges}</div>
-        ${meter("Win rate", r.winPct, "is-good")}
+        ${meter("How often it won", r.winPct, "is-good", "winRate")}
         ${mode === "test"
-          ? riskMeter("😖 Worst losing streak", r.streak == null ? NA : `${r.streak} in a row`, r.streak == null ? null : (r.streak / maxStreak) * 100) +
-            riskMeter("📉 Deepest drop", r.dd == null ? NA : `${signed(r.dd, 0)} of a bet`, r.dd == null ? null : (Math.abs(r.dd) / maxDd) * 100) +
-            riskMeter("💀 Lost 90%+", pct(r.wipe, 1), r.wipe)
+          ? riskMeter(`😖 ${T("streak")}`, r.streak == null ? NA : `${r.streak} in a row`, r.streak == null ? null : (r.streak / maxStreak) * 100) +
+            riskMeter(`📉 ${T("drawdown")}`, r.dd == null ? NA : `down ${(Math.abs(r.dd) / 100).toFixed(1)} bets' worth`, r.dd == null ? null : (Math.abs(r.dd) / maxDd) * 100) +
+            riskMeter(`💀 ${T("wipeout")}`, pct(r.wipe, 1), r.wipe)
           : `<div class="ui-tiles is-compact"><div class="ui-tile"><small>Doubled 🎯</small><b>${num(r.doubled) ?? NA}</b></div>
              <div class="ui-tile"><small>Wins</small><b>${r.winPct == null ? NA : Math.round((r.winPct / 100) * r.n)}</b><span>of ${esc(r.n)}</span></div></div>`}
       </article>`;
@@ -423,14 +431,14 @@
     arenaSample = arenaMode === "test" ? Boolean(board && board.sample) : ticketsSample;
     headTag("h-arena", arenaSample);
     const label = arenaMode === "test"
-      ? `<span class="ui-pill">📚 Test years ${esc(((board && board.test_period) || {}).from || NA)} to ${esc(((board && board.test_period) || {}).to || NA)}</span>`
-      : `<span class="ui-pill is-ok">📝 Live paper, closed bets only</span>`;
+      ? `<span class="ui-pill">📚 Practice years ${esc(((board && board.test_period) || {}).from || NA)} to ${esc(((board && board.test_period) || {}).to || NA)}</span>`
+      : `<span class="ui-pill is-ok">📝 Pretend money, finished bets only</span>`;
     $("arena").innerHTML = `<div class="ui-row-wrap">${label}<span class="ui-pill is-info">⏱ ${specName(arenaSpec)}</span>${arenaSample ? TAG : ""}</div>
       ${arenaVs(rows, arenaMode, min)}
       ${arenaBoard(rows, arenaMode, min)}
-      <p class="ui-muted ui-small">Ranked by profit per bet after costs. Same-size paper bets, never real money. ${arenaMode === "test" && luck
-        ? `Luck bar: a tier needs t ≥ ${esc(luck.t_bar)} over ${esc(luck.rows)} tier rows to count as more than luck. Risk bars compare each tier to the worst one.`
-        : "Live tiers get a luck check once enough bets close."} Test years and live paper are never mixed.</p>`;
+      <p class="ui-muted ui-small">Ranked by average profit per bet after fees. Same-size pretend bets, never real money. ${arenaMode === "test" && luck
+        ? `${T("luck")}: a risk level only counts as more than luck if it clears a high bar (t-score ${esc(luck.t_bar)}, because ${esc(luck.rows)} groups are tested at once). Risk bars compare each level to the worst one.`
+        : "Live risk levels get a luck check once enough bets finish."} Practice years and live results are never mixed.</p>`;
   }
 
   function renderRecord() {
@@ -496,10 +504,10 @@
     const run = data.run;
     $("banners").innerHTML = banners(data, run);
     $("run-pills").innerHTML = run
-      ? `<span class="ui-pill is-ok">📝 Paper only</span><span class="ui-pill is-info">📅 ${day(run.asOf)}</span>
-         <span class="ui-pill">model ${esc(run.modelVersion || NA)}</span>${run.health && num(run.health.tickers_checked) != null ? `<span class="ui-pill">${esc(run.health.tickers_checked)} tickers checked</span>` : ""}
+      ? `<span class="ui-pill is-ok">📝 ${T("paper", "Pretend money only")}</span><span class="ui-pill is-info">📅 ${day(run.asOf)}</span>
+         <span class="ui-pill">model ${esc(run.modelVersion || NA)}</span>${run.health && num(run.health.tickers_checked) != null ? `<span class="ui-pill">${esc(run.health.tickers_checked)} stocks checked</span>` : ""}
          ${data.sample ? `<span class="ui-pill is-warn">🧪 SAMPLE</span>` : ""}`
-      : `<span class="ui-pill is-ok">📝 Paper only</span>`;
+      : `<span class="ui-pill is-ok">📝 ${T("paper", "Pretend money only")}</span>`;
     const tickets = data.tickets || [];
     ticketsCache = tickets;
     ticketsSample = Boolean(data.sample);

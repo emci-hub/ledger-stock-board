@@ -19,7 +19,7 @@ recommendations", so Step 0 and the build ship together in this one draft PR (sa
 
 ## In scope (built)
 1. `public/kit-bridge.css` + `public/kit-bridge.js` (new). Hero, banners, cards, pills, tiles, segmented tabs, tables → kit look. Phone stacking. `kitTip()` / `kitGloss()` helpers.
-2. `public/glossary.js`: +41 page terms (words only), `tipFor(key)`, `[data-gloss]` hydration.
+2. `public/glossary.js`: +47 page terms (words only), `tipFor(key)`, `[data-gloss]` hydration.
 3. Overview (`index.html`, `overview.js`), Strategy Lab (`lab.html`, `lab.js`), Watchlist (`watchlist.html`, `watchlist.js`), Accounts + one account (`accounts.html`, `account.html`, `practice-detail.js`): kit + ⓘ tips, a few labels in plain words ("Worth now", "vs the market (SPY)", "Sell if it falls to", "Money over time").
 4. Face card (`stock.html`, `stock.js`, `stock.css`): kit cards, glowing total-rank tile, ⓘ tips.
 5. `test/kitPages.test.js`: pages load kit + glossary, board doesn't, bridge rules all scoped, every glossary key used exists.

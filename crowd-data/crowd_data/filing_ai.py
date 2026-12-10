@@ -52,10 +52,14 @@ def system_prompt(cfg: dict) -> str:
         "new_info: true only if the filing announces something NEW for this company. False for look-backs ('as "
         "previously disclosed'), boilerplate (bylaws, voting results, contract definitions such as 'cause', "
         "whistleblower carve-outs, risk-factor lists, bankruptcy-plan legal language), footnotes about old events, "
-        "and routine items.\n"
+        "and routine items. Steps in an already-disclosed process (amended bankruptcy plans, court filings, settlement "
+        "paperwork for a known lawsuit, progress updates) are not new unless the filing reveals a new outcome, such as "
+        "a plan confirmed or rejected, or a settlement amount disclosed for the first time.\n"
         f"category: one of {cats}. CEO_EXIT = the company's own top CEO leaves unexpectedly or is pushed out; a "
         "planned succession with a named successor, a division CEO, a director, or someone leaving to be CEO elsewhere "
-        "is PLANNED_SUCCESSION or OTHER_EXEC_EXIT. ROUTINE = director changes, vote results, bylaws, pay paperwork.\n"
+        "is PLANNED_SUCCESSION or OTHER_EXEC_EXIT. When the company's CEO leaves and a successor is named in the same filing, "
+        "judge the exit, not the calm wording: effective immediately or within weeks, or after weak results = CEO_EXIT; "
+        "a retirement announced many months ahead = PLANNED_SUCCESSION. ROUTINE = director changes, vote results, bylaws, pay paperwork.\n"
         "tone: clear_bad = material bad news a typical investor would sell on (e.g. guidance cut, restatement, "
         "bankruptcy filing, regulator action, CEO ousted, big lawsuit loss, new export ban hitting revenue); "
         "mild_bad = negative but minor (an officer leaves, small settlement, auditor change); neutral_or_routine; "
@@ -209,3 +213,41 @@ def gold_agreement(labels: pd.DataFrame, gold: pd.DataFrame) -> dict:
     return {"n": len(mm), "agreement": float((mm["ai_bad"] == mm["real_bad"]).mean()),
             "precision": tp / (tp + fp) if tp + fp else np.nan, "recall": tp / (tp + fn) if tp + fn else np.nan,
             "unmatched": int((~m["matched"]).sum()), "rows": m}
+
+
+def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame | None, n: int = 60,
+                 seed: int = 20261211) -> pd.DataFrame:
+    """A NEW exam: random cached 8-Ks not in the gold set, half from filings with a negative keyword hit (bad news is
+    rare) and half from the rest. Returned with a neutral excerpt (the item text, never the AI's label or quote) so
+    the hand check is blind."""
+    frames = []
+    gdays = set()
+    if gold is not None:
+        gdays = set(zip(gold["ticker"], pd.to_datetime(gold["filed"]).dt.date.astype(str)))
+    for t in tickers:
+        sc = FT.read_text_scores(root, t)
+        if sc is None or not len(sc):
+            continue
+        sc = sc[sc["rules_id"] == FT.rules_id(cfg)].copy()
+        sc["day"] = pd.to_datetime(sc["filed"]).dt.date.astype(str)
+        sc = sc[[(t, d) not in gdays for d in sc["day"]]]
+        frames.append(sc)
+    if not frames:
+        return pd.DataFrame()
+    df = pd.concat(frames, ignore_index=True)
+    neg = df[df["severity"] < 0]
+    rest = df[~(df["severity"] < 0)]
+    a = neg.sample(min(n // 2, len(neg)), random_state=seed)
+    b = rest.sample(min(n - len(a), len(rest)), random_state=seed)
+    extra = neg.drop(a.index).sample(min(n - len(a) - len(b), len(neg) - len(a)), random_state=seed)   # one side short
+    pick = pd.concat([a, b, extra])
+    out = []
+    for r in pick.sort_values(["ticker", "filed"]).itertuples(index=False):
+        docs = FT._read_cache(root, r.ticker, str(r.accession)) or []
+        text = " ".join(x for _, x in docs[:1])
+        i = text.lower().find("item ")
+        j = next((m for m in range(i + 5, min(len(text), i + 400)) if text[m:m + 1].isdigit()), -1) if i >= 0 else -1
+        start = i if j >= 0 else 0
+        out.append({"ticker": r.ticker, "filed": r.day, "items": r.items, "url": r.url,
+                    "excerpt": text[start:start + 700].strip(), "real_bad": None})
+    return pd.DataFrame(out)

@@ -107,3 +107,17 @@ def test_spill_days_excess_and_x_normal(tmp_path):
     sup = df[df["ticker"] == "SUP"].iloc[0]
     assert sup["excess_pct"] < -3 and sup["x_normal"] < -2 and sup["corr_before"] > 0.3
     assert SD.table(tmp_path, "SRC", ["2026-06-06"], ["SUP"])["note"].iloc[0] == "not a trading day in the store"
+
+
+def test_fresh_sample_is_blind_and_skips_gold_days(tmp_path):
+    c = _store(tmp_path, n=6)
+    gold = pd.DataFrame({"ticker": ["ABC"], "filed": ["2021-03-01"], "real_bad": [1]})
+    df = FA.fresh_sample(c, tmp_path, ["ABC"], gold, n=4)
+    assert len(df) == 4 and "2021-03-01" not in set(df["filed"])
+    assert set(df.columns) == {"ticker", "filed", "items", "url", "excerpt", "real_bad"}       # no AI label shown
+    assert df["real_bad"].isna().all()
+
+
+def test_prompt_treats_process_updates_as_old_news():
+    p = FA.system_prompt(CFG).lower()
+    assert "already-disclosed process" in p and "judge the exit" in p

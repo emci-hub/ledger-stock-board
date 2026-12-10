@@ -90,8 +90,8 @@ def cmd_text_check(cfg, a):
     print(f"wrote {rep / 'text_check.md'} ({len(rows)} rows)")
 
 
-def _gold(cfg):
-    path = Path(__file__).resolve().parent.parent / FA.settings(cfg)["gold_file"]
+def _gold(cfg, override=None):
+    path = Path(override) if override else Path(__file__).resolve().parent.parent / FA.settings(cfg)["gold_file"]
     return pd.read_csv(path, dtype={"items": str}) if path.exists() else None
 
 
@@ -101,11 +101,11 @@ def cmd_filing_ai(cfg, a):
     root = data_root(cfg)
     names = a.tickers or DR.settings(cfg)["tickers"]
     call = FA.make_call(cfg)
-    if a.gold:
-        g = _gold(cfg)
-        names = sorted(set(g["ticker"])) if g is not None else names
+    g = _gold(cfg, a.gold_file) if (a.gold or a.gold_file) else None
+    if g is not None:
+        names = sorted(set(g["ticker"]))
     t0 = time.monotonic()
-    out = FA.label(cfg, root, call, names, a.limit, gold=_gold(cfg) if a.gold else None)
+    out = FA.label(cfg, root, call, names, a.limit, gold=g)
     n = sum(v["labelled"] for v in out.values())
     chars = sum(v["chars"] for v in out.values())
     print(f"done in {time.monotonic() - t0:.0f}s: {n} filings labelled, ~{chars / 4 / 1e6:.2f}M input tokens "
@@ -114,9 +114,10 @@ def cmd_filing_ai(cfg, a):
 
 def cmd_filing_ai_check(cfg, a):
     root = data_root(cfg)
-    g = _gold(cfg)
+    g = _gold(cfg, a.gold_file)
     if g is None:
         sys.exit("no gold file")
+    g = g.dropna(subset=["real_bad"]).astype({"real_bad": int})
     labs = [FA.read_labels(root, t) for t in sorted(set(g["ticker"]))]
     labs = [x for x in labs if x is not None and len(x)]
     if not labs:
@@ -135,9 +136,9 @@ def cmd_filing_ai_check(cfg, a):
     for x in r["rows"].itertuples(index=False):
         lines.append(f"| {x.ticker} | {x.filed} | {x.items} | {'bad' if x.real_bad else 'no'} | {x.tone} | "
                      f"{x.new_info} | {x.category} | {str(x.quote).replace('|', '/')[:160]} |")
-    (rep / "filing_ai_check.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (rep / (Path(a.gold_file).stem + "_check.md" if a.gold_file else "filing_ai_check.md")).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(lines[2])
-    print(f"wrote {rep / 'filing_ai_check.md'}")
+    print("wrote the check table under reports/")
 
 
 def cmd_spill_days(cfg, a):
@@ -163,6 +164,22 @@ def cmd_spill_days(cfg, a):
     out = rep / f"spill_days_{a.source}.md"
     out.write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote {out}")
+
+
+def cmd_filing_ai_sheet(cfg, a):
+    """Blind fresh exam: random cached 8-Ks outside the gold set -> reports/fresh_gold.csv (fill real_bad 1/0) and a
+    readable reports/fresh_gold.md. Shows the filing's own item text only, never the AI's label."""
+    root = data_root(cfg)
+    names = a.tickers or DR.settings(cfg)["tickers"]
+    df = FA.fresh_sample(cfg, root, names, _gold(cfg), n=a.n)
+    rep = Path(__file__).resolve().parent / "reports"
+    rep.mkdir(exist_ok=True)
+    df.drop(columns=["excerpt"]).to_csv(rep / "fresh_gold.csv", index=False)
+    lines = ["# Fresh blind exam: is this NEW, real bad news for the company? (fill real_bad 1/0 in fresh_gold.csv)", ""]
+    for i, r in enumerate(df.itertuples(index=False), 1):
+        lines += [f"## {i}. {r.ticker} {r.filed} (items {r.items})", f"{r.url}", "", f"> {r.excerpt}", ""]
+    (rep / "fresh_gold.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"wrote reports/fresh_gold.csv + fresh_gold.md ({len(df)} filings)")
 
 
 def cmd_tables(cfg, a):
@@ -574,7 +591,12 @@ if __name__ == "__main__":
     p.add_argument("--tickers", nargs="*")
     p.add_argument("--limit", type=int, help="at most this many filings per ticker (pilot)")
     p.add_argument("--gold", action="store_true", help="only the hand-checked filings (the exam)")
-    sub.add_parser("filing-ai-check")
+    p.add_argument("--gold-file", help="another exam CSV (e.g. reports/fresh_gold.csv)")
+    p = sub.add_parser("filing-ai-check")
+    p.add_argument("--gold-file", help="another exam CSV (e.g. reports/fresh_gold.csv)")
+    p = sub.add_parser("filing-ai-sheet")
+    p.add_argument("--tickers", nargs="*")
+    p.add_argument("--n", type=int, default=60)
     p = sub.add_parser("spill-days")
     p.add_argument("--source", required=True)
     p.add_argument("--days", nargs="+", required=True, help="YYYY-MM-DD event days")
@@ -597,6 +619,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

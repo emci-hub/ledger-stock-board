@@ -6,7 +6,8 @@
     python crowd-data/lab.py run [ideas...]   score ideas (default: all) -> reports/lab_results.md, lab_log.csv
     python crowd-data/lab.py run --final ...  ONE look at the test years for the ideas that cleared the bar
     python crowd-data/lab.py need --wide      which wide names still need data, and the fetch commands for them
-    python crowd-data/lab.py build --wide     rows for the dev names + lab.wide_tickers that have data (slow)
+    python crowd-data/lab.py build --wide     rows for the dev names + the wide stage's names that have data
+    python crowd-data/lab.py clean --wide     delete the wide stage's raw files (keeps the lab rows; refetch to undo)
 """
 import argparse
 import sys
@@ -26,12 +27,37 @@ def has_data(root, t):
         (root / "store" / "options").glob(f"*/{t}/*.parquet"))
 
 
+def wide_names(cfg):
+    L = cfg["lab"]
+    st = L.get("wide_stage")
+    names = L["wide_stages"][st] if st is not None else L["wide_tickers"]
+    return [t for t in names if t in set(L["wide_tickers"])]
+
+
+def clean_wide(cfg, root):
+    """Delete the wide stage's raw store files. Never a watch-list name's. Returns (files, bytes)."""
+    watch = set(pd.read_parquet(root / "store" / "tickers.parquet")["ticker"])
+    freed, n = 0, 0
+    for t in wide_names(cfg):
+        if t in watch:
+            continue
+        files = [root / "store" / d / f"{t}.parquet" for d in ("stocks", "earnings")]
+        files += list((root / "store" / "options").glob(f"*/{t}/*.parquet"))
+        files += list((root / "store" / "stocks_backup").glob(f"*/{t}.parquet"))
+        for f in files:
+            if f.exists():
+                freed += f.stat().st_size
+                f.unlink()
+                n += 1
+    return n, freed
+
+
 def tickers_for(cfg, root, all_, wide=False):
     tiers = pd.read_parquet(root / "store" / "tickers.parquet")
     full = list(tiers[tiers["tier"] == "FULL"]["ticker"])
     if wide:                      # research names: no tier table, so "has stock prices and options" is the gate
         base = full if all_ else [t for t in cfg["lab"]["dev_tickers"] if t in full]
-        extra = [t for t in cfg["lab"]["wide_tickers"] if t not in base and has_data(root, t)]
+        extra = [t for t in wide_names(cfg) if t not in base and has_data(root, t)]
         return base + extra
     if all_:
         return full
@@ -44,7 +70,7 @@ def tickers_for(cfg, root, all_, wide=False):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["build", "list", "run", "need"])
+    ap.add_argument("cmd", choices=["build", "list", "run", "need", "clean"])
     ap.add_argument("ideas", nargs="*")
     ap.add_argument("--all", action="store_true", help="every FULL ticker, not the dev sample")
     ap.add_argument("--final", action="store_true", help="also open the test years (never the holdout)")
@@ -57,9 +83,14 @@ def main():
             print(f"{n}: {e['why']}")
         return
     root = data_root(cfg)
+    if a.cmd == "clean":
+        n, freed = clean_wide(cfg, root)
+        print(f"deleted {n} files, {freed / 1e6:.0f} MB freed. The lab rows in data\\lab stay; refetch to rebuild.")
+        return
     if a.cmd == "need":
-        miss = [t for t in cfg["lab"]["wide_tickers"] if not has_data(root, t)]
-        print(f"{len(cfg['lab']['wide_tickers']) - len(miss)} of {len(cfg['lab']['wide_tickers'])} wide names have data.")
+        names = wide_names(cfg)
+        miss = [t for t in names if not has_data(root, t)]
+        print(f"{len(names) - len(miss)} of {len(names)} wide names (stage {cfg['lab'].get('wide_stage')}) have data.")
         if miss:
             j = " ".join(miss)
             print("Fetch the rest once (local dolt clones; no Twelve Data credits). One per line in PowerShell:")

@@ -345,6 +345,11 @@ lab:                            # the lab (crowd-data/lab.py): quick tries on a 
                  CRWD, PANW, ZS, NET, DDOG, SNOW, MDB, OKTA, TEAM, WDAY, INTU, IBM, CSCO, TXN, ADI, NXPI, ON,
                  MCHP, ENPH, FSLR, PLUG, MARA, RIOT, CCL, RCL, NCLH, DAL, UAL, AAL, LUV, MGM, WYNN, LVS, DKNG,
                  CHWY, ETSY, EBAY, BKNG, EXPE, MAR, CMG, LULU, TJX, DG, DLTR, FCX, NEM, CLF, AA, JD, PDD, GME, AMC]
+  wide_stage: 1                 # lab.py --wide uses only this stage's names (null = the whole wide list)
+  wide_stages:                  # staged, so a small test decides whether the big one is worth the time and disk
+    1: [DIA, XLF, XLE, XLK, XLV, XLI, SMH, XBI, GLD, TLT, EEM, KRE,
+        JPM, BAC, GS, V, MA, UNH, JNJ, PFE, LLY, ABBV, XOM, CVX, WMT, COST, HD, NKE, MCD, KO, DIS, BA, CAT, GE,
+        F, GM, UBER, COIN, CRWD, PANW]
   expiries:                     # lab.py --expiry NAME: which straddles (days to expiry) and how long they're held.
     short: {min_dte: 7, max_dte: 14, target_dte: 10, horizon: 3}    # weeklies; held 3 trading days
     medium: {min_dte: 25, max_dte: 45, target_dte: 35, horizon: 10} # the default (same as vol_target)

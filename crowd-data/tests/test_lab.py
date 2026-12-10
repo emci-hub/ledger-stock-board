@@ -91,10 +91,17 @@ def test_wide_names_stay_out_of_the_watch_list_and_need_data(tmp_path):
     spec.loader.exec_module(cli)
     (tmp_path / "store" / "stocks").mkdir(parents=True)
     pd.DataFrame({"ticker": ["SPY"], "tier": ["FULL"]}).to_parquet(tmp_path / "store" / "tickers.parquet")
-    w = CFG["lab"]["wide_tickers"][:2]
+    assert set(cli.wide_names(CFG)) <= wide and len(cli.wide_names(CFG)) == 40   # stage 1 only
+    w = cli.wide_names(CFG)[:2]
     for t in w:
         (tmp_path / "store" / "stocks" / f"{t}.parquet").write_bytes(b"x")
     (tmp_path / "store" / "options" / "src" / w[0]).mkdir(parents=True)
     (tmp_path / "store" / "options" / "src" / w[0] / "2021.parquet").write_bytes(b"x")
     got = cli.tickers_for(CFG, tmp_path, False, wide=True)
     assert w[0] in got and w[1] not in got                     # no options yet = not used
+    # clean: removes the wide stage's raw files, never a watch-list name's
+    pd.DataFrame({"ticker": ["SPY", w[1]], "tier": ["FULL", "FULL"]}).to_parquet(tmp_path / "store" / "tickers.parquet")
+    n, freed = cli.clean_wide(CFG, tmp_path)
+    assert n == 2 and freed > 0                                  # w[0]'s stock file + its options file
+    assert (tmp_path / "store" / "stocks" / f"{w[1]}.parquet").exists()          # on the watch list: kept
+    assert not (tmp_path / "store" / "stocks" / f"{w[0]}.parquet").exists()

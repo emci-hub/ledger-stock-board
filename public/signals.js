@@ -79,6 +79,54 @@
     return o.basis === "strategy_direction" ? "this setup, same direction" : o.basis === "strategy" ? "this setup, both directions" : o.basis === "bucket" ? "all setups in this expiry" : "no history";
   }
 
+  /* Pick chart (dial CROWD_SIGNAL_CHART): the server sends t.view; without it the card is unchanged. */
+  const SCEN = { good: ["Good · doubles 🎯", "#22c55e"], messy: ["Messy · small win or loss", "#eab308"], bad: ["Bad · loses most", "#ef4444"] };
+  const TAGCLS = { REAL: "real", COUNTED: "counted", MARKET: "market", DATA: "flag" };
+  const VERDICT_PILL = { "passes luck check": ["is-ok", "✅ Passed luck check (test years)"], "positive, could be luck": ["is-warn", "🎲 Could still be luck"], "not paying": ["is-bad", "🧊 Not paying"] };
+  function verdictPill(v) {
+    const p = VERDICT_PILL[v] || ["is-warn", "📝 Paper only · NOT YET"];
+    return `<span class="ui-pill ${p[0]}" title="Risk-tier verdict from the pushed scoreboard">${p[1]}</span>`;
+  }
+  function scenarioWhere(key, z) {
+    if (!z) return "";
+    const call = z.side === "call";
+    if (key === "good") return `${call ? "above" : "below"} ${money(z.doubles)} by expiry, or sold at 2x sooner`;
+    if (key === "messy") return `roughly ${money(Math.min(z.strike, z.doubles))}–${money(Math.max(z.strike, z.doubles))}`;
+    return `${call ? "below" : "above"} ${money(z.strike)} (the option ends worthless)`;
+  }
+  function chartBlock(t) {
+    const v = t.view;
+    if (!v) return "";
+    const n = (t.odds && t.odds.n) || 0;
+    const legend = v.scenarios ? `<div class="sc-legend">${v.scenarios.map((b) => `<div class="sc-leg"><i style="background:${SCEN[b.key][1]}"></i>
+        <span><b>${SCEN[b.key][0]}</b><br><span class="ui-muted">${esc(scenarioWhere(b.key, v.zones))}</span></span><b>${pct(b.chance)}</b></div>`).join("")}</div>`
+      : `<div class="ui-meta">No past cases yet, so no good / messy / bad chances.</div>`;
+    const mods = (v.modifiers || []).map((m) => `<div class="sc-mod"><span class="sg ${m.sign === "+" ? "ui-gain" : m.sign === "−" ? "ui-loss" : "ui-muted"}">${esc(m.sign)}</span>
+        <span><b>${m.title === "setup" ? stratName(m.strategy) : esc(m.title)}</b> <span class="sc-tag ${TAGCLS[m.tag] || ""}">${esc(m.tag)}</span> ${esc(m.text)}</span></div>`).join("");
+    const li = (r) => `<li><span>${esc(r.icon)}</span><span>${esc(r.text)}</span></li>`;
+    return `<h4 class="sc-h">Where ${esc(t.ticker)} has to go, and how past cases ended</h4>
+      <div class="sc-wrap" data-ticket="${esc(t.id)}"></div>
+      ${v.closes && v.closes.length ? "" : `<div class="ui-meta">No price history sent with this pick yet, so only today's price is drawn.</div>`}
+      ${legend}
+      <div class="sc-note">Chances are counted from ${esc(n)} past paper cases of this setup, not a forecast. The lines are the contract math at expiry.${v.cone ? " Grey wedge: the move the options market prices in (about 2 times in 3)." : ""} Paths show which zone, not a price target.</div>
+      ${mods ? `<h4 class="sc-h">What moved this pick</h4><div class="sc-mods">${mods}</div>` : ""}
+      <h4 class="sc-h">Pros and cons</h4>
+      <div class="sc-pc"><div class="ui-card sc-pc-box"><h4 class="ui-gain">👍 Pros</h4><ul>${(v.pros || []).map(li).join("") || "<li><span></span><span class='ui-muted'>None from the numbers.</span></li>"}</ul></div>
+        <div class="ui-card sc-pc-box"><h4 class="ui-loss">👎 Cons</h4><ul>${(v.cons || []).map(li).join("")}</ul></div></div>`;
+  }
+  const viewById = new Map();
+  function drawCharts() {
+    if (typeof window.drawSignalChart !== "function") return;
+    document.querySelectorAll(".sc-wrap[data-ticket]").forEach((w) => {
+      const v = viewById.get(w.dataset.ticket);
+      w.innerHTML = "";
+      const svg = v && window.drawSignalChart(v, w.clientWidth);
+      if (svg) w.appendChild(svg);
+    });
+  }
+  let resizeTimer = null;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawCharts, 120); });
+
   function card(t, sample) {
     const c = t.contract || {};
     const k = t.checker || {};
@@ -100,10 +148,13 @@
             ${p.label ? `<span class="ui-pill" title="How much it usually moves">${p.label === "Mover" ? "⚡" : "🌊"} ${esc(p.label)}</span>` : ""}
             ${t.judge && t.judge.conflict ? `<span class="ui-pill is-warn" title="Another specialist pointed the other way">⚠ conflict</span>` : ""}
             ${t.risk_tier ? `<span class="ui-pill" title="Risk tier (paper bet)">${TIER_ICON[t.risk_tier] || ""} ${esc(t.risk_tier)} risk</span>` : ""}
+            ${t.view ? verdictPill(t.view.verdict) : ""}
           </div>
         </div>
       </div>
       <div class="ui-meta">${stratName(t.strategy)} ${claudeTag(t.strategy)} · signal ${esc(t.signal_date)}</div>
+      ${chartBlock(t)}
+      ${t.view ? `<hr class="ui-divider">` : ""}
       ${odds}
       <hr class="ui-divider">
       <div class="sig-contract">${c.strike != null
@@ -462,6 +513,9 @@
     $("picks").innerHTML = picks.length ? picks.map((t) => card(t, data.sample)).join("")
       : `<div class="ui-empty"><b>NO TRADE ${run ? "today" : "yet"}.</b>${run && run.health && run.health.pause && run.health.pause.paused ? "Picks are paused; see the banner above." : "Nothing cleared the bar."}</div>`;
     $("others").innerHTML = othersRows(others);
+    viewById.clear();
+    picks.forEach((t) => { if (t.view) viewById.set(t.id, t.view); });
+    drawCharts();
     renderRecord();
   }
 

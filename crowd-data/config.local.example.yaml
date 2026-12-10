@@ -53,3 +53,6 @@ signals:
 # premium_test:
 #   enabled: true                 # paper-only spread-selling backtest (reports/premium_test.md); splits by
 #                                 # cheap/rich when vol_target is on too
+# timing_chooser:
+#   enabled: true                 # gauge picks straddle / call-put / sell spread / sit out (reports/timing_chooser.md);
+#                                 # needs vol_target and premium_test on

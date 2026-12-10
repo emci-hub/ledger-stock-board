@@ -213,7 +213,7 @@ labels:
     dte_30_45: {min_dte: 30, max_dte: 45}
 
 trial_settings:                 # what the settings id (reports/trial_log.csv, coach "Round settings") hashes.
-  sections: [training, strategies, labels, split, model, features, data_check, signals, checks, move_model, vol_target, premium_test]
+  sections: [training, strategies, labels, split, model, features, data_check, signals, checks, move_model, vol_target, premium_test, timing_chooser]
   skip: [signals.push]          # machine/target details that never change a result
 
 split:
@@ -308,6 +308,14 @@ premium_test:                   # dial (default off; edge-reset chunk D): define
   take_profit_pct: 50           # close when the profit reaches this % of the credit
   stop_loss_multiple: 2.0       # close when the loss reaches this many times the credit
   timeout_fraction_of_dte: 0.5  # time-out at half the days to expiry, like the labels
+
+timing_chooser:                 # dial (default off; edge-reset chunk E, emci 2026-12-10): the cheap/rich gauge picks
+  enabled: false                #   the play per ticker-day (crowd_data/timing.py -> reports/timing_chooser.md):
+  cheap_min_gap: 0.0            #   gap above this = cheap (buy: call/put with a setup, else long straddle)
+  rich_max_gap: 0.0             #   gap below this = expensive (sell the spread below); between = sit out
+  signal_bucket: dte_30_45      # which label bucket the call/put returns come from
+  rich_structure: iron_condor   # premium_test structure used when expensive
+                                # Needs vol_target on (and premium_test for the sell side). Paper backtest only.
 
 thetadata:                      # free EOD options through the Theta Terminal on the PC (fetch.py thetadata)
   url: "http://127.0.0.1:25503/v3/option/history/eod"

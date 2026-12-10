@@ -91,6 +91,21 @@ cheap/rich call when both dials are on.
   `tests/test_premium_test.py` (new).
 - **emci checks after merge:** dial on, `train.py`, paste `premium_test.md` (coach round 6 = B + C + D together).
 
+## Chunk E [Opus]: timing chooser (added 2026-12-10 at emci's ask, same PR)
+- **emci:** "know when to straddle or when's best time to call and put ... only when the gauge says options are
+  cheap and worth it."
+- **In scope:** dial `timing_chooser` {enabled: false, cheap_min_gap, rich_max_gap, signal_bucket, rich_structure}.
+  Per ticker-day from the vol-target gauge: cheap + a rule signal = call/put (its labelled return); cheap + no
+  signal = long straddle; rich = the premium test's spread opened that day; else sit out. Each play is compared
+  with doing it every day; overlap t and the pre-registered bar. `reports/timing_chooser.md` + scoreboard block
+  `timing_chooser` (plain words, `cleared` = plays that clear the bar AND beat every day).
+- **Not in scope:** any ticket, pick or card change. Showing the plain words on the /signals pick card waits until
+  a play is in `cleared` (UI thread, Later).
+- **Done check:** a hand-made day of each kind gets the right play and return; missing inputs = no return, never
+  guessed; a planted pattern makes the straddle row beat every day; dial off = no file, no block.
+- **Files:** `crowd_data/timing.py` (new), `train.py`, `config.yaml`, `config.local.example.yaml`,
+  `tests/test_timing.py` (new).
+
 ## Not chunks (from the doc, on purpose)
 - Grow the sample: add liquid names / ETFs to `tickers` in `config.local.yaml` (no code) and keep the daily paper
   run going. Listed in HANDOFF for emci.

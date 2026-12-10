@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/ui-kit.css">
 <script src="/site-nav.js" defer></script>
+<script src="/glossary.js" defer></script>
 <script src="/signal-chart.js" defer></script>
 <script src="/signals.js" defer></script>
 <style>
@@ -72,6 +73,11 @@
   .sc-leg i{width:12px;height:12px;border-radius:3px;display:inline-block;}
   .sc-leg b{font-family:var(--ui-mono);}
   .sc-note{font-size:var(--ui-fs-xs);color:var(--muted);margin-top:8px;line-height:1.45;}
+  .sig-grades{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));}
+  .sig-grade{display:grid;gap:2px;padding:10px 12px;border-radius:var(--ui-radius-sm);background:rgba(255,255,255,.03);border:1px solid var(--line-soft);}
+  .sig-grade small{font-size:var(--ui-fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;}
+  .sig-grade b{color:var(--ink-bright);font-size:var(--ui-fs-md);}
+  .sig-grade span{font-size:var(--ui-fs-xs);color:var(--muted);}
   h4.sc-h{margin:14px 0 6px;font-size:var(--ui-fs-xs);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
   .sc-mods{display:grid;gap:8px;}
   .sc-mod{display:grid;grid-template-columns:22px 1fr;gap:8px;font-size:var(--ui-fs-sm);line-height:1.4;}
@@ -102,7 +108,7 @@
   <header class="ui-hero">
     <span class="ui-kicker">Crowd Signal desk · owner only</span>
     <h1 class="ui-title">Signals</h1>
-    <p class="ui-sub"><strong>Paper only.</strong> Nothing here places a trade. Every number comes from stored quotes and counted past cases; anything missing says "unavailable".</p>
+    <p class="ui-sub"><strong>Pretend money only.</strong> Nothing here buys or sells anything. These are option bets: a <b>CALL</b> bets a stock goes up, a <b>PUT</b> bets it goes down, and each one has an end date. Every number comes from real prices and counted past cases; anything missing says "unavailable". Tap any <span class="ui-tip" aria-hidden="true">ⓘ</span> for the trader's word.</p>
     <div id="run-pills" class="ui-row-wrap"></div>
   </header>
 
@@ -110,13 +116,13 @@
 
   <section class="ui-section" aria-labelledby="h-picks">
     <div class="ui-section-head"><h2 id="h-picks">🎯 Today's picks <span id="picks-count" class="ui-count"></span></h2></div>
-    <p class="ui-section-sub">One per ticker at most: the ticket with the best expected profit after costs. No pick means NO TRADE.</p>
+    <p class="ui-section-sub">At most one bet per stock: the one whose past look-alikes made the most after fees. No pick means it sat the day out.</p>
     <div id="picks" class="ui-grid"></div>
   </section>
 
   <section class="ui-section" aria-labelledby="h-others">
     <div class="ui-section-head"><h2 id="h-others">👀 Not picked today <span id="others-count" class="ui-count"></span></h2></div>
-    <p class="ui-section-sub">Every signal is kept and graded as a shadow trade, so we can see whether the judge was right to skip it.</p>
+    <p class="ui-section-sub">Skipped ideas are still followed with pretend money, so we can see whether skipping them was right.</p>
     <div id="others"></div>
   </section>
 
@@ -125,7 +131,7 @@
       <h2 id="h-arena">🏟 Risk tier arena</h2>
       <div id="arena-controls" class="arena-controls"></div>
     </div>
-    <p class="ui-section-sub">Same signals, four paper bets. 🛡 Low, ⚖️ Medium and 🎲 High pick by odds. 🚀 YOLO bets every signal blind: it's the darts. A tier only earns its place if it beats YOLO.</p>
+    <p class="ui-section-sub">Same ideas, four pretend bettors. 🛡 Low, ⚖️ Medium and 🎲 High risk only bet when the past odds fit their level. 🚀 YOLO bets on everything without looking: it's throwing darts. A risk level only earns its place if it beats YOLO.</p>
     <div id="arena" class="ui-stack"></div>
   </section>
 
@@ -134,19 +140,19 @@
       <h2 id="h-record">🏆 Track record</h2>
       <div id="origin-seg" class="ui-seg" role="group" aria-label="Which record"></div>
     </div>
-    <p class="ui-section-sub">Closed tickets only, after costs. Live paper and backtest are never mixed.</p>
+    <p class="ui-section-sub">Finished bets only, after fees. Live pretend-money bets and practice years are never mixed.</p>
     <div id="record" class="ui-stack"></div>
   </section>
 
   <section class="ui-section" aria-labelledby="h-board">
-    <div class="ui-section-head"><h2 id="h-board">🤖 Model scoreboard</h2></div>
-    <p class="ui-section-sub">Each specialist: its job, what it covers, how it did on unseen test years, and how it is doing live. Test and live are never mixed.</p>
+    <div class="ui-section-head"><h2 id="h-board">🤖 Bot report cards</h2></div>
+    <p class="ui-section-sub">Each specialist is a bot with one job. Here is what it does, how it did on practice years it never studied, and how it is doing live. The two are never mixed.</p>
     <div id="scoreboard" class="ui-stack"></div>
   </section>
 
   <section class="ui-section" aria-labelledby="h-honest">
     <div class="ui-section-head"><h2 id="h-honest">🧭 Honesty check</h2></div>
-    <p class="ui-section-sub">When a ticket says X%, it should happen about X% of the time. Bars that line up = honest odds.</p>
+    <p class="ui-section-sub">When a pick says "30% chance", it should come true about 30 times in 100. When the two bars match, the chances are honest.</p>
     <div id="honesty" class="sig-cols"></div>
   </section>
 

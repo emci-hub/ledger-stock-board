@@ -25,9 +25,11 @@ def strategy_job(name: str) -> str:
 
 
 def specialist_job(bucket: dict, labels_cfg: dict) -> str:
-    return (f"Buys the option {bucket['min_dte']}-{bucket['max_dte']} days to expiry nearest the money on each rule "
-            f"signal. Sells at {labels_cfg['target_multiple']:g}x, stops at {labels_cfg['stop_multiple']:g}x, "
-            f"times out at {labels_cfg['timeout_fraction_of_dte']:.0%} of the days left. Paper only.")
+    # Plain words for family readers (rule 2); every number still comes from config.
+    return (f"Each time one of its rules fires, it buys the option that ends in {bucket['min_dte']}-{bucket['max_dte']} days "
+            f"with a target price closest to today's stock price. It takes the win when the option is worth "
+            f"{labels_cfg['target_multiple']:g}x what it cost, cuts the loss at {labels_cfg['stop_multiple']:g}x, "
+            f"and gives up once {labels_cfg['timeout_fraction_of_dte']:.0%} of the time left is used. Pretend money only.")
 
 
 def _clean(d: dict) -> dict:

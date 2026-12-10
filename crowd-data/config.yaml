@@ -703,3 +703,24 @@ driver_lab:
       SUPPLY_CHAIN: NEWS
       OTHER: NEWS
       NOT_NEWS: null              # market recaps, listicles: no event
+  dip_test:                       # PREREGISTRATION.md dated entry E2 (2026-12-10, emci yes 13:57Z). FROZEN: do not edit.
+    enabled: false                # dial: python crowd-data/driver_lab.py dip-test
+    rules_id: fe1ae86d65          # keyword rules the events must be scored with (PR #75 ec22ba3)
+    max_severity: -2              # event = 8-K with keyword severity <= this
+    horizons: [5, 20]             # 2 trials
+    cost_round_trip_pct: 0.10
+    start: "2020-01-01"
+    end: "2025-11-30"
+    holdout: ["2025-12-01", "2026-11-30"]
+    min_years: 3
+    groups: [map, story, rocket_watch]
+    control: [JPM, BAC, WFC, C, GS, XOM, CVX, COP, OXY, SLB, PG, KO, PEP, WMT, COST, JNJ, PFE, MRK, UNH, ABBV,
+              CAT, BA, GE, HON, DE, HD, LOW, TGT, NKE, MCD]
+    exclude: [NVDA, AMD, MSFT, MU, AVGO, JPM, XOM]   # discovery names
+    t_bar: 3.0
+    min_independent_bets: 400
+    placebo_runs: 1000
+    bootstrap_draws: 2000
+    seed: 20261210
+    dsr_min: 0.95
+    kill_upper_pct: 0.20

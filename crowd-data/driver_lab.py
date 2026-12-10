@@ -8,6 +8,8 @@
     python crowd-data/driver_lab.py news-fetch                           Alpha Vantage headlines (dial driver_lab.news_ai.enabled)
     python crowd-data/driver_lab.py news-tag [--limit 20]                one Claude model tags each headline (same dial)
     python crowd-data/driver_lab.py news-check                           hand-check sample / agreement (reports/news_check.csv)
+    python crowd-data/driver_lab.py dip-test --list                      E2 test universe (PREREGISTRATION E2) + fetch commands
+    python crowd-data/driver_lab.py dip-test [--open-holdout]            run E2 ONCE (dial driver_lab.dip_test.enabled)
     python crowd-data/driver_lab.py tag [--refreeze]                     driver tags per ticker-day + report
                                                                          (dial driver_lab.classifier.enabled)
 
@@ -25,7 +27,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT  # noqa: E402
-from crowd_data import news_ai as NA, policy as PO, relations as RL  # noqa: E402
+from crowd_data import dip_test as DT, news_ai as NA, policy as PO, relations as RL  # noqa: E402
 from crowd_data import mini_regime as MR  # noqa: E402
 from crowd_data.clean_options import read_options  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
@@ -145,6 +147,88 @@ def cmd_news_check(cfg, a):
     p.parent.mkdir(parents=True, exist_ok=True)
     NA.check_sample(tg, nw, NA.settings(cfg)["check_sample"]).to_csv(p, index=False)
     print(f"wrote {p}: fill human_type / human_direction, then run news-check again")
+
+
+def cmd_dip_test(cfg, a):
+    from crowd_data.tickers import build_ticker_table
+    S = DT.settings(cfg)
+    names = DT.universe(cfg, build_ticker_table(cfg)[0])
+    if a.list:
+        print(f"E2 universe ({len(names)} names before data checks):", " ".join(names))
+        print("PowerShell, one per line:")
+        print("python crowd-data\\fetch.py stocks --tickers " + " ".join(names + ["SPY", "SMH", "QQQ"]))
+        print("python crowd-data\\fetch_filings.py --tickers " + " ".join(names))
+        print("python crowd-data\\driver_lab.py text --tickers " + " ".join(names))
+        return
+    need(cfg, "driver_lab.dip_test.enabled")
+    root = data_root(cfg)
+    store, rep = root / "store", root / "reports"
+    rep.mkdir(parents=True, exist_ok=True)
+    log_p = rep / "edge_trial_log.csv"
+    if log_p.exists() and not a.open_holdout:
+        done = pd.read_csv(log_p)
+        if (done.get("family", pd.Series(dtype=str)).astype(str).str.startswith("E2")).any():
+            sys.exit("E2 has already been run once (reports/edge_trial_log.csv). The entry says ONCE: not re-running.")
+    lo, hi = (S["holdout"] if a.open_holdout else (S["start"], S["end"]))
+
+    def close(t):
+        p = store / "stocks" / f"{t}.parquet"
+        if not p.exists():
+            return None
+        s = pd.read_parquet(p)
+        return pd.Series(s["adj_close"].astype("float64").values, index=pd.to_datetime(s["date"])).sort_index()
+    bench = {k: close(k) for k in ("SPY", "SMH", "QQQ")}
+    if bench["SPY"] is None:
+        sys.exit("SPY prices missing from the store")
+    bench = {k: v for k, v in bench.items() if v is not None}
+    used, dropped, px_by, ev_by = [], [], {}, {}
+    for t in names:
+        px = close(t)
+        txt = FT.read_text_scores(root, t)
+        fil = read_filings(root, t)
+        if px is None:
+            dropped.append(f"{t}: no stock prices"); continue  # noqa: E702
+        px = px[(px.index >= pd.Timestamp(lo) - pd.Timedelta(days=40)) & (px.index <= pd.Timestamp(hi) + pd.Timedelta(days=40))]
+        if not a.open_holdout and (px.index.max() - px.index.min()).days < 365 * S["min_years"]:
+            dropped.append(f"{t}: under {S['min_years']} years of prices"); continue  # noqa: E702
+        if fil is None or not fil["form"].astype(str).str.upper().isin(["8-K", "8-K/A"]).any():
+            dropped.append(f"{t}: no 8-K filings (foreign filer or not fetched)"); continue  # noqa: E702
+        if txt is None or not (txt["rules_id"] == S["rules_id"]).any():
+            dropped.append(f"{t}: 8-Ks not scored with rules {S['rules_id']} (run driver_lab.py text)"); continue  # noqa: E702
+        d0 = [i for i in DT.events(txt, px.index, cfg) if pd.Timestamp(lo) <= px.index[i] <= pd.Timestamp(hi)]
+        used.append(t)
+        px_by[t], ev_by[t] = px, d0
+    eff, rho = DT.effective_names(px_by, bench["SPY"])
+    lines = [f"# E2: bad-news 8-K dip, then recovery? ({'HOLDOUT' if a.open_holdout else 'test years'})", "",
+             f"Run {calgary()} (Calgary). PREREGISTRATION.md entry E2 (2026-12-10), rules_id {S['rules_id']}. "
+             f"Period {lo}..{hi}. Paper research only, not financial advice. Shares, stock minus SPY minus "
+             f"{S['cost_round_trip_pct']}% cost. Survivor-selected universe (today's lists).",
+             f"Names used {len(used)} of {len(names)}; average pairwise correlation {rho:.2f}; effective names {eff:.1f}.", ""]
+    rows = []
+    for H in S["horizons"]:
+        tr = pd.concat([DT.trades(t, px_by[t], bench, ev_by[t], H, cfg) for t in used], ignore_index=True) \
+            if used else pd.DataFrame()
+        trials = DT.count_trials(cfg, root) + (0 if a.open_holdout else len(S["horizons"]))
+        counts = tr.groupby("ticker").size().to_dict() if len(tr) else {}
+        plac = DT.placebo(px_by, bench, counts, H, cfg, S["placebo_runs"], S["seed"] + H) if counts else np.array([])
+        r = DT.evaluate(tr, cfg, trials, plac, eff)
+        rows.append({"family": f"E2-{H}", "H": H, **{k: v for k, v in r.items() if k not in ("years", "fails")},
+                     "years": r.get("years"), "fails": "; ".join(r.get("fails", []))})
+        if len(tr):
+            tr.to_csv(rep / f"e2_trades_H{H}{'_holdout' if a.open_holdout else ''}.csv", index=False)
+    cols = ["family", "n", "names", "mean_net_pct", "t_month", "ci95", "independent_bets", "mde_pct", "placebo_pct",
+            "years_positive", "mean_wo_top5", "dsr", "alpha_pct", "alpha_t", "bull_run_artifact", "trials_counted",
+            "verdict"]
+    lines += [md_table(rows, cols), "", "Per year (mean net %):"]
+    lines += [f"- {r['family']}: {r.get('years')}" for r in rows]
+    lines += ["", "Why not a candidate:"] + [f"- {r['family']}: {r['fails'] or 'passes every check'}" for r in rows]
+    lines += ["", "Dropped names:"] + ([f"- {d}" for d in dropped] or ["- none"])
+    (rep / f"e2_report{'_holdout' if a.open_holdout else ''}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if not a.open_holdout:
+        new = pd.DataFrame([{"date": calgary(), "family": r["family"], "horizon": r["H"], "universe": f"E2 {len(used)} names",
+                             "settings": S["rules_id"], "verdict": r["verdict"]} for r in rows])
+        new.to_csv(log_p, mode="a", header=not log_p.exists(), index=False)
+    print("\n".join(lines))
 
 
 def _rets(store: Path, t: str) -> pd.Series | None:
@@ -397,10 +481,13 @@ if __name__ == "__main__":
     p.add_argument("--tickers", nargs="*")
     p.add_argument("--limit", type=int, help="at most this many headlines per ticker (pilot)")
     sub.add_parser("news-check")
+    p = sub.add_parser("dip-test")
+    p.add_argument("--list", action="store_true", help="print the E2 universe and the fetch commands")
+    p.add_argument("--open-holdout", action="store_true", help="read the locked holdout year (once, after the bar is met)")
     p = sub.add_parser("tag")
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
     {"text": cmd_text, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
-     "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
+     "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

@@ -8,7 +8,8 @@ Every dated event that free data can give is placed on its Day 0 (the first sess
   LATE_FILING: NT 10-Q / NT 10-K (SEC Rule 12b-25), first open after acceptance
 Then, for days -5..+20 around Day 0: |abnormal move| (stock minus SPY, %) divided by the ticker's average QUIET-day
 |abnormal move| (1.0 = a normal day), cumulative abnormal return, and ATM IV / pre-event IV. "Back to normal" =
-the first day from which the average curve stays within normal_ratio for normal_run days. Other events can overlap
+the first day from which the average curve stays within normal_ratio for normal_run days. IV is back to normal
+when it is within iv_normal of its pre-event level in EITHER direction (an IV crush that stays down is not normal). Other events can overlap
 a window (that is noted, not removed). Not available on free data yet: product launches, index adds, deal rumours.
 """
 from __future__ import annotations
@@ -143,7 +144,7 @@ def summarize(allpaths: pd.DataFrame, cfg: dict) -> tuple[pd.DataFrame, pd.DataF
                      "days_to_normal_move": back_to_normal(c["abs_ratio"], D["normal_ratio"], D["normal_run"])
                      if n >= D["min_events"] else np.nan,
                      "iv_day0_vs_before": round(float(day0["iv_ratio"].mean()), 3) if day0["iv_ratio"].notna().any() else np.nan,
-                     "days_to_normal_iv": back_to_normal(c["iv_ratio"], D["iv_normal"], D["normal_run"])
+                     "days_to_normal_iv": back_to_normal((c["iv_ratio"] - 1).abs() + 1, D["iv_normal"], D["normal_run"])
                      if n >= D["min_events"] and c["iv_ratio"].notna().any() else np.nan,
                      "median_car_5d": round(float(five["car"].median()), 2),
                      "median_abs_car_20d": round(float(end["car"].abs().median()), 2),

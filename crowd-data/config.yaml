@@ -470,7 +470,7 @@ driver_lab:
     baseline_skip: [-10, -6]      # IV baseline = average ATM IV over these days before day 0
     normal_ratio: 1.2             # "back to normal" = |abnormal move| <= this x the ticker's median QUIET-day move...
     normal_run: 3                 #   ...for this many days in a row (on the average curve)
-    iv_normal: 1.05               # IV back to normal = IV / pre-event IV <= this
+    iv_normal: 1.05               # IV back to normal = IV / pre-event IV within this factor (up or down)
     min_events: 5                 # event types with fewer events: listed, curve not drawn
     eightk_types:                 # 8-K item -> event type (the first match wins, in this order)
       "4.02": RESTATEMENT

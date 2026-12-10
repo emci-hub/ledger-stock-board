@@ -42,6 +42,8 @@ def test_paths_and_back_to_normal_by_hand():
     assert s.loc[0, "abs_ratio"] == 8.0 and s.loc[2, "car"] == pytest.approx(14.0)
     assert s.loc[-1, "iv_ratio"] == pytest.approx(1.3) and s.loc[0, "iv_ratio"] == pytest.approx(1.0)
     assert ED.back_to_normal(s["abs_ratio"], 1.2, 3) == 3.0
+    crushed = pd.Series([0.8] * 10 + [1.0] * 5, index=range(15))
+    assert ED.back_to_normal((crushed - 1).abs() + 1, 1.05, 3) == 10.0   # a crush is not "normal" until it recovers
     cfg2 = {**cfg, "driver_lab": {**cfg["driver_lab"], "decay": {**cfg["driver_lab"]["decay"], "min_events": 1}}}
     summ, curve = ED.summarize(p, cfg2)
     r = summ.iloc[0]

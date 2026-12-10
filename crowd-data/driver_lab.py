@@ -114,7 +114,8 @@ def cmd_filing_ai(cfg, a):
     if g is not None:
         names = sorted(set(g["ticker"]))
     t0 = time.monotonic()
-    out = FA.label(cfg, root, call, names, a.limit, gold=g, start=a.start, end=a.end)
+    critic = FA.make_critic_call(cfg) if FA.critic_on(cfg) else None
+    out = FA.label(cfg, root, call, names, a.limit, gold=g, start=a.start, end=a.end, critic=critic)
     n = sum(v["labelled"] for v in out.values())
     chars = sum(v["chars"] for v in out.values())
     tin = sum(v.get("in_tokens", 0) for v in out.values())
@@ -152,6 +153,7 @@ def cmd_filing_ai_check(cfg, a):
              f"recall {pct(r['recall'])} (need {G.get('min_recall', 0.8):.0%}); agreement {pct(r['agreement'])} "
              f"(reported only).{bur} {'PASS' if gt['pass'] else 'NOT YET'}", "",
              "| ticker | filed | items | hand | AI tone | new? | category | quote |", "|---|---|---|---|---|---|---|---|"]
+    lines[3:3] = FA.exam_extras(lab, g, r) + [""]
     for x in r["rows"].itertuples(index=False):
         lines.append(f"| {x.ticker} | {x.filed} | {x.items} | {'bad' if x.real_bad else 'no'} | {x.tone} | "
                      f"{x.new_info} | {x.category} | {str(x.quote).replace('|', '/')[:160]} |")

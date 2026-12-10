@@ -670,6 +670,14 @@ driver_lab:
       event_bins: [high]
       min_confidence: 0.7
       event_severity: -2
+    critic:                       # exam 7 design (emci 18:25Z, docs/plans/driver-lab/EXAM7-design.md); stage 1 = v5 flagger
+      enabled: false              # dial: stage-1 positives go through code pre-filters, then a defence-role critic
+      model: null                 # null = same model as the reader
+      conf_hi: 0.8                # critic upholds at >= this = event; [conf_lo, conf_hi) = abstain (watch tier, no event)
+      conf_lo: 0.6
+      min_quote_chars: 20         # evidence quote must appear word for word in the text sent, at least this long
+      exit_items: ["5.02", "9.01", "7.01"]   # pre-filter: exit-only filings ...
+      successor_regex: "(?:appointed|named|elected|promoted)[^.]{0,120}(?:successor|to succeed|as (?:the )?(?:new )?(?:chief|president|cfo|ceo))|will succeed|has been appointed"   # ... that name a successor = watch
     gate:                         # exam gate (emci 2026-12-10): agreement % alone never passes
       min_real_bad: 20
       min_precision: 0.75         # false alarms under 1 in 4 flags

@@ -25,7 +25,8 @@ from . import filing_text as FT
 from .sources.sec_filings import read_filings
 
 COLS = ["ticker", "accession", "filed", "items", "new_info", "category", "tone", "severity", "successor_named",
-        "successor_type", "quote", "reason", "confidence", "material_negatives", "bad_severity", "chars_sent", "in_tokens", "out_tokens", "model", "prompt_id", "labelled_at"]
+        "successor_type", "quote", "reason", "confidence", "material_negatives", "bad_severity", "stage1_severity", "prefilter", "critic_verdict",
+        "veto_reason", "evidence_quote", "evidence_ok", "critic_conf", "tier", "chars_sent", "in_tokens", "out_tokens", "model", "prompt_id", "labelled_at"]
 TONES = ["clear_bad", "mild_bad", "neutral_or_routine", "good", "mixed"]
 
 
@@ -122,7 +123,12 @@ def system_prompt(cfg: dict) -> str:
 
 def prompt_id(cfg: dict) -> str:
     S = settings(cfg)
-    blob = json.dumps({"p": system_prompt(cfg), "s": schema(cfg), "m": S["model"], "c": S["max_chars"]}, sort_keys=True)
+    b = {"p": system_prompt(cfg), "s": schema(cfg), "m": S["model"], "c": S["max_chars"]}
+    if critic_on(cfg):                                  # the critic and its rule are part of the label version
+        C = S["critic"]
+        b["critic"] = {"p": critic_prompt(), "s": critic_schema(), "m": C.get("model") or S["model"],
+                       "rule": {k: C[k] for k in ("conf_hi", "conf_lo", "min_quote_chars", "exit_items", "successor_regex")}}
+    blob = json.dumps(b, sort_keys=True)
     return hashlib.sha1(blob.encode()).hexdigest()[:10]
 
 
@@ -213,6 +219,126 @@ def make_call(cfg: dict):
     return call
 
 
+# ---- exam 7 design (emci 18:25Z, docs/plans/driver-lab/EXAM7-design.md): critic pass on stage-1 positives ----
+VETOS = ["successor_named", "chosen_sale_or_exit", "known_case_or_settlement", "not_new", "not_material", "none"]
+
+
+def critic_on(cfg: dict) -> bool:
+    return bool((settings(cfg).get("critic") or {}).get("enabled"))
+
+
+def critic_schema() -> dict:
+    return {"type": "object", "additionalProperties": False,
+            "required": ["verdict", "veto_reason", "evidence_quote", "confidence", "reason"],
+            "properties": {"verdict": {"type": "string", "enum": ["uphold", "veto"]},
+                           "veto_reason": {"type": "string", "enum": VETOS},
+                           "evidence_quote": {"type": "string"},
+                           "confidence": {"type": "number"},
+                           "reason": {"type": "string"}}}
+
+
+def critic_prompt() -> str:
+    return (
+        "You are the DEFENCE in a two-step review of an SEC 8-K filing. A first reader (the prosecution) flagged it as "
+        "NEW, material bad news for the company. Your job is to test that flag against the filing text only, as an "
+        "investor reading it on the filing date. Do not use anything you know about what happened later.\n"
+        "Veto the flag when any of these is true: successor_named = the bad news is an officer exit and the filing "
+        "names the successor; chosen_sale_or_exit = the loss or charge comes from a business the company chose to sell, "
+        "exit or restructure; known_case_or_settlement = it is a step in a lawsuit, investigation, bankruptcy or "
+        "late-filing matter already known before this filing; not_new = the negative was disclosed or guided before; "
+        "not_material = a typical investor would not sell on it (ordinary decline in line with the outlook, small "
+        "margin pressure).\n"
+        "Uphold the flag when the filing carries a surprise negative: guidance cut or withdrawn, a large new charge or "
+        "write-down not from a chosen exit, material weakness or restatement, cash or debt stress, a new legal or "
+        "regulatory hit, results well below the company's own prior guide, a CEO or CFO pushed out with no successor.\n"
+        "evidence_quote: if you uphold, copy the ONE sentence from the filing that carries the surprise negative, word "
+        "for word (it is checked against the text). If you veto, copy the sentence that supports the veto.\n"
+        "confidence: 0 to 1, how sure you are of your verdict. reason: one short sentence.")
+
+
+def make_critic_call(cfg: dict):
+    """Real critic call (same key handling as make_call). critic(ticker, filed, text, stage1) -> dict or None."""
+    import anthropic
+    S, C = settings(cfg), settings(cfg)["critic"]
+    client = anthropic.Anthropic()
+    sysp, sch = critic_prompt(), critic_schema()
+    gap = 1.0 / max(1, S["max_per_second"])
+
+    def critic(ticker: str, filed: str, text: str, stage1: dict) -> dict | None:
+        time.sleep(gap)
+        s1 = {k: stage1.get(k) for k in ("category", "tone", "material_negatives", "quote", "reason")}
+        r = client.messages.create(
+            model=C.get("model") or S["model"], max_tokens=S["max_tokens"],
+            system=[{"type": "text", "text": sysp, "cache_control": {"type": "ephemeral"}}],
+            output_config={"effort": S["effort"], "format": {"type": "json_schema", "schema": sch}},
+            messages=[{"role": "user", "content": f"Company ticker: {ticker}\nFiling date: {filed}\n"
+                                                  f"Prosecution's flag: {json.dumps(s1)}\n\n{text}"}])
+        if r.stop_reason != "end_turn":
+            return None
+        out = next((b.text for b in r.content if b.type == "text"), None)
+        if not out:
+            return None
+        c = json.loads(out)
+        u = getattr(r, "usage", None)
+        if u is not None:
+            c["_in"] = int((u.input_tokens or 0) + (getattr(u, "cache_read_input_tokens", 0) or 0)
+                           + (getattr(u, "cache_creation_input_tokens", 0) or 0))
+            c["_out"] = int(u.output_tokens or 0)
+        return c
+
+    return critic
+
+
+def _norm(x: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[\u2018\u2019\u201c\u201d]", "'", str(x))).strip().lower()
+
+
+def quote_in_text(quote: str, text: str, min_chars: int = 20) -> bool:
+    """The evidence quote must appear word for word (whitespace / curly quotes normalised) in the text SENT."""
+    q = _norm(quote).strip(" .\"'")
+    return len(q) >= min_chars and q in _norm(text)
+
+
+def prefilter(items: str, stage1: dict, text: str, cfg: dict) -> str | None:
+    """Deterministic veto for safe shapes checkable by code (logged by name). None = no veto.
+    exit_with_successor: an exit-only filing (items within exit_items) whose text names a successor."""
+    C = settings(cfg)["critic"]
+    codes = {c.strip() for c in str(items or "").split(",") if c.strip()}
+    exit_only = codes and codes <= set(C["exit_items"])
+    if exit_only and str(stage1.get("category", "")).endswith(("EXIT_SURPRISE", "EXIT_PLANNED", "OTHER_EXEC_EXIT")):
+        if re.search(C["successor_regex"], text, flags=re.I):
+            return "exit_with_successor"
+    return None
+
+
+def final_severity(stage1_sev: float, items: str, stage1: dict, text: str, crit: dict | None, cfg: dict) -> dict:
+    """Stage-1 positive -> event only if no pre-filter veto, critic upholds, the evidence quote is verbatim in the
+    text, and critic confidence >= hi; confidence in [lo, hi) = abstain (watch tier, no event). Precision over recall."""
+    C = settings(cfg)["critic"]
+    out = {"prefilter": None, "critic_verdict": None, "veto_reason": None, "evidence_quote": None,
+           "evidence_ok": None, "critic_conf": None, "tier": None, "severity": stage1_sev}
+    if not (stage1_sev == stage1_sev and stage1_sev < 0):
+        return out
+    pf = prefilter(items, stage1, text, cfg)
+    if pf:
+        return {**out, "prefilter": pf, "tier": "watch", "severity": np.nan}
+    if not crit:
+        return {**out, "tier": "unreviewed", "severity": np.nan}       # no critic answer = no event
+    ok = quote_in_text(crit.get("evidence_quote", ""), text, int(C["min_quote_chars"]))
+    conf = float(crit.get("confidence") or 0)
+    out.update(critic_verdict=crit.get("verdict"), veto_reason=crit.get("veto_reason"),
+               evidence_quote=str(crit.get("evidence_quote", ""))[:400], evidence_ok=ok, critic_conf=conf)
+    if crit.get("verdict") != "uphold":
+        return {**out, "tier": "watch", "severity": np.nan}
+    if not ok:
+        return {**out, "tier": "watch", "severity": np.nan}            # no quotable sentence -> watch
+    if conf >= float(C["conf_hi"]):
+        return {**out, "tier": "event", "severity": stage1_sev}
+    if conf >= float(C["conf_lo"]):
+        return {**out, "tier": "abstain", "severity": np.nan}
+    return {**out, "tier": "watch", "severity": np.nan}
+
+
 def read_labels(root: Path, ticker: str) -> pd.DataFrame | None:
     p = root / "store" / "filings_ai" / f"{ticker}.parquet"
     return pd.read_parquet(p) if p.exists() else None
@@ -230,7 +356,7 @@ def candidates(cfg: dict, root: Path, ticker: str) -> pd.DataFrame:
 
 
 def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = None, log=print,
-          gold: pd.DataFrame | None = None, start: str | None = None, end: str | None = None) -> dict:
+          gold: pd.DataFrame | None = None, start: str | None = None, end: str | None = None, critic=None) -> dict:
     """Label not-yet-labelled candidate 8-Ks from CACHED text only (no SEC calls). Saved every save_every filings.
     gold = only filings matching these (ticker, filed, items) rows: the hand-check exam, run first."""
     S = settings(cfg)
@@ -282,16 +408,30 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
             if not lab or lab.get("tone") not in TONES:
                 failed += 1
                 continue
+            sev1 = (severity_two_stage(lab, cfg) if two_stage_on(cfg) else
+                    severity_of(lab["tone"], bool(lab["new_info"]), cfg, lab.get("material_negatives")))
+            crit_cols, cin, cout = {}, 0, 0
+            if critic_on(cfg):
+                crit = None
+                if sev1 == sev1 and sev1 < 0 and not prefilter(r.items, lab, text, cfg) and critic is not None:
+                    try:
+                        crit = critic(t, filed, text, lab)
+                    except Exception as e:  # noqa: BLE001
+                        log(f"{t} {r.accession}: critic FAILED {str(e)[:120]}")
+                    cin, cout = (crit or {}).get("_in", 0), (crit or {}).get("_out", 0)
+                crit_cols = final_severity(sev1, r.items, lab, text, crit, cfg)
             rows.append({"ticker": t, "accession": str(r.accession), "filed": r.filed, "items": r.items,
                          "new_info": bool(lab["new_info"]), "category": lab["category"], "tone": lab["tone"],
-                         "severity": (severity_two_stage(lab, cfg) if two_stage_on(cfg) else
-                                      severity_of(lab["tone"], bool(lab["new_info"]), cfg, lab.get("material_negatives"))),
+                         "stage1_severity": sev1,
+                         **{k: v for k, v in crit_cols.items() if k != "severity"},
+                         "severity": crit_cols.get("severity", sev1) if crit_cols else sev1,
                          "bad_severity": lab.get("bad_severity"),
                          "material_negatives": ";".join(lab.get("material_negatives") or []) or None,
                          "successor_named": lab.get("successor_named"), "successor_type": lab.get("successor_type"),
                          "quote": str(lab["quote"])[:400], "reason": str(lab["reason"])[:300],
                          "confidence": float(lab["confidence"]), "chars_sent": len(text),
-                         "in_tokens": lab.get("_in"), "out_tokens": lab.get("_out"), "model": S["model"],
+                         "in_tokens": (lab.get("_in") or 0) + cin, "out_tokens": (lab.get("_out") or 0) + cout,
+                         "model": S["model"],
                          "prompt_id": pid, "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
             if len(rows) % every == 0:
                 save()
@@ -422,4 +562,61 @@ def gate(cfg: dict, r: dict, gold: pd.DataFrame) -> dict:
     if "buried" in mm and mm["buried"].notna().any():
         b = mm[(mm["buried"].fillna(0).astype(int) == 1) & (mm["real_bad"] == 1)]
         out["buried_n"], out["buried_caught"] = len(b), int(b["ai_bad"].sum())
+    return out
+
+
+def exam_extras(labels: pd.DataFrame, gold: pd.DataFrame, r: dict) -> list[str]:
+    """Exam 7 reporting: per-class precision, earnings vs not, stage-1 vs final exchange rate, critic tiers and
+    confidence calibration (report only; nothing here changes a rule)."""
+    rows = r["rows"]
+    mm = rows[rows["matched"]] if len(rows) else rows
+    out = []
+    if not len(mm):
+        return out
+
+    def pr(d):
+        tp = int(((d["ai_bad"] == 1) & (d["real_bad"] == 1)).sum())
+        fp = int(((d["ai_bad"] == 1) & (d["real_bad"] == 0)).sum())
+        fn = int(((d["ai_bad"] == 0) & (d["real_bad"] == 1)).sum())
+        p = f"{tp / (tp + fp):.0%}" if tp + fp else "n/a"
+        rc = f"{tp / (tp + fn):.0%}" if tp + fn else "n/a"
+        return tp, fp, fn, p, rc
+
+    out += ["Per class (precision / recall; flagged = AI bad):", "", "| class | real bad | flagged | right | false alarms | missed | precision | recall |",
+            "|---|---|---|---|---|---|---|---|"]
+    for cat, d in mm.groupby(mm["category"].fillna("?")):
+        tp, fp, fn, p, rc = pr(d)
+        if tp + fp + fn:
+            out.append(f"| {cat} | {int(d['real_bad'].sum())} | {tp + fp} | {tp} | {fp} | {fn} | {p} | {rc} |")
+    earn = mm["items"].astype(str).str.contains("2.02", regex=False) if "items" in mm else pd.Series(False, index=mm.index)
+    for name, d in (("earnings days (2.02)", mm[earn]), ("non-earnings days", mm[~earn])):
+        tp, fp, fn, p, rc = pr(d)
+        out.append(f"| **{name}** | {int(d['real_bad'].sum())} | {tp + fp} | {tp} | {fp} | {fn} | {p} | {rc} |")
+    if "stage1_severity" in labels and labels["stage1_severity"].notna().any():
+        s1 = gold_agreement(labels.assign(severity=labels["stage1_severity"]), gold)
+        dp = (r["precision"] - s1["precision"]) * 100 if r["precision"] == r["precision"] and s1["precision"] == s1["precision"] else np.nan
+        dr = (s1["recall"] - r["recall"]) * 100 if r["recall"] == r["recall"] and s1["recall"] == s1["recall"] else np.nan
+        rate = f"{dr / dp:.2f} recall points per precision point" if dp and dp == dp and dp > 0 else "n/a"
+        out += ["", f"Exchange rate: stage 1 alone precision {s1['precision']:.0%} / recall {s1['recall']:.0%} -> final "
+                f"{r['precision']:.0%} / {r['recall']:.0%}; precision +{dp:.0f} pts cost {dr:.0f} recall pts ({rate})."]
+    if "tier" in labels and labels["tier"].notna().any():
+        lab = labels.copy()
+        lab["filed"] = pd.to_datetime(lab["filed"]).dt.date.astype(str)
+        g = gold.copy()
+        g["filed"] = pd.to_datetime(g["filed"]).dt.date.astype(str)
+        m = g.merge(lab, on=["ticker", "filed"], how="inner")
+        m = m[m["tier"].notna()]
+        out += ["", "Stage-1 positives by outcome (rows = filings):", "", "| tier | real bad | not bad |", "|---|---|---|"]
+        for tier, d in m.groupby("tier"):
+            out.append(f"| {tier} | {int((d['real_bad'] == 1).sum())} | {int((d['real_bad'] == 0).sum())} |")
+        vr = m[m["veto_reason"].notna()].groupby("veto_reason")["real_bad"].agg(["count", "sum"])
+        if len(vr):
+            out += ["", "Veto reasons (count / of which real bad): " + "; ".join(f"{k} {int(v['count'])}/{int(v['sum'])}" for k, v in vr.iterrows())]
+        c = m[m["critic_verdict"] == "uphold"].dropna(subset=["critic_conf"])
+        if len(c):
+            c = c.assign(bucket=pd.cut(c["critic_conf"], [0, 0.6, 0.7, 0.8, 0.9, 1.0], include_lowest=True))
+            out += ["", "Calibration (critic upholds: stated confidence vs share really bad):", "",
+                    "| confidence | n | really bad |", "|---|---|---|"]
+            for b, d in c.groupby("bucket", observed=True):
+                out.append(f"| {b} | {len(d)} | {d['real_bad'].mean():.0%} |")
     return out

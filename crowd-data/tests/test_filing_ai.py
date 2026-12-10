@@ -233,3 +233,77 @@ def test_two_stage_only_high_and_confident_is_an_event():
     assert np.isnan(FA.severity_two_stage({**hi, "new_info": False}, c))
     assert FA.severity_two_stage({"new_info": True, "tone": "good", "bad_severity": "none", "confidence": 0.9}, c) > 0
     assert "bad_severity" not in FA.schema(CFG)["required"]
+
+
+def _crit_cfg():
+    c = cfg_on()
+    c["driver_lab"]["filing_ai"]["negatives_list"]["enabled"] = True
+    c["driver_lab"]["filing_ai"]["critic"]["enabled"] = True
+    return c
+
+
+def test_quote_must_be_verbatim_and_prefilter_vetoes_exit_with_successor():
+    text = "8-K items: 5.02\n\nJane Roe resigned as CFO. John Doe has been appointed Chief Financial Officer, effective today."
+    assert FA.quote_in_text("Jane Roe resigned as CFO.", text, 20)
+    assert not FA.quote_in_text("Jane Roe was fired as CFO.", text, 20)
+    assert not FA.quote_in_text("CFO.", text, 20)                                         # too short to prove anything
+    c = _crit_cfg()
+    assert FA.prefilter("5.02,9.01", {"category": "CFO_EXIT_SURPRISE"}, text, c) == "exit_with_successor"
+    assert FA.prefilter("2.02,5.02", {"category": "CFO_EXIT_SURPRISE"}, text, c) is None   # not an exit-only filing
+    assert FA.prefilter("5.02", {"category": "CFO_EXIT_SURPRISE"}, "Jane Roe resigned as CFO.", c) is None
+
+
+def test_final_severity_tiers_precision_first():
+    c = _crit_cfg()
+    C = c["driver_lab"]["filing_ai"]["critic"]
+    text = "8-K items: 2.02\n\nThe company withdrew its full-year guidance because of weak demand in China."
+    good = {"verdict": "uphold", "veto_reason": "none", "confidence": C["conf_hi"],
+            "evidence_quote": "The company withdrew its full-year guidance because of weak demand in China."}
+    f = lambda crit: FA.final_severity(-1.0, "2.02", {"category": "EARNINGS"}, text, crit, c)  # noqa: E731
+    assert f(good)["tier"] == "event" and f(good)["severity"] == -1.0
+    assert f({**good, "confidence": (C["conf_hi"] + C["conf_lo"]) / 2})["tier"] == "abstain"
+    assert f({**good, "confidence": C["conf_lo"] - 0.1})["tier"] == "watch"
+    assert f({**good, "evidence_quote": "Guidance was slashed to zero."})["tier"] == "watch"   # not in the text
+    assert f({**good, "verdict": "veto", "veto_reason": "not_new"})["tier"] == "watch"
+    assert np.isnan(f(None)["severity"]) and f(None)["tier"] == "unreviewed"
+    assert FA.final_severity(np.nan, "2.02", {}, text, good, c)["tier"] is None              # stage-1 negative only
+
+
+def test_label_runs_critic_on_positives_only_and_prompt_id_changes(tmp_path):
+    c = _store(tmp_path)
+    c["driver_lab"]["filing_ai"]["negatives_list"]["enabled"] = True
+    pid_plain = FA.prompt_id(c)
+    c["driver_lab"]["filing_ai"]["critic"]["enabled"] = True
+    assert FA.prompt_id(c) != pid_plain
+    seen = []
+
+    def call(t, filed, text):
+        return {"new_info": True, "category": "CEO_EXIT_SURPRISE", "tone": "clear_bad", "successor_named": "no",
+                "successor_type": "none", "quote": "q", "reason": "r", "confidence": 0.9, "material_negatives": []}
+
+    def critic(t, filed, text, s1):
+        seen.append(s1["category"])
+        return {"verdict": "uphold", "veto_reason": "none", "confidence": 0.95, "reason": "r",
+                "evidence_quote": "The Board terminated John Smith as Chief Executive Officer."}
+    FA.label(c, tmp_path, call, ["ABC"], log=lambda *_: None, critic=critic)
+    lab = FA.read_labels(tmp_path, "ABC")
+    assert len(seen) == 3 and (lab["tier"] == "event").all() and (lab["severity"] == -2).all()
+    assert lab["evidence_ok"].all() and (lab["stage1_severity"] == -2).all()
+
+
+def test_exam_extras_reports_classes_exchange_rate_and_calibration():
+    gold = pd.DataFrame({"ticker": ["A"] * 6, "filed": pd.date_range("2022-01-03", periods=6).astype(str),
+                         "items": ["2.02", "2.02", "5.02", "5.02", "8.01", "8.01"], "real_bad": [1, 0, 1, 0, 1, 0]})
+    lab = gold[["ticker", "filed"]].copy()
+    lab["tone"] = "x"
+    lab["category"] = ["EARNINGS", "EARNINGS", "CFO_EXIT_SURPRISE", "CFO_EXIT_PLANNED", "OTHER", "OTHER"]
+    lab["stage1_severity"] = [-1.0] * 6
+    lab["severity"] = [-1.0, np.nan, -1.0, np.nan, np.nan, np.nan]
+    lab["tier"] = ["event", "watch", "event", "watch", "abstain", "watch"]
+    lab["veto_reason"] = [None, "not_new", None, "successor_named", None, "not_material"]
+    lab["critic_verdict"] = ["uphold", "veto", "uphold", "veto", "uphold", "veto"]
+    lab["critic_conf"] = [0.9, 0.8, 0.85, 0.9, 0.7, 0.8]
+    r = FA.gold_agreement(lab, gold)
+    txt = "\n".join(FA.exam_extras(lab, gold, r))
+    assert "| EARNINGS |" in txt and "earnings days (2.02)" in txt and "Exchange rate: stage 1 alone precision 50%" in txt
+    assert "Calibration" in txt and "successor_named 1/0" in txt

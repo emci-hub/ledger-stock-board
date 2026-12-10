@@ -65,7 +65,7 @@ def open_trade(chain: pd.DataFrame, und: float, structure: str, cfg: dict):
     ex = _pick_expiry(chain, P)
     if ex is None:
         return None
-    ch = chain[chain["expiry"] == ex[0]]
+    ch = chain[chain["expiry"] == ex[0]].drop_duplicates(["strike", "type"])
     q = ch.set_index(["strike", "type"])
     legs, credit, widths = [], 0.0, []
     for side in STRUCTURES[structure]:
@@ -82,8 +82,15 @@ def open_trade(chain: pd.DataFrame, und: float, structure: str, cfg: dict):
     return {"expiry": ex[0], "dte": ex[1], "legs": legs, "credit": credit, "max_loss": max_loss}
 
 
+def day_quotes(day_chain: pd.DataFrame, expiry) -> pd.DataFrame:
+    """One day's quotes for one expiry, one row per (strike, type). A day's chain holds every expiry (and a source
+    may repeat a contract), so the trade's own expiry must be picked before looking up a strike."""
+    return day_chain[day_chain["expiry"] == expiry].drop_duplicates(["strike", "type"]).set_index(["strike", "type"])
+
+
 def close_cost(day_q: pd.DataFrame, legs: list, fee: float):
-    """Cost to close every leg on one day: buy shorts back at the ask, sell longs at the bid. None if a quote is missing."""
+    """Cost to close every leg on one day (day_q from day_quotes): buy shorts back at the ask, sell longs at the
+    bid. None if a quote is missing."""
     total = 0.0
     for side, ks, kl in legs:
         try:
@@ -123,7 +130,7 @@ def ticker_trades(ticker: str, stock: pd.DataFrame, options: pd.DataFrame, cfg: 
             for x in days[i + 1:]:
                 if x > timeout:
                     break
-                cc = close_cost(by_day[x].set_index(["strike", "type"]), tr["legs"], fee)
+                cc = close_cost(day_quotes(by_day[x], tr["expiry"]), tr["legs"], fee)
                 if cc is None:
                     continue
                 pnl = tr["credit"] - cc

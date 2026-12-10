@@ -21,7 +21,7 @@ import pandas as pd
 
 from .sources.sec_filings import filing_url, read_filings
 
-COLS = ["ticker", "cik", "accession", "form", "items", "filed", "accepted", "severity", "driver", "hits",
+COLS = ["ticker", "cik", "accession", "form", "items", "filed", "accepted", "severity", "driver", "hits", "rule_hits",
         "docs_read", "docs_skipped", "chars_read", "url", "rules_id", "fetched_at"]
 
 
@@ -31,9 +31,12 @@ V2_KEYS = ("ignore_spans",)            # rule-set 2 only (sample check 2026-12-1
 def settings(cfg: dict) -> dict:
     """driver_lab.filing_text, with rules_set 2 (dial, default 1) swapping in rules_v2 / ignore_phrases_v2."""
     S = dict((cfg.get("driver_lab") or {}).get("filing_text") or {})
-    if int(S.get("rules_set") or 1) == 2:
-        S["rules"] = S.get("rules_v2") or []
-        S["ignore_phrases"] = S.get("ignore_phrases_v2") or S.get("ignore_phrases") or []
+    n = int(S.get("rules_set") or 1)
+    if n >= 2:                                   # set N reads rules_vN, ignore_phrases_vN, ignore_spans_vN (if given)
+        S["rules"] = S.get(f"rules_v{n}") or []
+        S["ignore_phrases"] = S.get(f"ignore_phrases_v{n}") or S.get("ignore_phrases_v2") or S.get("ignore_phrases") or []
+        if S.get(f"ignore_spans_v{n}") is not None:
+            S["ignore_spans"] = S[f"ignore_spans_v{n}"]
     else:
         for k in V2_KEYS:
             S.pop(k, None)
@@ -45,7 +48,7 @@ def rules_id(cfg: dict) -> str:
     Rule set 1 hashes exactly the keys it always did, so its id (fe1ae86d65 at E2 registration) never moves."""
     S = settings(cfg)
     names = ("rules", "ignore_phrases", "negation_words", "negation_chars")
-    if int(S.get("rules_set") or 1) == 2:
+    if int(S.get("rules_set") or 1) >= 2:
         names = names + V2_KEYS + ("rules_set",)
     keys = {k: S.get(k) for k in names}
     return hashlib.sha1(json.dumps(keys, sort_keys=True).encode()).hexdigest()[:10]
@@ -65,14 +68,17 @@ def strip_html(raw: str) -> str:
 
 
 def _drop_spans(low: str, spans) -> str:
-    """Blank out `chars` characters after each `after` phrase (risk-factor / forward-looking paragraphs: the text is
+    """Blank out `chars` characters after each `after` phrase (or before each `before` phrase) (risk-factor / forward-looking paragraphs: the text is
     whitespace-collapsed, so a paragraph is approximated by a fixed length)."""
     for sp in spans or []:
-        p = _pattern(sp.get("after") or [])
+        p = _pattern(sp.get("after") or sp.get("before") or [])
         n = int(sp.get("chars") or 0)
         if not p or n <= 0:
             continue
-        cuts = [(m.start(), m.end() + n) for m in p.finditer(low)]
+        if sp.get("before"):                     # lists that END with a marker ("the foregoing list of factors ...")
+            cuts = [(max(0, m.start() - n), m.end()) for m in p.finditer(low)]
+        else:
+            cuts = [(m.start(), m.end() + n) for m in p.finditer(low)]
         for a, b in reversed(cuts):
             low = low[:a] + " " * (min(b, len(low)) - a) + low[min(b, len(low)):]
     return low
@@ -98,7 +104,7 @@ def score(text, items, cfg: dict) -> dict:
     nchars = int(S.get("negation_chars") or 0)
     codes = {c.strip() for c in str(items).split(",")} if isinstance(items, str) else set()
     hits = []
-    for r in S.get("rules") or []:
+    for ri, r in enumerate(S.get("rules") or []):
         if r.get("items") and not codes & set(r["items"]):
             continue
         if r.get("skip_items") and codes & set(r["skip_items"]):
@@ -133,12 +139,51 @@ def score(text, items, cfg: dict) -> dict:
             break
         if not m:
             continue
-        hits.append((m.group(1), int(r["severity"]), r.get("driver")))
+        hits.append((m.group(1), int(r["severity"]), r.get("driver"), ri))
+    return _summarize(hits)
+
+
+def _summarize(hits) -> dict:
+    """hits = [(phrase, severity, driver, rule index)] -> severity (largest |sev|, tie negative), driver, hits."""
     if not hits:
-        return {"severity": np.nan, "driver": None, "hits": []}
+        return {"severity": np.nan, "driver": None, "hits": [], "rule_hits": []}
     best = max(hits, key=lambda h: (abs(h[1]), -h[1]))      # largest |sev|; tie -> the negative one
     driver = best[2] or next((h[2] for h in sorted(hits, key=lambda h: -abs(h[1])) if h[2]), None)
-    return {"severity": float(best[1]), "driver": driver, "hits": [(h[0], h[1]) for h in hits]}
+    return {"severity": float(best[1]), "driver": driver, "hits": [(h[0], h[1]) for h in hits],
+            "rule_hits": [list(h) for h in hits]}
+
+
+def first_only(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Rules with first_only_days: the same rule hitting the same ticker again within that many days of its previous
+    hit is dropped (repeated wording such as the same export-restriction line in every quarter's guidance is not new
+    news). The window runs from the last hit, dropped or not, so a sentence repeated every quarter stays dropped.
+    Severity / driver / hits are recomputed from the raw rule_hits column, so this is idempotent."""
+    S = settings(cfg)
+    rules = S.get("rules") or []
+    win = {i: int(r["first_only_days"]) for i, r in enumerate(rules) if r.get("first_only_days")}
+    if df is None or not len(df) or not win or "rule_hits" not in df:
+        return df
+    df = df.sort_values("filed", kind="stable").reset_index(drop=True)
+    last: dict[tuple, pd.Timestamp] = {}
+    for i, r in df.iterrows():
+        if not isinstance(r["rule_hits"], str):
+            continue                                             # row from before rule_hits existed: left as is
+        raw = json.loads(r["rule_hits"]) if r["rule_hits"] else []
+        keep = []
+        day = pd.Timestamp(r["filed"])
+        for h in raw:
+            ri = int(h[3])
+            if ri in win:
+                prev = last.get((r["ticker"], ri))
+                last[(r["ticker"], ri)] = day
+                if prev is not None and (day - prev).days <= win[ri]:
+                    continue
+            keep.append(tuple(h))
+        sc = _summarize(keep)
+        df.at[i, "severity"] = sc["severity"]
+        df.at[i, "driver"] = sc["driver"]
+        df.at[i, "hits"] = "; ".join(f"{p} ({s:+d})" for p, s in sc["hits"]) or None
+    return df
 
 
 def pick_docs(index: dict, accession: str, cfg: dict) -> tuple[list[str], int]:
@@ -204,9 +249,11 @@ def _write_cache(root: Path, ticker: str, acc: str, docs) -> None:
     tmp.replace(p)
 
 
-def _save(out_dir: Path, t: str, keep, rows) -> pd.DataFrame:
+def _save(out_dir: Path, t: str, keep, rows, cfg: dict | None = None) -> pd.DataFrame:
     new = pd.DataFrame(rows, columns=COLS)
     allr = (pd.concat([keep, new], ignore_index=True) if len(new) else keep) if keep is not None and len(keep) else new
+    if cfg is not None:
+        allr = first_only(allr, cfg)
     tmp = out_dir / f"{t}.parquet.tmp"
     allr.to_parquet(tmp, index=False)
     tmp.replace(out_dir / f"{t}.parquet")
@@ -265,6 +312,7 @@ def run(cfg: dict, root: Path, get_json, get_text, tickers: list[str], limit: in
                 rows.append({"ticker": t, "cik": int(r.cik), "accession": acc, "form": r.form, "items": r.items,
                              "filed": r.filed, "accepted": r.accepted, "severity": sc["severity"],
                              "driver": sc["driver"], "hits": "; ".join(f"{p} ({s:+d})" for p, s in sc["hits"]) or None,
+                             "rule_hits": json.dumps(sc["rule_hits"]),
                              "docs_read": len(docs), "docs_skipped": skipped,
                              "chars_read": sum(len(x or "") for _, x in docs), "url": base,
                              "rules_id": rid, "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
@@ -272,8 +320,8 @@ def run(cfg: dict, root: Path, get_json, get_text, tickers: list[str], limit: in
                 failed += 1
                 log(f"{t} {acc}: FAILED {str(e)[:120]}")
             if every and len(rows) and len(rows) % every == 0:
-                _save(out_dir, t, keep, rows)                     # checkpoint: a stop keeps what is done
-        allr = _save(out_dir, t, keep, rows)
+                _save(out_dir, t, keep, rows, cfg)                # checkpoint: a stop keeps what is done
+        allr = _save(out_dir, t, keep, rows, cfg)
         new = len(rows)
         scored = int(allr["severity"].notna().sum()) if len(allr) else 0
         results[t] = {"ok": failed == 0, "new": new, "failed": failed, "total": len(allr), "with_hits": scored,

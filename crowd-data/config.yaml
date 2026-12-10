@@ -557,7 +557,7 @@ driver_lab:
     # ("said ..., CEO", "CEO pay ratio") and 2/12 = "export controls" in risk lists. Set 2: with_any must sit NEAR the
     # hit, contracts (EX-10) are skipped for the D4 rules, risk-factor / forward-looking paragraphs are blanked, and an
     # auditor dismissal is -1 (a change of auditor, not by itself bad news). A new rules_id => every filing re-scored.
-    rules_set: 1                  # dial: 2 = rules_v2 below
+    rules_set: 1                  # dial: 2 = rules_v2, 3 = rules_v3 (+ ignore_spans_v3) below
     cache_text: false             # dial: keep each filing's stripped text (gzip) under store/filings_text/raw/ (data
                                   #   root, never git) so a rules change re-scores from disk: `text --rescore`, no SEC calls
     save_every: 25                # progress saved every N filings (a stop mid-ticker keeps finished work)
@@ -586,6 +586,46 @@ driver_lab:
          with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "will depart", "departure from", "leave of absence"],
          unless_near: ["pay ratio", "successor to"]}
       - {severity: -1, driver: D4, items: ["5.02"], skip_docs: "ex-?_?10|exhibit_?10", any: ["resign", "resigned", "resignation", "retire", "retirement", "departure"]}
+      - {severity: -1, skip_items: ["1.01", "1.02", "2.03", "5.03"], any: ["layoff", "layoffs", "workforce reduction", "reduction in force"]}
+      - {severity: 1, items: ["5.02"], any: ["appointed", "appointment of", "elected"]}
+      - {severity: 1, skip_items: ["1.01", "2.03", "5.03"], any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}
+      - {severity: 2, any: ["raises guidance", "raised guidance", "raising its outlook", "raises outlook", "record revenue", "record quarterly revenue"]}
+      - {severity: 2, driver: D6, any: ["awarded a contract", "contract award", "added to the s&p 500", "join the s&p 500", "to join the s&p 500"]}
+      - {severity: 3, driver: D6, any: ["fda approval", "approved by the fda", "fda approves", "breakthrough therapy"]}
+      - {severity: 3, driver: D5, items: ["1.01", "8.01", "7.01"], any: ["definitive agreement to be acquired", "agreed to be acquired"]}
+    # ---- Rule set 3 (re-check 2026-12-10 of set 2 on 6 names + MRVL 2020, TEXT only): 17 of 18 "-2" rows still false:
+    # 11 = "termination of the merger" in the Inphi deal's risk list (the list ENDS with "the foregoing list of factors
+    # is not exhaustive", so the span is blanked BEFORE that marker) or in the merger agreement's own terms; 4 = the same
+    # "export restrictions" line in every quarter's guidance (first_only_days: a repeat within 200 days of the same
+    # rule's last hit on that ticker is not new news); 2 = planned CEO succession / an officer leaving to be CEO
+    # elsewhere; ECCN export news that is a restriction being LIFTED. "departure" alone (70 of 78 "-1") dropped.
+    ignore_spans_v3:
+      - {after: ["forward-looking statements", "risk factors", "safe harbor", "cautionary statement", "cautionary note"], chars: 2500}
+      - {before: ["the foregoing list of factors is not exhaustive", "the foregoing list of factors is not exclusive",
+                  "the foregoing list of important factors", "these factors are not exhaustive",
+                  "could cause actual results to differ materially"], chars: 3000}
+    rules_v3:
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["non-reliance", "should no longer be relied upon"]}
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["restatement", "restate"]}
+      - {severity: -3, driver: D4, items: ["1.03"], any: ["chapter 11", "bankruptcy"]}
+      - {severity: -3, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.02", "5.03", "5.05"], skip_docs: "ex-?_?10|exhibit_?10", near: 200,
+         any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "substantial doubt about our ability to continue as a going concern"],
+         with_any: ["alleged", "allegations", "charged", "indictment", "investigation", "complaint", "subpoena", "wells notice", "going concern"],
+         unless_near: ["cause", "means"]}
+      - {severity: -1, driver: D4, items: ["4.01"], any: ["dismissed"], with_any: ["independent registered public accounting firm", "auditor"], near: 300}
+      - {severity: -2, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], skip_docs: "ex-?_?10|exhibit_?10",
+         any: ["recall", "data breach", "cybersecurity incident", "class action", "investigation by"]}
+      - {severity: -2, driver: D4, items: ["7.01", "8.01", "2.02"], near: 250, first_only_days: 200,
+         any: ["export control", "export controls", "export restrictions", "export control classification"],
+         with_any: ["informed", "notified", "license requirement", "new license", "interim final rule", "restrictions on", "will restrict", "new rules", "export restrictions"],
+         unless_near: ["rescind", "rescinded", "lifted", "removed the", "no longer require", "takes into account"]}
+      - {severity: -2, any: ["lowers guidance", "lowered guidance", "reduces guidance", "below expectations", "withdraws guidance", "withdrew guidance"]}
+      - {severity: -2, driver: D5, items: ["1.02", "8.01", "7.01"], skip_docs: "ex-?_?2|exhibit_?2",
+         any: ["terminated the merger agreement", "merger agreement was terminated", "agreed to terminate the merger", "mutually agreed to terminate", "has terminated the merger"]}
+      - {severity: -2, driver: D4, items: ["5.02"], skip_docs: "ex-?_?10|exhibit_?10", near: 150, same_sentence: true, any: ["chief executive officer", "ceo"],
+         with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "will depart", "departure from", "leave of absence", "terminated"],
+         unless_near: ["pay ratio", "successor to", "succession", "succeed", "to become", "another company", "retire", "retirement", "transition"]}
+      - {severity: -1, driver: D4, items: ["5.02"], skip_docs: "ex-?_?10|exhibit_?10", any: ["resign", "resigned", "resignation", "retire", "retirement"]}
       - {severity: -1, skip_items: ["1.01", "1.02", "2.03", "5.03"], any: ["layoff", "layoffs", "workforce reduction", "reduction in force"]}
       - {severity: 1, items: ["5.02"], any: ["appointed", "appointment of", "elected"]}
       - {severity: 1, skip_items: ["1.01", "2.03", "5.03"], any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}

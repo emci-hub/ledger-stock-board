@@ -129,3 +129,35 @@ def test_hand_check_sheet_shows_text_around_hit(tmp_path):
     rows = FT.examples(c1, tmp_path, ["ABC"], per_bucket=2)
     assert len(rows) == 2 and all(r["bucket"] == -2 and "ceo" in r["evidence"] for r in rows)
     assert set(rows[0]) == {"bucket", "ticker", "filed", "items", "hits", "evidence", "url"}   # no prices, no returns
+
+
+V3 = cfg_set(3)
+
+
+def test_set3_risk_list_before_marker_and_merger_terms_do_not_hit():
+    risk = [("pr", "Risks include circumstances that could give rise to the termination of the merger agreement. "
+                   "The foregoing list of factors is not exhaustive.")]
+    assert np.isnan(FT.score(risk, "8.01", V3)["severity"])
+    real = [("pr", "Both parties have mutually agreed to terminate the merger agreement.")]
+    assert FT.score(real, "1.02", V3)["severity"] == -2
+    assert FT.rules_id(V3) not in (FT.rules_id(V1), FT.rules_id(V2))
+
+
+def test_set3_ceo_leaving_to_be_ceo_elsewhere_or_planned_succession_is_not_minus2():
+    away = [("d", "Mr. X will resign from his position effective May 2 to become the chief executive officer of another company.")]
+    plan = [("d", "As part of a planned succession, our Chief Executive Officer will step down and be succeeded by the President.")]
+    fired = [("d", "The Board terminated John Smith as Chief Executive Officer effective immediately.")]
+    assert FT.score(away, "5.02", V3)["severity"] == -1 and FT.score(plan, "5.02", V3)["severity"] != -2
+    assert FT.score(fired, "5.02", V3)["severity"] == -2
+
+
+def test_set3_repeated_export_line_counts_once_then_drops():
+    rows = []
+    for i, d in enumerate(["2020-05-28", "2020-08-27", "2021-06-01"]):
+        sc = FT.score([("pr", "The Company was informed of new export restrictions on shipments to certain customers.")], "8.01", V3)
+        rows.append({"ticker": "ABC", "filed": pd.Timestamp(d), "severity": sc["severity"], "driver": sc["driver"],
+                     "hits": "x", "rule_hits": __import__("json").dumps(sc["rule_hits"])})
+    out = FT.first_only(pd.DataFrame(rows), V3)
+    # first hit kept; 91 days later = repeat (dropped); 278 days after that = new again
+    assert out["severity"].tolist()[0] == -2 and np.isnan(out["severity"].tolist()[1]) and out["severity"].tolist()[2] == -2
+    assert FT.first_only(out, V3)["severity"].equals(out["severity"])          # idempotent

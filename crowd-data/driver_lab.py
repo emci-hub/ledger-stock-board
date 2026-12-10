@@ -76,7 +76,7 @@ def cmd_text_check(cfg, a):
     need(cfg, "driver_lab.filing_text.enabled")
     root = data_root(cfg)
     names = a.tickers or DR.settings(cfg)["tickers"]
-    rows = FT.examples(cfg, root, names, per_bucket=a.n)
+    rows = FT.examples(cfg, root, names, per_bucket=a.n, buckets=tuple(a.buckets))
     rep = Path(__file__).resolve().parent / "reports"
     rep.mkdir(exist_ok=True)
     lines = [f"# 8-K label hand check (rules {FT.rules_id(cfg)}, {calgary()} Calgary)", "",
@@ -492,7 +492,8 @@ if __name__ == "__main__":
     p.add_argument("--rescore", action="store_true", help="re-score from cached text only (no SEC requests)")
     p = sub.add_parser("text-check")
     p.add_argument("--tickers", nargs="*")
-    p.add_argument("--n", type=int, default=15, help="random filings per bucket (-3, -2)")
+    p.add_argument("--n", type=int, default=15, help="random filings per bucket")
+    p.add_argument("--buckets", nargs="*", type=int, default=[-3, -2], help="severity buckets to sample")
     sub.add_parser("tables")
     p = sub.add_parser("relations")
     p.add_argument("--tickers", nargs="*")

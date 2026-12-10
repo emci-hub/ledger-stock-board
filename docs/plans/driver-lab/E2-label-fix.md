@@ -25,3 +25,16 @@ The run-2 discovery hint (-2 bucket, n79, +2.5% d1-20) used the same labels, so 
 2. Bar to freeze: >= 80% of -2/-3 rows judged real bad news. Below that: fix once more from text, or drop E2.
 3. Dated amendment E2a in PREREGISTRATION.md (edge-method-v2): new rules_id, everything else in E2 unchanged.
 4. Full scoring (~2 h at <= 5 req/s, SEC allows 10/s), then E2 runs once.
+
+## Re-check of set 2 (PC, 6 names + MRVL 2020 via predecessor CIK, text only)
+-2 bucket: 18 rows, ~1 real. Leaks: merger-risk list before its "foregoing list of factors" marker (11), the same
+export line in every quarter's guidance (4), planned CEO succession / officer leaving to be CEO elsewhere (2).
+"departure" alone drove 70 of 78 "-1" rows. -> Rule set 3 (`rules_set: 3`): `before` spans, merger rule only on
+1.02/8.01/7.01 with "terminated/mutually agreed to terminate" wording, `first_only_days` (a repeat of the same rule on
+the same ticker within 200 days is not new news; `rule_hits` column keeps raw hits so this is idempotent), CEO rule
+unless succession / another company / retire, export rule unless lifted / "takes into account", bare "departure" dropped.
+`text-check --buckets -3 -2 -1` samples -1 rows too. Text is cached, so `text --rescore` costs no SEC calls.
+
+## Power note
+Under stricter rules, -2/-3 events are rare (0-3 per name in the sample). E2's bar needs >= 400 bets; the 78 names
+with 8-Ks may give far fewer, which means "UNDERPOWERED - NOT YET" is the likely honest verdict even if labels pass.

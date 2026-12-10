@@ -11,7 +11,8 @@ import numpy as np
 import pandas as pd
 
 from .clean_options import read_options
-from .features import STOCK_FEATURES, option_features, stock_features
+from .features import (STOCK_FEATURES, VOL_FEATURES, atm_iv_series, earnings_in_life, option_features,
+                       stock_features, vol_enabled, vol_features, vol_settings)
 from .strategies import run_strategies
 
 LABEL_COLS = ["ticker", "strategy", "direction", "signal_date", "bucket", "entry_date", "expiry", "strike",
@@ -56,12 +57,18 @@ def build_ticker(ticker: str, stock: pd.DataFrame, options: pd.DataFrame, cfg: d
     stock = stock.assign(date=pd.to_datetime(stock["date"])).sort_values("date").reset_index(drop=True)
     signals = run_strategies(stock, cfg, {"options": options, "earnings": earnings})
     if signals.empty or options.empty:
-        return pd.DataFrame(columns=LABEL_COLS + STOCK_FEATURES + ["iv_atm", "oi_atm"])
+        return pd.DataFrame(columns=LABEL_COLS + STOCK_FEATURES + ["iv_atm", "oi_atm"]
+                            + (VOL_FEATURES if vol_enabled(cfg) else []))
     feats = stock_features(stock).set_index("date")
     raw_close = stock.set_index("date")["close"]
     by_day = dict(tuple(options.groupby("date")))
     days = pd.DatetimeIndex(sorted(by_day))
     use_oi = ticker in cfg["model"]["oi_feature_tickers"]
+    vol_on = vol_enabled(cfg)
+    if vol_on:                       # dial features.vol_set: one ATM IV per chain day, for the IV percentile
+        und_of = lambda d: (by_day[d]["underlying_close"].dropna().iloc[0]
+                            if by_day[d]["underlying_close"].notna().any() else raw_close.get(d))
+        iv_series = atm_iv_series(by_day, und_of, vol_settings(cfg)["target_dte"])
     rows = []
     for _, s in signals.iterrows():
         t = pd.Timestamp(s["date"])
@@ -74,6 +81,9 @@ def build_ticker(ticker: str, stock: pd.DataFrame, options: pd.DataFrame, cfg: d
         sig_chain = by_day.get(t)
         sig_und = raw_close.get(t)
         ofe = option_features(sig_chain, sig_und, s["direction"], use_oi)
+        if vol_on:
+            ofe.update(vol_features(sig_chain, sig_und, t, iv_series, feats["realized_vol_20"].get(t, np.nan),
+                                    earnings, cfg))
         for bucket, b in cfg["labels"]["buckets"].items():
             k = pick_contract(chain, s["direction"], und, b["min_dte"], b["max_dte"])
             if k is None:
@@ -87,6 +97,8 @@ def build_ticker(ticker: str, stock: pd.DataFrame, options: pd.DataFrame, cfg: d
                    "return_pct": ret,
                    "days_held": (lab["exit_date"] - e).days if pd.notna(lab["exit_date"]) else np.nan,
                    **ofe}
+            if vol_on:
+                row["earnings_in_life"] = earnings_in_life(earnings, t, k["expiry"])
             row.update({f: feats[f].get(t, np.nan) for f in STOCK_FEATURES})
             rows.append(row)
     df = pd.DataFrame(rows)

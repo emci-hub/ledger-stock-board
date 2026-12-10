@@ -17,7 +17,7 @@ import pandas as pd
 
 from .odds import odds
 from ..split import time_split
-from ..train_baseline import metrics
+from ..train_baseline import metrics, overlap_block_days
 
 
 def settings(cfg: dict) -> dict:
@@ -124,22 +124,25 @@ def backtest(labels: pd.DataFrame, data_tiers: pd.DataFrame, cfg: dict, prior_ro
     for (s, b, d), idx in test.groupby(["strategy", "bucket", "direction"]).groups.items():
         placed.loc[idx] = tier_for(odds(train, s, b, d, cfg), cfg, cuts)
     out: dict = {"levels": tier_names, "cuts": cuts, "buckets": {}}
+    bd = overlap_block_days(cfg)
     rows = 0
     for b in sorted(test["bucket"].unique()) if len(test) else []:
         out["buckets"][b] = {}
         for name in tier_names:
             pick = (test["bucket"] == b) & ((placed == name) if name != yolo_name(cfg) else True)
             r = test.loc[pick, "return_pct"]
-            m = {**metrics(r), **risk(r)}
+            m = {**metrics(r, test.loc[pick, "signal_date"], bd), **risk(r)}
             m["t"] = round(float(m["expectancy_pct"] / (m["std_pct"] / np.sqrt(m["n"]))), 2) \
                 if m["n"] > 1 and m["std_pct"] else None
+            if bd:                  # dial data_check.strict.overlap: overlap-honest t replaces the plain one
+                m["t_plain"], m["t"] = m["t"], m.get("t_block")
             out["buckets"][b][name] = m
             rows += m["n"] >= cfg["data_check"]["strict"]["min_test_trades"]
     alpha = S.get("luck_alpha", 0.05)
     m = max(int(rows) + int(prior_rows), 1)
     out["luck"] = {"rows": m, "tier_rows": int(rows), "prior_rows": int(prior_rows), "alpha": alpha,
                    "t_bar": round(float(norm.ppf(1 - alpha / (2 * m))), 2),
-                   "min_trades": cfg["data_check"]["strict"]["min_test_trades"]}
+                   "min_trades": cfg["data_check"]["strict"]["min_test_trades"], "overlap_block_days": bd}
     for tiers in out["buckets"].values():
         for m in tiers.values():
             m["verdict"] = verdict(m, out["luck"])

@@ -220,6 +220,16 @@ model:
     ece_bins: 10
     min_brier_skill: 0.01       # a model must beat counted odds' Brier by 1% on unseen years to be used
 
+features:
+  vol_set:                      # dial (default off). On = labels and models also carry the volatility features:
+    enabled: false              #   iv_rv_gap (ATM IV - 20d realized vol), iv_pct (IV percentile), term_slope (far - near
+    target_dte: 30              #   ATM IV), skew (OTM put IV - ATM put IV), days_to_earnings, earnings_in_life.
+    near_dte: 14                # term slope: near expiry nearest this many days...
+    far_dte: 45                 # ...far expiry nearest this many days (same expiry for both = no slope)
+    skew_otm_pct: 10            # skew: put strike this % below the stock price
+    rank_days: 252              # IV percentile window (chain days)
+    rank_min_days: 60           # fewer past days than this = no percentile
+
 # ---- Adding data later: no code needed ----
 # Tickers: add the symbol to a list under `tickers` above. The next run_all.py fetches it everywhere,
 #          tiers it from its own data (a new listing starts as NEW), and reports it.
@@ -254,6 +264,9 @@ data_check:                      # PROJECT_CONTEXT section 8c: when to spend the
     learning_curve_min_auc: 0.52 # "still learning" only counts when the model already beats a coin flip (0.5)
     multiple_testing_alpha: 0.05 # dial ON (emci 2026-12-09; null = off). A number (e.g. 0.05) = an edge row must also clear a Bonferroni bar
                                  # over every test row tried; a row that only clears the plain bar = NOT YET (coach round 1)
+    overlap:                     # dial (default off). On = the luck bar's t counts trades whose signal dates fall in the
+      enabled: false             #   same block as ONE bet (cluster-robust t), because same-week signals ride the same
+      block_days: 20             #   market move. Block length ~ a typical holding period. Also used by the tier backtest.
 
 # ---- Core engine: daily signal run, tickets, judge (PROJECT_CONTEXT sections 2, 2c, 4b, 8b) ----
 signals:

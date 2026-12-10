@@ -25,3 +25,13 @@ the threshold dial is NOT re-tuned; the architecture changes as below.
 
 If exam 7 still misses precision: earnings filings leave the bad-news class (existing fallback); the system shrinks
 to what it can label cleanly.
+
+## How exam 7 is judged (emci 18:31Z, frozen before exam 7 results)
+Built as: stage 1 = v5 flagger (recall mode) -> code pre-filter -> defence critic -> tiers event / abstain (watch) /
+watch, thresholds conf_hi 0.8, conf_lo 0.6, quote >= 20 chars verbatim (commit 4d87c6a). Judged on the PAIR:
+- PASS = precision >= 75% AND recall >= 80% at once. A new dial point (e.g. 80/60) is not progress.
+- Compared against exam 5 (v5) and exam 6 (two-stage) ON THE SAME FILINGS: v5 = stage-1 columns of this run;
+  two-stage = a separate run of the exam 6 reader on the same sheet.
+- Also reported: per-class precision; buried catch rate (precision bought by killing buried catches is a bad trade);
+  watch/abstain band size as a share of stage-1 flags; cost per 1,000 vs exam 5's $20.72; human agreement on the
+  borderline rows (emci spot-check vs hand labels) = the ceiling.

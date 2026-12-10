@@ -51,6 +51,14 @@ def events(days, earnings: pd.DataFrame | None, macro: pd.DataFrame | None, fili
     days = pd.DatetimeIndex(sorted(pd.to_datetime(pd.Series(days)).unique()))
     hm = tuple(int(x) for x in R["market_open_et"].split(":"))
     out = []
+    S = D.get("severity") or {}
+    sev_of = {}
+    if earnings is not None and len(earnings) and "surprise_pct" in earnings:
+        big = S.get("earnings_big_surprise_pct", 10)
+        for rd, sp in earnings[["report_date", "surprise_pct"]].itertuples(index=False):
+            if pd.notna(sp):
+                sev_of[pd.Timestamp(rd)] = float(np.sign(sp) * (2 if abs(sp) >= big else 1)) if sp != 0 else 0.0
+    by_type = S.get("by_type") or {}
     if earnings is not None and len(earnings):
         for rd, when in earnings[["report_date", "when"]].itertuples(index=False) if "when" in earnings else \
                 ((r, None) for r in earnings["report_date"]):
@@ -62,12 +70,12 @@ def events(days, earnings: pd.DataFrame | None, macro: pd.DataFrame | None, fili
                 continue
             i = i if t == "bmo" else i + 1
             if i < len(days):
-                out.append((i, "EARNINGS", f"report {pd.Timestamp(rd).date()} ({t})"))
+                out.append((i, "EARNINGS", f"report {pd.Timestamp(rd).date()} ({t})", sev_of.get(pd.Timestamp(rd), np.nan)))
     if macro is not None:
         for d, ev in macro[["date", "event"]].itertuples(index=False):
             i = _idx(days, d)
             if i is not None:
-                out.append((i, ev, str(pd.Timestamp(d).date())))
+                out.append((i, ev, str(pd.Timestamp(d).date()), by_type.get(ev, np.nan)))
     if filings is not None and len(filings):
         late = {f.upper() for f in D["late_filing_forms"]}
         for r in filings.itertuples(index=False):
@@ -83,8 +91,9 @@ def events(days, earnings: pd.DataFrame | None, macro: pd.DataFrame | None, fili
                 continue
             i = _known_at_open(days, getattr(r, "accepted", None), r.filed, hm)
             if i is not None:
-                out.append((i, typ, f"{form} {items or ''} filed {pd.Timestamp(r.filed).date()}".strip()))
-    df = pd.DataFrame(out, columns=["i", "type", "detail"])
+                out.append((i, typ, f"{form} {items or ''} filed {pd.Timestamp(r.filed).date()}".strip(),
+                            by_type.get(typ, np.nan)))
+    df = pd.DataFrame(out, columns=["i", "type", "detail", "severity"])
     df["date"] = days[df["i"].to_numpy()] if len(df) else pd.Series(dtype="datetime64[ns]")
     return df.drop_duplicates(["i", "type"]).sort_values("i").reset_index(drop=True)
 
@@ -164,6 +173,7 @@ def event_moves(ticker: str, frame: pd.DataFrame, ev: pd.DataFrame, baseline_mov
         if e.i + m > len(abn) or not baseline_move > 0:
             continue
         rows.append({"ticker": ticker, "i": e.i, "type": e.type, "date": e.date,
+                     "severity": getattr(e, "severity", np.nan),
                      "m0": abn[e.i] / baseline_move, "move": np.nansum(abn[e.i:e.i + m]) / baseline_move,
                      "abn_path": abn, "base": baseline_move})
     return pd.DataFrame(rows)
@@ -279,3 +289,35 @@ def chunks(tags: pd.DataFrame) -> pd.DataFrame:
     brk = np.r_[0, np.flatnonzero(r[1:] != r[:-1]) + 1, len(r)]
     return pd.DataFrame([{"regime": r[a], "start": tags["date"].iloc[a], "end": tags["date"].iloc[b - 1], "days": b - a}
                          for a, b in zip(brk[:-1], brk[1:])])
+
+
+# ---- severity: does the kind of news predict the move, and the drift AFTER day 0? ----
+
+def severity_table(moves: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Per signed severity bucket (-3..+3, known at the Day-0 open): mean signed Day-0 move vs SPY (%) and the drift
+    AFTER Day 0 (days +1..+5 and +1..+20, %). Day 0 itself is not tradable on daily closes (the jump happens at
+    the open); the drift is. t = mean / (sd / sqrt(n)), descriptive (no clustering), never a pass/fail."""
+    D = settings(cfg)
+    if moves.empty or "severity" not in moves:
+        return pd.DataFrame()
+    co = moves[~moves["type"].isin(D["macro_types"])].dropna(subset=["severity"])
+    rows = []
+    for r in co.itertuples(index=False):
+        a = r.abn_path
+        if r.i + 20 >= len(a):
+            continue
+        rows.append({"severity": int(r.severity), "type": r.type, "day0": a[r.i],
+                     "drift5": float(np.nansum(a[r.i + 1:r.i + 6])), "drift20": float(np.nansum(a[r.i + 1:r.i + 21]))})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    def t(x):
+        x = x.dropna()
+        return round(float(x.mean() / (x.std(ddof=1) / np.sqrt(len(x)))), 2) if len(x) > 2 and x.std() > 0 else np.nan
+    out = []
+    for sev, g in df.groupby("severity"):
+        out.append({"severity": f"{sev:+d}", "n": int(len(g)), "types": ", ".join(sorted(g["type"].unique())),
+                    "day0_mean_pct": round(float(g["day0"].mean()), 2), "share_day0_up": round(float((g["day0"] > 0).mean() * 100)),
+                    "drift_1_5_pct": round(float(g["drift5"].mean()), 2), "t_1_5": t(g["drift5"]),
+                    "drift_1_20_pct": round(float(g["drift20"].mean()), 2), "t_1_20": t(g["drift20"])})
+    return pd.DataFrame(out)

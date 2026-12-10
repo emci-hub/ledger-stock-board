@@ -117,6 +117,7 @@ if __name__ == "__main__":
     decay_sum, decay_curve = ED.summarize(allp, cfg)
     mv = [m for m in decay_moves if len(m)]
     stack = ED.stacking(pd.concat(mv, ignore_index=True), cfg) if mv else pd.DataFrame()
+    sev = ED.severity_table(pd.concat(mv, ignore_index=True), cfg) if mv else pd.DataFrame()
     if len(decay_curve):
         decay_curve.to_csv(chart_dir / "decay_curves.csv", index=False)
     D = ED.settings(cfg)
@@ -202,6 +203,17 @@ if __name__ == "__main__":
         "",
         "Split table with these chunks:",
         md_table(chunk_rows, cols),
+        "",
+        "## Good news vs bad news: severity buckets (-3 worst .. +3 best)",
+        "Severity comes from rules known at the Day-0 open, never from the move: earnings = EPS beat/miss vs estimate "
+        f"(>= {ED.settings(cfg)['severity']['earnings_big_surprise_pct']}% = +/-2); 8-K type: restatement -3, late filing / "
+        "cyber / impairment -2, restructuring -1; officer changes, deals and press releases are 0 (direction unknown "
+        "until the filing TEXT is read: next step). day0 = move vs SPY on Day 0 (NOT tradable on daily data: the jump "
+        "happens at the open); drift = what came AFTER, days +1..+5 and +1..+20 (the part daily data could trade). "
+        "t is a plain descriptive t, not a test.",
+        md_table(sev.to_dict("records") if len(sev) else [],
+                 ["severity", "n", "types", "day0_mean_pct", "share_day0_up", "drift_1_5_pct", "t_1_5", "drift_1_20_pct",
+                  "t_1_20"]),
         "",
         "## Stacking: when events overlap, do the moves add up or multiply?",
         f"Company events whose Day 0s fall within {ED.settings(cfg)['stack_days']} trading days form a stack. actual = "

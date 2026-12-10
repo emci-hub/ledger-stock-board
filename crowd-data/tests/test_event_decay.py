@@ -96,3 +96,21 @@ def test_measured_windows_and_chunks():
     assert list(tags.index[tags["regime"] == "EVENT"]) == [10, 11, 12, 13, 14]
     ch = ED.chunks(tags)
     assert list(ch["regime"]) == ["QUIET", "EVENT", "QUIET"] and list(ch["days"]) == [10, 5, 15]
+
+
+def test_severity_from_rules_known_at_the_open_and_drift_after_day0():
+    d = pd.bdate_range("2023-01-02", periods=80)
+    earn = pd.DataFrame({"report_date": [d[10], d[40]], "when": ["Before market open"] * 2,
+                         "surprise_pct": [15.0, -3.0]})
+    fil = pd.DataFrame({"form": ["8-K"], "filed": [d[25]], "items": ["4.02"],
+                        "accepted": pd.to_datetime([d[25] + pd.Timedelta(hours=12)]).tz_localize("UTC")})
+    ev = ED.events(d, earn, None, fil, CFG)
+    sev = dict(zip(ev["type"] + ev["i"].astype(str), ev["severity"]))
+    assert sev == {"EARNINGS10": 2.0, "RESTATEMENT25": -3.0, "EARNINGS40": -1.0}
+    abn = np.zeros(80)
+    abn[10], abn[11:16] = 5.0, 0.4                                    # big beat: +5 on day 0, then +0.4/day drift
+    abn[25], abn[26:31] = -8.0, -0.5
+    frame = pd.DataFrame({"date": d, "abn": abn})
+    tab = ED.severity_table(ED.event_moves("ABC", frame, ev, 1.0, CFG), CFG).set_index("severity")
+    assert tab.loc["+2", "day0_mean_pct"] == 5.0 and tab.loc["+2", "drift_1_5_pct"] == pytest.approx(2.0)
+    assert tab.loc["-3", "drift_1_5_pct"] == pytest.approx(-2.5) and tab.loc["-3", "types"] == "RESTATEMENT"

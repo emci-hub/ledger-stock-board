@@ -484,7 +484,22 @@ driver_lab:
       "7.01": COMPANY_NEWS
     late_filing_forms: ["NT 10-Q", "NT 10-K", "NT 10-Q/A", "NT 10-K/A"]
     macro_types: [CPI, JOBS, FOMC]
-    chunk_fallback: [0, 3]        # chunk view: window for event types with too few events to measure their decay
+    chunk_fallback: [0, 3]
+    severity:                     # signed severity -3..+3, rules only, known at the Day-0 open (never from the move)
+      earnings_big_surprise_pct: 10   # EPS beat/miss vs estimate: >= this % = +/-2, smaller = +/-1, none = 0
+      by_type:                    # 8-K item / form -> severity. 0 = direction unknown from the filing type alone
+        RESTATEMENT: -3           #   4.02 non-reliance on past financials (fraud-type bad)
+        LATE_FILING: -2           #   NT 10-Q / NT 10-K
+        CYBER_INCIDENT: -2        #   1.05
+        IMPAIRMENT: -2            #   2.06
+        RESTRUCTURING: -1         #   2.05 exit / layoff costs
+        LEADER_CHANGE: 0          #   5.02 covers exits AND appointments: unsigned without the text
+        DEAL_SIGNED: 0            #   1.01
+        ACQUISITION_DONE: 0       #   2.01
+        COMPANY_NEWS: 0           #   7.01 / 8.01: needs the filing text (keyword layer, next step)
+        CPI: 0
+        JOBS: 0
+        FOMC: 0        # chunk view: window for event types with too few events to measure their decay
     stack_days: 3                 # stacking (emci 2026-12-10): company events whose Day 0s are within this many
     stack_move_days: 3            #   trading days form one stack; its move = sum of moves vs SPY from the first
                                   #   Day 0 to the last Day 0 + stack_move_days - 1, in "x normal" units

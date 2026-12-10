@@ -218,3 +218,18 @@ def test_v5_floor_only_from_surprise_kinds_and_sheet_shows_all_day_filings(tmp_p
     assert FA.severity_of("mixed", True, c, ["RESULTS_DECLINE", "MARGIN_PRESSURE"]) != floor          # info only
     assert FA.severity_of("mixed", True, c, ["RESULTS_DECLINE", "GUIDANCE_BELOW_PRIOR"]) == floor
     assert "list only what is new" in FA.system_prompt(c).lower()
+
+
+def test_two_stage_only_high_and_confident_is_an_event():
+    c = copy.deepcopy(CFG)
+    c["driver_lab"]["filing_ai"]["two_stage"]["enabled"] = True
+    T = c["driver_lab"]["filing_ai"]["two_stage"]
+    assert "bad_severity" in FA.schema(c)["required"] and "watch = ordinary weather" in FA.system_prompt(c)
+    hi = {"new_info": True, "tone": "clear_bad", "bad_severity": "high", "confidence": T["min_confidence"]}
+    assert FA.severity_two_stage(hi, c) == T["event_severity"]
+    assert np.isnan(FA.severity_two_stage({**hi, "confidence": 0.1}, c))
+    assert np.isnan(FA.severity_two_stage({**hi, "bad_severity": "watch"}, c))            # weather: no event
+    assert np.isnan(FA.severity_two_stage({**hi, "bad_severity": "moderate", "tone": "mild_bad"}, c))
+    assert np.isnan(FA.severity_two_stage({**hi, "new_info": False}, c))
+    assert FA.severity_two_stage({"new_info": True, "tone": "good", "bad_severity": "none", "confidence": 0.9}, c) > 0
+    assert "bad_severity" not in FA.schema(CFG)["required"]

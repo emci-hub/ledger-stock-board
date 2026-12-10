@@ -25,7 +25,7 @@ from . import filing_text as FT
 from .sources.sec_filings import read_filings
 
 COLS = ["ticker", "accession", "filed", "items", "new_info", "category", "tone", "severity", "successor_named",
-        "successor_type", "quote", "reason", "confidence", "material_negatives", "chars_sent", "in_tokens", "out_tokens", "model", "prompt_id", "labelled_at"]
+        "successor_type", "quote", "reason", "confidence", "material_negatives", "bad_severity", "chars_sent", "in_tokens", "out_tokens", "model", "prompt_id", "labelled_at"]
 TONES = ["clear_bad", "mild_bad", "neutral_or_routine", "good", "mixed"]
 
 
@@ -37,8 +37,15 @@ def negatives_on(cfg: dict) -> bool:
     return bool((settings(cfg).get("negatives_list") or {}).get("enabled"))
 
 
+def two_stage_on(cfg: dict) -> bool:
+    return bool((settings(cfg).get("two_stage") or {}).get("enabled"))
+
+
 def schema(cfg: dict) -> dict:
     sch = _schema(cfg)
+    if two_stage_on(cfg):
+        sch["required"].append("bad_severity")
+        sch["properties"]["bad_severity"] = {"type": "string", "enum": list(settings(cfg)["two_stage"]["bins"])}
     if negatives_on(cfg):
         kinds = list(settings(cfg)["negatives_list"]["kinds"])
         sch["required"].append("material_negatives")
@@ -100,6 +107,11 @@ def system_prompt(cfg: dict) -> str:
             "Leave out costs that were already announced "
             "or reserved, routine deal expenses, a planned auditor rotation, planned exits with a named successor, "
             "and anything the filing says is unchanged. Empty list if there is none.\n") if negatives_on(cfg) else "")
+        + (("bad_severity: grade how bad the NEW negative news is: none; watch = ordinary weather (a slump, a "
+            "decline in line with the outlook, small margin pressure, a routine exit); moderate = a real but contained "
+            "surprise; high = a surprise a typical investor would sell on (guidance cut or withdrawn, a large new "
+            "charge or write-down, material weakness, cash or debt stress, a new legal or regulatory hit, a CEO or CFO "
+            "pushed out). confidence is your confidence in this grade.\n") if two_stage_on(cfg) else "")
         + "quote: copy at most 30 words from the text that support your label.\n"
         "reason: one short sentence. confidence: 0 to 1.\n"
         "Do not estimate how much the stock will move.")
@@ -109,6 +121,18 @@ def prompt_id(cfg: dict) -> str:
     S = settings(cfg)
     blob = json.dumps({"p": system_prompt(cfg), "s": schema(cfg), "m": S["model"], "c": S["max_chars"]}, sort_keys=True)
     return hashlib.sha1(blob.encode()).hexdigest()[:10]
+
+
+def severity_two_stage(lab: dict, cfg: dict) -> float:
+    """Two-stage rule (emci 17:42Z): only an event bin (high) at or above min_confidence is a bad-news event; watch /
+    moderate rows are kept in the label store but get no severity (no event object). Precision over recall."""
+    T = settings(cfg)["two_stage"]
+    if not lab.get("new_info"):
+        return np.nan
+    if lab.get("bad_severity") in set(T["event_bins"]) and float(lab.get("confidence") or 0) >= float(T["min_confidence"]):
+        return float(T["event_severity"])
+    v = (settings(cfg).get("severity_of_tone") or {}).get(lab.get("tone"))
+    return float(v) if v is not None and v > 0 else np.nan     # good news keeps its sign; mild bad never an event
 
 
 def severity_of(tone: str, new_info: bool, cfg: dict, negatives=None) -> float:
@@ -257,7 +281,9 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
                 continue
             rows.append({"ticker": t, "accession": str(r.accession), "filed": r.filed, "items": r.items,
                          "new_info": bool(lab["new_info"]), "category": lab["category"], "tone": lab["tone"],
-                         "severity": severity_of(lab["tone"], bool(lab["new_info"]), cfg, lab.get("material_negatives")),
+                         "severity": (severity_two_stage(lab, cfg) if two_stage_on(cfg) else
+                                      severity_of(lab["tone"], bool(lab["new_info"]), cfg, lab.get("material_negatives"))),
+                         "bad_severity": lab.get("bad_severity"),
                          "material_negatives": ";".join(lab.get("material_negatives") or []) or None,
                          "successor_named": lab.get("successor_named"), "successor_type": lab.get("successor_type"),
                          "quote": str(lab["quote"])[:400], "reason": str(lab["reason"])[:300],

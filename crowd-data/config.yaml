@@ -664,6 +664,12 @@ driver_lab:
                                   #   RESULTS_DECLINE, MARGIN_PRESSURE, KEY_PERSON_EXIT are kept as info, never lift the floor
       kinds: [GUIDANCE_BELOW_PRIOR, GUIDANCE_WITHDRAWN, CHARGE_OR_WRITEDOWN, MATERIAL_WEAKNESS, RESULTS_DECLINE_OR_LOSS,
               LIQUIDITY_OR_DEBT_STRESS, MARGIN_PRESSURE, LEGAL_OR_REGULATORY_COST, KEY_PERSON_EXIT, OTHER_MATERIAL]
+    two_stage:                    # emci 17:42Z: if exam 5 overshoots. Flag + severity bin + confidence; only high/high = event
+      enabled: false              # dial (overrides tone / negatives severity when on)
+      bins: [none, watch, moderate, high]   # watch = ordinary weather: kept as a label, never an event object
+      event_bins: [high]
+      min_confidence: 0.7
+      event_severity: -2
     gate:                         # exam gate (emci 2026-12-10): agreement % alone never passes
       min_real_bad: 20
       min_precision: 0.75         # false alarms under 1 in 4 flags

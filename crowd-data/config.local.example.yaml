@@ -46,3 +46,5 @@ signals:
 #   strict:
 #     overlap:
 #       enabled: true             # needed by the pre-registered bar (require_overlap)
+# report_card:
+#   enabled: true                 # A-F honesty grade: reports/report_card.md (+ report_card_live.md after signal runs)

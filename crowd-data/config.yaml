@@ -251,6 +251,17 @@ model:
     ece_bins: 10
     min_brier_skill: 0.01       # a model must beat counted odds' Brier by 1% on unseen years to be used
 
+report_card:                    # dial (default off; edge-reset chunk B). On = train.py writes reports/report_card.md
+  enabled: false                #   (A-F per bucket x engine from the model suite) and the scoreboard gets a
+  min_cases: 200                #   report_card block; signal_run.py writes reports/report_card_live.md from closed
+  grades:                       #   tickets. Fewer cases than min_cases = "too few to grade". First match wins.
+    - {grade: "A+", max_ece_pct: 2.0, min_skill: 0.02}   # gap in points of %, skill = Brier skill vs counted odds
+    - {grade: "A", max_ece_pct: 3.0, min_skill: 0.0}
+    - {grade: "B", max_ece_pct: 5.0}
+    - {grade: "C", max_ece_pct: 8.0}
+    - {grade: "D", max_ece_pct: 12.0}
+    - {grade: "F"}
+
 features:
   vol_set:                      # dial (default off). On = labels and models also carry the volatility features:
     enabled: false              #   iv_rv_gap (ATM IV - 20d realized vol), iv_pct (IV percentile), term_slope (far - near

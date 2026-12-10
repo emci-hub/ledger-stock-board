@@ -14,7 +14,7 @@ from crowd_data.strategies import check_freeze  # noqa: E402
 from crowd_data.progress import Progress  # noqa: E402
 from crowd_data.labels import build_dataset  # noqa: E402
 from crowd_data.train_baseline import evaluate, fire_line, log_trial, to_markdown  # noqa: E402
-from crowd_data import coach, model_suite, move_model, scoreboard  # noqa: E402
+from crowd_data import coach, model_suite, move_model, report_card, scoreboard  # noqa: E402
 from crowd_data.core import risk_tiers  # noqa: E402
 from crowd_data.core.specialists import SPECIALISTS  # noqa: E402
 from crowd_data import data_check  # noqa: E402
@@ -87,6 +87,12 @@ if __name__ == "__main__":
     specs = {n: SPECIALISTS[n].bucket for n in cfg["signals"]["specialists"]}
     stages.starting("scoreboard and coach report")
     board = scoreboard.build(labels, tiers, cfg, key, specs, suite, tier_bt)
+    if report_card.enabled(cfg):                   # dial report_card (edge-reset chunk B): report only
+        card = report_card.backtest(suite, cfg)
+        (reports / "report_card.md").write_text(report_card.to_markdown(card, None, cfg), encoding="utf-8")
+        if (rc := report_card.block(card)):
+            board["report_card"] = rc
+        print(f"report card -> {reports / 'report_card.md'}")
     (reports / "scoreboard.json").write_text(json.dumps(board, indent=1), encoding="utf-8")
     lines = coach.facts(results, verdict, suite, coach.trials_so_far(reports / "trial_log.csv"), key,
                         cfg["data_check"]["strict"]["min_test_trades"])

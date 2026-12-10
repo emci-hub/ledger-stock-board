@@ -21,7 +21,7 @@ import requests
 from ..tickers import build_ticker_table
 
 SOURCE = "sec_edgar"
-COLS = ["ticker", "form", "filed", "accepted", "source"]
+COLS = ["ticker", "form", "filed", "accepted", "source", "items"]   # items: 8-K item codes ("2.02,9.01"); null when SEC gives none
 
 
 def http_json(cfg: dict):
@@ -55,8 +55,9 @@ def cik_map(raw: dict) -> dict[str, int]:
 def _rows(block: dict, ticker: str) -> list[dict]:
     forms, filed = block.get("form") or [], block.get("filingDate") or []
     acc = block.get("acceptanceDateTime") or [None] * len(forms)
-    return [{"ticker": ticker, "form": f, "filed": d, "accepted": a, "source": SOURCE}
-            for f, d, a in zip(forms, filed, acc)]
+    items = block.get("items") or [None] * len(forms)
+    return [{"ticker": ticker, "form": f, "filed": d, "accepted": a, "source": SOURCE, "items": it or None}
+            for f, d, a, it in zip(forms, filed, acc, items)]
 
 
 def filings_frame(sub: dict, ticker: str, get, base: str) -> pd.DataFrame:

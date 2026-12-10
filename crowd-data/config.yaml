@@ -440,3 +440,28 @@ signals:
     token_env: CROWD_SIGNAL_SYNC_TOKEN    # read from the environment, never stored
     timeout_seconds: 60
     failure_reason_max_chars: 300   # a failed daily run's note on /signals is cut to this length
+
+# ---- "What's driving it" Driver Lab, Step 0 mini test (emci master prompt 2026-12-10). Descriptive only:
+# no pass/fail, no trading rule, no model, does not count toward any trial limit. python crowd-data/mini_regime_test.py
+driver_lab:
+  regimes:                        # QUIET vs EVENT tags (Appendix C), only from what was known that morning
+    macro_calendar: calendars/macro_us.csv   # in the repo: public Fed/BLS dates, source per row
+    scheduled_window: [-5, 3]     # trading days around earnings, FOMC, CPI, jobs (the spec's window)
+    tight_macro_window: [0, 0]    # comparison only: macro = the release day itself (earnings keep the spec window)
+    unscheduled_days: 10          # trading days after an 8-K known that morning (accepted before the open)
+    market_open_et: "09:30"
+    eightk_items: ["1.01", "1.02", "1.05", "2.01", "2.05", "2.06", "3.01", "4.01", "4.02", "5.02", "8.01"]
+    earnings_proxy_days: 3        # filings without item codes: an 8-K this close to a report = the earnings 8-K, not news
+  mini_test:
+    enabled: false                # dial (default off)
+    ai_core: [NVDA, AMD, MSFT, MU, AVGO]
+    control: [JPM, XOM]
+    benchmark: [SPY, QQQ, SMH]
+    start: "2020-01-01"
+    end: "2025-11-30"
+    move_days: 10                 # "10-day move" = |close 10 trading days later / close - 1|
+    rv_days: 20                   # IV vs realised: ATM ~30-day IV minus realised vol of the NEXT this-many days
+    iv_target_dte: 30
+    spread_dte: [30, 45]          # option spread: ATM call+put of an expiry in this DTE window, % of mid
+    big_move_x: 2.0               # a QUIET day moving more than this x the ticker's median |move| = UNEXPLAINED
+    extrapolate_names: 70         # full version: about this many names (v3 core + control + benchmarks)

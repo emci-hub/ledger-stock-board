@@ -1,0 +1,76 @@
+# Edge Method v2: pre-registration
+
+Written and committed 2026-12-10 (Calgary time, America/Edmonton) BEFORE any Edge Method v2 result was computed.
+Research only. Paper only. Never places trades, never connects to a broker. Not financial advice.
+
+Rule for this file: nothing below is ever edited. Any later change is a NEW dated entry at the bottom with the
+reason, and a new hypothesis also needs emci's explicit yes.
+
+## 0. What was already seen (honest disclosure)
+- Coach rounds 1-6 (legacy rule setups, 2x/0.5x label) found no edge. Those setups stay frozen
+  (`strategies.freeze.list`) and are never re-tuned here.
+- On 2026-12-10, before this file, the research lab (PR 73, not merged) ran 38 tries on 14-15 names, 2019-2023,
+  including an IV-vs-realized-vol ranking (close to F1 below), term slope (close to F4) and skew. So F1, F3 and F4 are
+  NOT fresh: their 2021-2023 behaviour on those names was looked at. To pay for that, every one of those tries is
+  counted in the trial total (section 5).
+
+## 1. Hypothesis families (4)
+All features are known at the signal-day close. "Score" is ranked within each entry date across the universe
+(quintiles). The pre-registered trade is the TOP quintile (plus, for F3, the bottom quintile as the opposite side).
+
+| Family | Source | Mechanism | Score (top = trade) | Label |
+|---|---|---|---|---|
+| F1 cheap vol | Goyal & Saretto 2009, JFE 94(2) | Options price vol off a slow-moving implied level; when recent realized vol is far above implied, the option is underpriced | realized_vol_20 - ATM IV (high = cheap) | Delta-hedged ATM ~30 DTE call return (primary); ATM straddle return (secondary, reported) |
+| F2 earnings straddle | Gao, Xing & Zhang 2018, JFQA 53(6) | Investors underprice the earnings jump: straddles bought just before reports earn more when the implied move is low versus the stock's own past earnings moves | historical average absolute earnings-day move - implied move (high = cheap) | ATM straddle bought 3 trading days before the report day, sold at the close of the first trading day after the news (BMO: the report day; AMC: the next day) |
+| F3 option-implied direction | Cremers & Weinbaum 2010, JFQA 45(2); Xing, Zhang & Zhao 2010, JFQA 45(3) | Informed traders use options first: high call-minus-put IV (same strike/expiry) predicts higher returns, steep put skew predicts lower returns | rank(callput_iv_gap) - rank(skew) (high = long side "CALL", bottom quintile = short side "PUT") | Stock excess return vs SPY over H (primary); triple-barrier on the stock (secondary) |
+| F4 term structure | Vasquez 2017, JFQA 52(6) | A steeper upward IV term slope means the short-dated option is relatively cheap | term_slope (far ATM IV - near ATM IV; high = cheap) | Same as F1 |
+
+## 2. Horizons and trial count
+- H = 10 and 20 trading days for F1, F3, F4. F2's holding period is fixed by the event, so F2 is ONE trial.
+- New trials: F1x2 + F2x1 + F3x2 + F4x2 = **7**, each run ONCE on the frozen universe.
+- Groups (AI core / control / combined) are diagnostics, not extra trials. The verdict uses the **combined**
+  universe (more independent bets); AI core alone and control alone are reported beside it.
+- Entries are non-overlapping per ticker: one entry every H trading days on a common calendar (SPY's trading days
+  from 2019-01-02), so all names enter on the same dates.
+
+## 3. Universe rule (frozen)
+- **Group A, AI core:** the v3 watch list in config (`tickers.layers` + `story` + `rocket_watch`, US-listed only).
+  A name is used only if ALL hold: DoltHub option-chain rows exist; >= 3 years of daily stock history; real option
+  history inside the test window (2021-01-01 to 2025-11-30); the ATM 30-45 DTE call+put quoted spread is
+  <= 10% of mid on >= 80% of its days; bid > 0. Names that fail are logged with the reason and never used.
+- **Group B, control (non-AI, for diagnosis):** a pool fixed now, 5 names per sector:
+  financials JPM BAC WFC C GS; energy XOM CVX COP OXY SLB; staples PG KO PEP WMT COST; healthcare JNJ PFE MRK UNH ABBV;
+  industrials CAT BA GE HON DE; retail HD LOW TGT NKE MCD. Rule: in each sector, the 2 names with the highest
+  average daily stock dollar volume (close x volume) over calendar 2020 that also pass the Group A filters -> 12 names.
+  Option volume (the spec's first choice) is not in the free data, so stock dollar volume is used instead.
+- **Benchmarks (prices only):** SPY, QQQ, IWM, SMH.
+- **Survivorship:** the v3 list was chosen in Dec 2026, after the AI run, so Group A is survivor-selected; the
+  control pool is also today's large caps. Only the 2020 liquidity ranking is point-in-time. Every report repeats this.
+
+## 4. Costs
+Headline (the only one used for pass/fail): buy at the ask, sell at the bid, $0.65 per contract each way. Sensitivity
+(information only): half the quoted spread, and mid.
+
+## 5. Trial counter
+trials = legacy setups x buckets (`strategies.freeze.list` + retired, x 2 buckets) + every row in the lab log
+(`reports/lab_log.csv`) + every Edge v2 test run (`reports/edge_trial_log.csv`, one row per family x horizon run,
+with universe and settings id). The luck bar uses this total.
+
+## 6. SUCCESS BAR (verbatim from emci's spec, 2026-12-10)
+A family x horizon is a CANDIDATE only if ALL hold, on test years: net expectancy > 0 at full ask/bid; cluster t >= 3.0 counting every trial ever run; cluster-bootstrap 95% CI lower bound > 0; >= ~400 independent bets (else UNDERPOWERED); beats the unconditional baseline by more than costs; positive in >= 4 of 6 calendar years and still positive after dropping the best 5% of trades; Deflated Sharpe probability >= 0.95; holdout year same sign; beta-adjusted alpha vs SMH and QQQ positive and clearing the same t bar (CHUNK 4b); not a BULL-RUN ARTIFACT. Then 60+ trading days of live paper before anything is shown as a pick. Nothing says BUY before that.
+
+## 7. KILL RULE (verbatim from emci's spec, 2026-12-10)
+Max 8 new trials, run ONCE on the frozen universe. If none is a CANDIDATE: write "STOP: no edge on free daily data" at the top of edge_report.md and in HANDOFF.md, leave the dials OFF, and propose nothing new. Also STOP a family if the 95% upper bound on its net expectancy is < +3% per trade (could not pay its costs even if real). Do not add setups, tickers, vendors or dials after seeing results; any new hypothesis needs a dated entry in PREREGISTRATION.md with source + mechanism and Em's explicit yes. Do not recommend paid data unless a free-data candidate reached t >= 2 AND the limit is clearly data quality.
+
+## 8. Implementation notes fixed now
+- "Cluster t" clusters by calendar month of entry (CR1). Bootstrap resamples months (2,000 draws, seed 20261210).
+- "Independent bets" = months with a trade x effective names, where effective names = N / (1 + (N - 1) x rho) and rho
+  is the average pairwise correlation of the labels across names (measured, printed).
+- Power line: minimum detectable mean at t = 3 with 80% power = (3 + 0.84) x per-trade SD / sqrt(independent bets).
+- "6 calendar years" = 2020-2025 as the spec says; the walk-forward test years are 2021-2025 (to 2025-11-30), and 2020
+  is shown from the first training window for the per-year table only.
+- Holdout 2025-12-01..2026-11-30 is read only with `--open-holdout`, once, after a family meets the bar on the test
+  years; the opening day is logged.
+
+## Dated entries
+(none yet)

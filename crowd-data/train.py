@@ -14,7 +14,7 @@ from crowd_data.strategies import check_freeze  # noqa: E402
 from crowd_data.progress import Progress  # noqa: E402
 from crowd_data.labels import build_dataset  # noqa: E402
 from crowd_data.train_baseline import evaluate, fire_line, log_trial, to_markdown  # noqa: E402
-from crowd_data import coach, model_suite, move_model, report_card, scoreboard  # noqa: E402
+from crowd_data import coach, model_suite, move_model, report_card, scoreboard, vol_target  # noqa: E402
 from crowd_data.core import risk_tiers  # noqa: E402
 from crowd_data.core.specialists import SPECIALISTS  # noqa: E402
 from crowd_data import data_check  # noqa: E402
@@ -31,6 +31,7 @@ if __name__ == "__main__":
     tiers = pd.read_parquet(tiers_path)
     usable = list(tiers[tiers["tier"].isin(["FULL", "PARTIAL"])]["ticker"])
     stages = Progress(4 + int(bool(cfg["model"]["suite"]["enabled"])) + int(move_model.enabled(cfg))
+                      + int(vol_target.enabled(cfg))
                       + int(bool(risk_tiers.settings(cfg)["enabled"])), "train")
     stages.starting("labelling past signals (the long part: one line per ticker below)")
     labels = build_dataset(cfg, root, usable)
@@ -76,6 +77,14 @@ if __name__ == "__main__":
         mm = move_model.run(rows, labels, tiers, closes, cfg)
         (reports / "move_model.md").write_text(move_model.to_markdown(mm, cfg), encoding="utf-8")
         print(f"split brain: {len(rows)} stock-move rows -> {reports / 'move_model.md'}")
+    vt_rows = None
+    if vol_target.enabled(cfg):                    # dial vol_target (edge-reset chunk C): report only
+        full = list(tiers[tiers["tier"] == "FULL"]["ticker"])
+        stages.starting("vol target (cheap or rich)")
+        vt_rows = vol_target.build_rows(cfg, root, full)
+        (reports / "vol_target.md").write_text(vol_target.to_markdown(vol_target.run(vt_rows, cfg), cfg),
+                                               encoding="utf-8")
+        print(f"vol target: {len(vt_rows)} rows -> {reports / 'vol_target.md'}")
     tier_bt = None
     if risk_tiers.settings(cfg)["enabled"] and len(labels):
         tried = results[results["set"].astype(str).str.startswith("test")] if len(results) and "set" in results else results

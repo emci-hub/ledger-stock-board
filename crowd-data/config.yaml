@@ -213,7 +213,7 @@ labels:
     dte_30_45: {min_dte: 30, max_dte: 45}
 
 trial_settings:                 # what the settings id (reports/trial_log.csv, coach "Round settings") hashes.
-  sections: [training, strategies, labels, split, model, features, data_check, signals, checks, move_model]
+  sections: [training, strategies, labels, split, model, features, data_check, signals, checks, move_model, vol_target]
   skip: [signals.push]          # machine/target details that never change a result
 
 split:
@@ -282,6 +282,18 @@ move_model:                     # dial (default off): the split brain (crowd_dat
   max_residuals: 4000           # residual draws used to price each ticket
   exit_haircut_pct: 5           # exit value = model price minus this % (half a typical spread) minus the fee
   rate: 0.0                     # interest rate in the Black-Scholes math
+  boosting: {max_depth: 3, max_iter: 200, learning_rate: 0.05, min_samples_leaf: 200, l2_regularization: 1.0}
+
+vol_target:                     # dial (default off; edge-reset chunk C): "cheap or rich" (crowd_data/vol_target.py).
+  enabled: false                #   On = train.py writes reports/vol_target.md. Report only. Uses the split-brain
+  horizons: [10, 20]            #   features, so turn features.vol_set on too. Trading days ahead realized vol is measured.
+  day_stride: 1                 # use every Nth chain day per ticker (2 = half the rows, faster)
+  min_iv: 0.05                  # ATM IV below this = bad quote, day skipped
+  min_dte: 25                   # straddle expiry window (days); must stay longer than the longest horizon
+  max_dte: 60
+  target_dte: 35
+  min_train_rows: 500           # fewer known rows than this before a test year: no model for that year
+  deciles: 10                   # straddle returns are shown by predicted-gap bucket (this many)
   boosting: {max_depth: 3, max_iter: 200, learning_rate: 0.05, min_samples_leaf: 200, l2_regularization: 1.0}
 
 thetadata:                      # free EOD options through the Theta Terminal on the PC (fetch.py thetadata)

@@ -321,3 +321,56 @@ def severity_table(moves: pd.DataFrame, cfg: dict) -> pd.DataFrame:
                     "drift_1_5_pct": round(float(g["drift5"].mean()), 2), "t_1_5": t(g["drift5"]),
                     "drift_1_20_pct": round(float(g["drift20"].mean()), 2), "t_1_20": t(g["drift20"])})
     return pd.DataFrame(out)
+
+
+# ---- full cycle: quiet before -> event -> fade -> quiet after. Did the baseline shift? ----
+
+def new_baseline(moves: pd.DataFrame, windows: dict, cfg: dict) -> pd.DataFrame:
+    """Per company event type: the baseline_days before the event window vs the baseline_days after the fade
+    (window end from the measured decay). Mean daily move vs SPY (drift, %/day) and daily volatility (sd, %), before
+    and after. A lasting shift = the event changed the stock's normal, not just a spike. Other events can sit inside
+    either stretch (not removed). Descriptive only."""
+    D = settings(cfg)
+    n = D["baseline_days"]
+    fb = tuple(D["chunk_fallback"])
+    if moves.empty:
+        return pd.DataFrame()
+    co = moves[~moves["type"].isin(D["macro_types"])]
+    rows = []
+    for r in co.itertuples(index=False):
+        a, b = windows.get(r.type, fb)
+        pre = r.abn_path[max(r.i + a - n, 0):r.i + a]
+        lo = r.i + b + 1
+        post = r.abn_path[lo:lo + n]
+        if len(pre) < n or len(post) < n:
+            continue
+        rows.append({"type": r.type, "severity": r.severity, "pre_drift": np.nanmean(pre), "post_drift": np.nanmean(post),
+                     "pre_vol": np.nanstd(pre, ddof=1), "post_vol": np.nanstd(post, ddof=1)})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    out = []
+    for key, g in list(df.groupby("type")) + [("ALL company events", df)]:
+        out.append({"type": key, "n": int(len(g)),
+                    "drift_before_pct_day": round(float(g["pre_drift"].mean()), 3),
+                    "drift_after_pct_day": round(float(g["post_drift"].mean()), 3),
+                    "vol_before_pct": round(float(g["pre_vol"].mean()), 2), "vol_after_pct": round(float(g["post_vol"].mean()), 2),
+                    "vol_after_vs_before": round(float((g["post_vol"] / g["pre_vol"]).median()), 2)})
+    return pd.DataFrame(out)
+
+
+def quiet_only(ret: pd.Series, regime: pd.Series) -> dict:
+    """How much steadier the stitched QUIET-only series is than the full series (daily % moves)."""
+    r = ret.dropna()
+    q = r[regime.reindex(r.index) == "QUIET"]
+    def stats(x):
+        if len(x) < 30:
+            return np.nan, np.nan, np.nan
+        sd = x.std(ddof=1)
+        z = (x - x.mean()) / sd
+        return float(sd), float((z ** 4).mean() - 3), float((z.abs() > 3).mean() * 100)
+    fv, fk, fb = stats(r)
+    qv, qk, qb = stats(q)
+    return {"vol_full": round(fv, 2), "vol_quiet": round(qv, 2), "steadier_x": round(fv / qv, 2) if qv else np.nan,
+            "fat_tails_full": round(fk, 1), "fat_tails_quiet": round(qk, 1),
+            "pct_3sd_days_full": round(fb, 2), "pct_3sd_days_quiet": round(qb, 2)}

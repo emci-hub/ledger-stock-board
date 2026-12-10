@@ -114,3 +114,23 @@ def test_severity_from_rules_known_at_the_open_and_drift_after_day0():
     tab = ED.severity_table(ED.event_moves("ABC", frame, ev, 1.0, CFG), CFG).set_index("severity")
     assert tab.loc["+2", "day0_mean_pct"] == 5.0 and tab.loc["+2", "drift_1_5_pct"] == pytest.approx(2.0)
     assert tab.loc["-3", "drift_1_5_pct"] == pytest.approx(-2.5) and tab.loc["-3", "types"] == "RESTATEMENT"
+
+
+def test_new_baseline_and_quiet_only():
+    n = 120
+    d = pd.bdate_range("2023-01-02", periods=n)
+    abn = np.r_[np.tile([0.1, -0.1], 30), np.zeros(5), np.tile([0.4, -0.2], 27) + 0.0, np.zeros(1)][:n]
+    frame = pd.DataFrame({"date": d, "abn": abn})
+    ev = pd.DataFrame({"i": [60], "type": ["EARNINGS"], "date": [d[60]], "severity": [2.0], "detail": [""]})
+    mv = ED.event_moves("ABC", frame, ev, 1.0, CFG)
+    nb = ED.new_baseline(mv, {"EARNINGS": (0, 4)}, CFG).set_index("type")
+    r = nb.loc["EARNINGS"]
+    assert r["n"] == 1 and r["drift_before_pct_day"] == 0.0 and r["drift_after_pct_day"] == pytest.approx(0.1)
+    assert r["vol_after_vs_before"] > 2
+    rng = np.random.default_rng(0)
+    ret = pd.Series(rng.normal(0, 1, 300), index=d.append(pd.bdate_range(d[-1] + pd.Timedelta(days=1), periods=180)))
+    regime = pd.Series("QUIET", index=ret.index)
+    ret.iloc[::10] *= 6
+    regime.iloc[::10] = "EVENT"
+    q = ED.quiet_only(ret, regime)
+    assert q["steadier_x"] > 1.5 and q["fat_tails_quiet"] < q["fat_tails_full"]

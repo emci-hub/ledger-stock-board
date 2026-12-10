@@ -485,6 +485,7 @@ driver_lab:
     late_filing_forms: ["NT 10-Q", "NT 10-K", "NT 10-Q/A", "NT 10-K/A"]
     macro_types: [CPI, JOBS, FOMC]
     chunk_fallback: [0, 3]
+    baseline_days: 20             # full cycle: pre-event baseline = 20 days ending before the window; post = 20 days after the fade
     severity:                     # signed severity -3..+3, rules only, known at the Day-0 open (never from the move)
       earnings_big_surprise_pct: 10   # EPS beat/miss vs estimate: >= this % = +/-2, smaller = +/-1, none = 0
       by_type:                    # 8-K item / form -> severity. 0 = direction unknown from the filing type alone

@@ -127,17 +127,21 @@ if __name__ == "__main__":
         c = decay_curve[decay_curve["type"] == typ].set_index("k")["abs_ratio"]
         curve_rows.append({"type": typ, **{f"d{k:+d}": round(float(c.get(k, np.nan)), 2) for k in ks}})
     windows = ED.measured_windows(decay_sum, decay_curve, cfg) if len(decay_sum) else {}
-    chunk_rows, chunk_stats = [], []
+    chunk_rows, chunk_stats, steady = [], [], []
     for t, (group, day, opt, ev) in kept.items():
         ct = ED.chunk_tags(day["date"], ev, windows, cfg)
         chunk_rows += MR.ticker_table(t, group, day, ct, opt, smh_ret, cfg)[0]
         inwin = ct[(ct["date"] >= M["start"]) & (ct["date"] <= M["end"])]
         ch = ED.chunks(inwin)
         q = ch[ch["regime"] == "QUIET"]["days"]
+        dd = day.set_index("date")
+        dd = dd[(dd.index >= M["start"]) & (dd.index <= M["end"])]
+        steady.append({"ticker": t, **ED.quiet_only(dd["ret"], ct.set_index("date")["regime"])})
         chunk_stats.append({"ticker": t, "event_chunks": int((ch["regime"] == "EVENT").sum()),
                             "quiet_chunks": int(len(q)), "median_quiet_chunk_days": float(q.median()) if len(q) else np.nan,
                             "longest_quiet_chunk": int(q.max()) if len(q) else 0,
                             "pct_event_days": round(float((inwin["regime"] == "EVENT").mean() * 100), 1)})
+    cycle = ED.new_baseline(pd.concat(mv, ignore_index=True), windows, cfg) if mv else pd.DataFrame()
     secs = time.monotonic() - t_all
     disk = sum(p.stat().st_size for p in chart_dir.glob("*.svg"))
     n_full = M["extrapolate_names"]
@@ -203,6 +207,21 @@ if __name__ == "__main__":
         "",
         "Split table with these chunks:",
         md_table(chunk_rows, cols),
+        "",
+        "## Quiet vs quiet: how much steadier is the stock with the event chunks taken out?",
+        "Daily % moves, 2020 to 2025. vol = daily standard deviation; fat_tails = excess kurtosis (0 = bell curve, "
+        "higher = more freak days); 3sd days = share of days moving more than 3 standard deviations. The QUIET series "
+        "is stitched from quiet chunks, so removing event days lowers vol by construction: the useful read is HOW MUCH.",
+        md_table(steady, ["ticker", "vol_full", "vol_quiet", "steadier_x", "fat_tails_full", "fat_tails_quiet",
+                          "pct_3sd_days_full", "pct_3sd_days_quiet"]),
+        "",
+        "## Full cycle: did the stock's 'normal' change after the news faded?",
+        f"Per event: the {ED.settings(cfg)['baseline_days']} trading days before its window vs the "
+        f"{ED.settings(cfg)['baseline_days']} days after it faded (window end from the decay above). drift = average "
+        "daily move vs SPY (%/day); vol = daily standard deviation (%). Other events can sit inside these stretches.",
+        md_table(cycle.to_dict("records") if len(cycle) else [],
+                 ["type", "n", "drift_before_pct_day", "drift_after_pct_day", "vol_before_pct", "vol_after_pct",
+                  "vol_after_vs_before"]),
         "",
         "## Good news vs bad news: severity buckets (-3 worst .. +3 best)",
         "Severity comes from rules known at the Day-0 open, never from the move: earnings = EPS beat/miss vs estimate "

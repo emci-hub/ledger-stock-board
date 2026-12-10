@@ -638,17 +638,20 @@ driver_lab:
     # text (filing_text.cache_text) and says if it is NEW, material bad news. Text only; size measured from prices later.
     enabled: false                # dial
     use_as_severity: false        # dial: E2 / tags use these labels instead of keyword severity (only after the gold check)
-    model: claude-haiku-5-5
+    model: claude-haiku-5-5       # `filing-ai --model claude-sonnet-5-5` for a side-by-side exam (labels kept per prompt_id)
     effort: low
     max_tokens: 1024
-    max_chars: 24000              # ~6k tokens of the filing sent (primary document first; news sits at the top)
+    max_chars: 24000
+    doc_order_last: "ex-?_?10|exhibit_?10|ex-?_?3|exhibit_?3|ex-?_?4|exhibit_?4"   # contracts, bylaws, indentures go last
+    doc_order_first: "ex-?_?99|exhibit_?99|press"                                 # the press release right after the 8-K              # ~6k tokens of the filing sent (primary document first; news sits at the top)
     max_per_second: 4
     save_every: 25
     candidates: all               # all = every scored 8-K; negative_hits = only those with a negative keyword hit
     gold_file: docs/plans/driver-lab/gold_8k_labels.csv   # hand-checked rows (repo root relative)
     min_agreement: 0.8            # gold agreement needed before use_as_severity may be switched on
     severity_of_tone: {clear_bad: -2, mild_bad: -1, good: 1}   # neutral / mixed / not new info = null
-    categories: [CEO_EXIT, OTHER_EXEC_EXIT, PLANNED_SUCCESSION, ACCOUNTING_RESTATEMENT, LATE_FILING, BANKRUPTCY,
+    categories: [CEO_EXIT_SURPRISE, CEO_EXIT_PLANNED, CFO_EXIT_SURPRISE, CFO_EXIT_PLANNED, OTHER_EXEC_EXIT,
+                 DIRECTOR_CHANGE, ACCOUNTING_RESTATEMENT, LATE_FILING, BANKRUPTCY,
                  REGULATOR_OR_LEGAL_ACTION, LAWSUIT_SETTLEMENT, GUIDANCE_CUT, EARNINGS_MISS, EARNINGS, CYBER_INCIDENT,
                  PRODUCT_RECALL, POLICY_HIT, DEAL_SIGNED, DEAL_BROKEN, FINANCING, LAYOFFS, CAPITAL_RETURN,
                  AUDITOR_CHANGE, ROUTINE, OTHER]

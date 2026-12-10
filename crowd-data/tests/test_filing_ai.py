@@ -51,7 +51,7 @@ def test_label_uses_cache_only_saves_and_skips_done(tmp_path):
 
     def call(t, filed, text):
         seen.append(text)
-        return {"new_info": True, "category": "CEO_EXIT", "tone": "clear_bad", "quote": "terminated John Smith",
+        return {"new_info": True, "category": "CEO_EXIT_SURPRISE", "tone": "clear_bad", "successor_named": "no", "successor_type": "none", "quote": "terminated John Smith",
                 "reason": "CEO fired", "confidence": 0.9}
     out = FA.label(c, tmp_path, call, ["ABC"], log=lambda *_: None)
     assert out["ABC"]["labelled"] == 3 and all("8-K items: 5.02,9.01" in t for t in seen)
@@ -75,7 +75,7 @@ def test_gold_filter_and_day_level_agreement(tmp_path):
 
     def call(t, filed, text):
         calls.append(filed)
-        return {"new_info": True, "category": "CEO_EXIT", "tone": "clear_bad", "quote": "q", "reason": "r",
+        return {"new_info": True, "category": "CEO_EXIT_SURPRISE", "tone": "clear_bad", "successor_named": "no", "successor_type": "none", "quote": "q", "reason": "r",
                 "confidence": 0.9}
     FA.label(c, tmp_path, call, ["ABC"], log=lambda *_: None, gold=gold)
     assert sorted(calls) == ["2021-03-01", "2021-03-08"]                 # only the exam filings
@@ -120,4 +120,28 @@ def test_fresh_sample_is_blind_and_skips_gold_days(tmp_path):
 
 def test_prompt_treats_process_updates_as_old_news():
     p = FA.system_prompt(CFG).lower()
-    assert "already-disclosed process" in p and "judge the exit" in p
+    assert "already-disclosed process" in p and "ongoing bankruptcy" in p
+
+
+def test_doc_order_puts_news_before_contracts():
+    docs = [("ex10-1.htm", "award"), ("ex99-1.htm", "press"), ("main.htm", "8k")]
+    names = [n for n, _ in FA.order_docs(docs, "main.htm", CFG)]
+    assert names == ["main.htm", "ex99-1.htm", "ex10-1.htm"]
+
+
+def test_relabel_keeps_old_prompt_versions(tmp_path):
+    c = _store(tmp_path)
+    ok = {"new_info": True, "category": "CEO_EXIT_SURPRISE", "tone": "clear_bad", "successor_named": "no",
+          "successor_type": "none", "quote": "q", "reason": "r", "confidence": 0.9}
+    FA.label(c, tmp_path, lambda *a: ok, ["ABC"], log=lambda *_: None)
+    c2 = copy.deepcopy(c)
+    c2["driver_lab"]["filing_ai"]["model"] = "claude-sonnet-5-5"
+    FA.label(c2, tmp_path, lambda *a: ok, ["ABC"], log=lambda *_: None)
+    lab = FA.read_labels(tmp_path, "ABC")
+    assert lab["prompt_id"].nunique() == 2 and len(lab) == 6 and lab["successor_named"].eq("no").all()
+
+
+def test_exit_classes_split_planned_from_surprise():
+    cats = CFG["driver_lab"]["filing_ai"]["categories"]
+    assert {"CEO_EXIT_SURPRISE", "CEO_EXIT_PLANNED", "DIRECTOR_CHANGE"} <= set(cats)
+    assert "planned exits" in FA.system_prompt(CFG).lower()

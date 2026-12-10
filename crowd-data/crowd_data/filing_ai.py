@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,9 +22,10 @@ import numpy as np
 import pandas as pd
 
 from . import filing_text as FT
+from .sources.sec_filings import read_filings
 
-COLS = ["ticker", "accession", "filed", "items", "new_info", "category", "tone", "severity", "quote", "reason",
-        "confidence", "chars_sent", "model", "prompt_id", "labelled_at"]
+COLS = ["ticker", "accession", "filed", "items", "new_info", "category", "tone", "severity", "successor_named",
+        "successor_type", "quote", "reason", "confidence", "chars_sent", "model", "prompt_id", "labelled_at"]
 TONES = ["clear_bad", "mild_bad", "neutral_or_routine", "good", "mixed"]
 
 
@@ -33,9 +35,12 @@ def settings(cfg: dict) -> dict:
 
 def schema(cfg: dict) -> dict:
     return {"type": "object", "additionalProperties": False,
-            "required": ["new_info", "category", "tone", "quote", "reason", "confidence"],
+            "required": ["new_info", "category", "tone", "successor_named", "successor_type", "quote", "reason",
+                         "confidence"],
             "properties": {
                 "new_info": {"type": "boolean"},
+                "successor_named": {"type": "string", "enum": ["yes", "no", "search", "not_an_exit"]},
+                "successor_type": {"type": "string", "enum": ["internal", "external", "interim", "none"]},
                 "category": {"type": "string", "enum": list(settings(cfg)["categories"])},
                 "tone": {"type": "string", "enum": TONES},
                 "quote": {"type": "string"},
@@ -55,15 +60,18 @@ def system_prompt(cfg: dict) -> str:
         "and routine items. Steps in an already-disclosed process (amended bankruptcy plans, court filings, settlement "
         "paperwork for a known lawsuit, progress updates) are not new unless the filing reveals a new outcome, such as "
         "a plan confirmed or rejected, or a settlement amount disclosed for the first time.\n"
-        f"category: one of {cats}. CEO_EXIT = the company's own top CEO leaves unexpectedly or is pushed out; a "
-        "planned succession with a named successor, a division CEO, a director, or someone leaving to be CEO elsewhere "
-        "is PLANNED_SUCCESSION or OTHER_EXEC_EXIT. When the company's CEO leaves and a successor is named in the same filing, "
-        "judge the exit, not the calm wording: effective immediately or within weeks, or after weak results = CEO_EXIT; "
-        "a retirement announced many months ahead = PLANNED_SUCCESSION. ROUTINE = director changes, vote results, bylaws, pay paperwork.\n"
+        f"category: one of {cats}. Officer exits: *_SURPRISE = effective immediately or within weeks, moved aside to "
+        "an 'advisor' role, or right after weak results; *_PLANNED = a retirement or handoff announced months ahead. "
+        "CEO / CFO means the company's own top CEO or CFO; a division head, controller or other officer is "
+        "OTHER_EXEC_EXIT; board members are DIRECTOR_CHANGE. ROUTINE = vote results, bylaws, pay paperwork.\n"
+        "successor_named / successor_type: for an officer exit, whether the filing names a successor (yes, no, a "
+        "search is under way) and whether that person is internal, external or interim; not_an_exit / none otherwise.\n"
         "tone: clear_bad = material bad news a typical investor would sell on (e.g. guidance cut, restatement, "
-        "bankruptcy filing, regulator action, CEO ousted, big lawsuit loss, new export ban hitting revenue); "
-        "mild_bad = negative but minor (an officer leaves, small settlement, auditor change); neutral_or_routine; "
-        "good; mixed = clearly both.\n"
+        "bankruptcy filing, regulator action, CEO or CFO pushed out, big lawsuit loss, new export ban hitting revenue); "
+        "mild_bad = negative but minor (a surprise exit of another senior officer, a new settlement cost, an auditor "
+        "dismissed); neutral_or_routine = includes planned exits, director changes and routine updates, which are "
+        "tracked by category, not called bad; good; mixed = clearly both. Judge what is NEW in this filing: an "
+        "amended plan in an ongoing bankruptcy, or an update in a known case, is not new bad news.\n"
         "quote: copy at most 30 words from the text that support your label.\n"
         "reason: one short sentence. confidence: 0 to 1.\n"
         "Do not estimate how much the stock will move.")
@@ -83,8 +91,27 @@ def severity_of(tone: str, new_info: bool, cfg: dict) -> float:
     return float(v) if v is not None else np.nan
 
 
+def order_docs(docs, primary: str | None, cfg: dict):
+    """8-K first, then the press release (EX-99), other exhibits, and contracts / bylaws (EX-10, EX-3, EX-4) last, so
+    the max_chars cut never drops the news behind a pay agreement (fresh exam 2026-12-10: BA, HON CFO swaps)."""
+    S = settings(cfg)
+    first = re.compile(S.get("doc_order_first") or "$^", re.I)
+    last = re.compile(S.get("doc_order_last") or "$^", re.I)
+
+    def rank(nd):
+        n = nd[0] or ""
+        if primary and n == primary:
+            return 0
+        if first.search(n):
+            return 1
+        if last.search(n):
+            return 3
+        return 2
+    return sorted(docs, key=rank)
+
+
 def filing_text_for(docs, items: str, max_chars: int) -> str:
-    """Primary document first, then exhibits, cut to max_chars (8-K news sits at the top of the cover/press release)."""
+    """Documents in order (order_docs first), cut to max_chars (8-K news sits at the top of the cover/press release)."""
     body = "\n\n".join(f"[{n}]\n{t}" for n, t in docs if t)
     return f"8-K items: {items}\n\n{body[:max_chars]}"
 
@@ -145,8 +172,10 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
             days = set(pd.to_datetime(gold.loc[gold["ticker"] == t, "filed"]).dt.date.astype(str))
             cand = cand[[str(pd.Timestamp(f).date()) in days for f in cand["filed"]]]
         old = read_labels(root, t)
-        keep = old[old["prompt_id"] == pid].reset_index(drop=True) if old is not None and len(old) else None
-        done = set(keep["accession"]) if keep is not None else set()
+        keep = old.reset_index(drop=True) if old is not None and len(old) else None   # every prompt version is kept
+        done = set(keep.loc[keep["prompt_id"] == pid, "accession"]) if keep is not None else set()
+        fil = read_filings(root, t)
+        prim = dict(zip(fil["accession"].astype(str), fil["primary_doc"])) if fil is not None and "primary_doc" in fil else {}
         todo = cand[~cand["accession"].isin(done)]
         if limit is not None:
             todo = todo.head(limit)
@@ -166,7 +195,7 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
             if docs is None:
                 nocache += 1
                 continue
-            text = filing_text_for(docs, r.items, int(S["max_chars"]))
+            text = filing_text_for(order_docs(docs, prim.get(str(r.accession)), cfg), r.items, int(S["max_chars"]))
             filed = str(pd.Timestamp(r.filed).date())
             try:
                 lab = call(t, filed, text)
@@ -180,6 +209,7 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
             rows.append({"ticker": t, "accession": str(r.accession), "filed": r.filed, "items": r.items,
                          "new_info": bool(lab["new_info"]), "category": lab["category"], "tone": lab["tone"],
                          "severity": severity_of(lab["tone"], bool(lab["new_info"]), cfg),
+                         "successor_named": lab.get("successor_named"), "successor_type": lab.get("successor_type"),
                          "quote": str(lab["quote"])[:400], "reason": str(lab["reason"])[:300],
                          "confidence": float(lab["confidence"]), "chars_sent": len(text), "model": S["model"],
                          "prompt_id": pid, "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
@@ -216,7 +246,7 @@ def gold_agreement(labels: pd.DataFrame, gold: pd.DataFrame) -> dict:
 
 
 def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame | None, n: int = 60,
-                 seed: int = 20261211) -> pd.DataFrame:
+                 seed: int = 20261211, neg_share: float = 0.5) -> pd.DataFrame:
     """A NEW exam: random cached 8-Ks not in the gold set, half from filings with a negative keyword hit (bad news is
     rare) and half from the rest. Returned with a neutral excerpt (the item text, never the AI's label or quote) so
     the hand check is blind."""
@@ -237,7 +267,7 @@ def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame |
     df = pd.concat(frames, ignore_index=True)
     neg = df[df["severity"] < 0]
     rest = df[~(df["severity"] < 0)]
-    a = neg.sample(min(n // 2, len(neg)), random_state=seed)
+    a = neg.sample(min(int(round(n * neg_share)), len(neg)), random_state=seed)
     b = rest.sample(min(n - len(a), len(rest)), random_state=seed)
     extra = neg.drop(a.index).sample(min(n - len(a) - len(b), len(neg) - len(a)), random_state=seed)   # one side short
     pick = pd.concat([a, b, extra])

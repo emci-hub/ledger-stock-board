@@ -16,6 +16,7 @@
 Writes <data_root>/store/driver_lab/tags/<TICKER>.parquet and <data_root>/reports/driver_tags.md.
 """
 import argparse
+import copy
 import sys
 import time
 from datetime import datetime
@@ -95,9 +96,17 @@ def _gold(cfg, override=None):
     return pd.read_csv(path, dtype={"items": str}) if path.exists() else None
 
 
+def _model(cfg, a):
+    if getattr(a, "model", None):
+        cfg = copy.deepcopy(cfg)
+        cfg["driver_lab"]["filing_ai"]["model"] = a.model
+    return cfg
+
+
 def cmd_filing_ai(cfg, a):
     """AI bad-news labels for cached 8-Ks (no SEC calls). --gold = only the hand-checked filings (the exam)."""
     need(cfg, "driver_lab.filing_ai.enabled")
+    cfg = _model(cfg, a)
     root = data_root(cfg)
     names = a.tickers or DR.settings(cfg)["tickers"]
     call = FA.make_call(cfg)
@@ -113,6 +122,7 @@ def cmd_filing_ai(cfg, a):
 
 
 def cmd_filing_ai_check(cfg, a):
+    cfg = _model(cfg, a)
     root = data_root(cfg)
     g = _gold(cfg, a.gold_file)
     if g is None:
@@ -129,6 +139,7 @@ def cmd_filing_ai_check(cfg, a):
     rep = Path(__file__).resolve().parent / "reports"
     rep.mkdir(exist_ok=True)
     lines = [f"# AI 8-K labels vs hand check (prompt {FA.prompt_id(cfg)}, {calgary()} Calgary)", "",
+             f"model {FA.settings(cfg)['model']}; {int(g['real_bad'].sum())} of {len(g)} rows are real bad news. "
              f"matched {r['n']} of {len(g)} gold rows; agreement {r['agreement']:.0%} (need {need_:.0%}); "
              f"precision {r['precision']:.0%}, recall {r['recall']:.0%}. "
              f"{'PASS' if r['n'] and r['agreement'] >= need_ else 'NOT YET'}", "",
@@ -171,7 +182,7 @@ def cmd_filing_ai_sheet(cfg, a):
     readable reports/fresh_gold.md. Shows the filing's own item text only, never the AI's label."""
     root = data_root(cfg)
     names = a.tickers or DR.settings(cfg)["tickers"]
-    df = FA.fresh_sample(cfg, root, names, _gold(cfg), n=a.n)
+    df = FA.fresh_sample(cfg, root, names, _gold(cfg), n=a.n, seed=a.seed, neg_share=a.neg_share)
     rep = Path(__file__).resolve().parent / "reports"
     rep.mkdir(exist_ok=True)
     df.drop(columns=["excerpt"]).to_csv(rep / "fresh_gold.csv", index=False)
@@ -592,11 +603,15 @@ if __name__ == "__main__":
     p.add_argument("--limit", type=int, help="at most this many filings per ticker (pilot)")
     p.add_argument("--gold", action="store_true", help="only the hand-checked filings (the exam)")
     p.add_argument("--gold-file", help="another exam CSV (e.g. reports/fresh_gold.csv)")
+    p.add_argument("--model", help="override driver_lab.filing_ai.model for a side-by-side exam")
     p = sub.add_parser("filing-ai-check")
     p.add_argument("--gold-file", help="another exam CSV (e.g. reports/fresh_gold.csv)")
+    p.add_argument("--model", help="score the labels of this model")
     p = sub.add_parser("filing-ai-sheet")
     p.add_argument("--tickers", nargs="*")
     p.add_argument("--n", type=int, default=60)
+    p.add_argument("--seed", type=int, default=20261211, help="a new seed = a new exam (an exam once seen is spent)")
+    p.add_argument("--neg-share", type=float, default=0.5, help="share drawn from filings with a negative keyword hit")
     p = sub.add_parser("spill-days")
     p.add_argument("--source", required=True)
     p.add_argument("--days", nargs="+", required=True, help="YYYY-MM-DD event days")

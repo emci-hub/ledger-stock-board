@@ -111,7 +111,10 @@ def system_prompt(cfg: dict) -> str:
             "decline in line with the outlook, small margin pressure, a routine exit); moderate = a real but contained "
             "surprise; high = a surprise a typical investor would sell on (guidance cut or withdrawn, a large new "
             "charge or write-down, material weakness, cash or debt stress, a new legal or regulatory hit, a CEO or CFO "
-            "pushed out). confidence is your confidence in this grade.\n") if two_stage_on(cfg) else "")
+            "pushed out). A loss or charge from the company's own chosen sale, exit or restructuring plan is moderate "
+            "at most; an officer exit with a named successor is watch at most; a step in an already-known case "
+            "(settlement of a known lawsuit, a further notice on filings already known to be late) is moderate at "
+            "most. confidence is your confidence in this grade.\n") if two_stage_on(cfg) else "")
         + "quote: copy at most 30 words from the text that support your label.\n"
         "reason: one short sentence. confidence: 0 to 1.\n"
         "Do not estimate how much the stock will move.")

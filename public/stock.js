@@ -17,7 +17,19 @@
     (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
     return n;
   }
-  function section(title, kids, cls) { return el("section", { cls: cls || "" }, [title ? el("h2", { text: title }) : null].concat(kids)); }
+  /* plain-English ⓘ next to a section title (public/glossary.js); the canonical title text is unchanged */
+  var GLOSS = { "Modifiers": "modifiers", "Chart": "scenarios", "Reversion": "reversion", "Play boxes": "playBoxes" };
+  function glossTip(key) {
+    var G = window.GLOSSARY;
+    if (!G || !G.tipFor || !G.tipFor(key)) return null;
+    var wrap = document.createElement("span");
+    wrap.innerHTML = G.tipFor(key); // built by the glossary from its own fixed words, never from record text
+    return wrap.firstChild;
+  }
+  function section(title, kids, cls) {
+    var h = title ? el("h2", null, [title, GLOSS[title] ? glossTip(GLOSS[title]) : null]) : null;
+    return el("section", { cls: cls || "" }, [h].concat(kids));
+  }
   function val(x, fmt) { return x === null || x === undefined ? "unknown" : fmt ? fmt(x) : String(x); }
   function pct(x) { return val(x, function (v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "%"; }); }
   function money(x) { return val(x, function (v) { return "$" + v; }); }
@@ -42,14 +54,14 @@
       el("h1", { text: "#" + val(h.boardRank) + " · " + h.ticker + " — " + val(h.company) }),
       el("p", { cls: "story", text: val(h.story) }),
       el("div", null, [el("span", { cls: "chip", text: h.state }), h.tier ? el("span", { cls: "chip", text: "Tier " + h.tier }) : null]),
-      el("p", { text: gate }),
+      el("p", { cls: "gate" }, [gate, glossTip("nextGate")]),
     ]);
     if (c.found) return section(null, [el("div", { cls: "fc-head" }, [left])]);
     var t = c.total;
     var right = el("div", { cls: "rank" }, [
       el("div", { cls: "muted", text: "TOTAL RANK" }),
       el("div", { cls: "letter", text: t.letter }),
-      el("div", { cls: "parts", text: "Case " + val(t.casePct) + " · Price " + pct(t.pricePct) + " vs pre-story" }),
+      el("div", { cls: "parts" }, ["Case " + val(t.casePct) + " · Price " + pct(t.pricePct) + " vs pre-story", glossTip("caseScore")]),
       t.notch ? el("div", { cls: "flag", text: (t.notch.delta > 0 ? "+1: " : "−1: ") + t.notch.reason.replace(/^[+−-]1:\s*/, "") }) : null,
     ].concat(flags(t.flags)));
     return section(null, [el("div", { cls: "fc-head" }, [left, right])]);

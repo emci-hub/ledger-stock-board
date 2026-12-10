@@ -98,6 +98,59 @@
   };
   for (var mk in more) if (!G.terms[mk]) G.terms[mk] = more[mk];
 
+  /* Older pages (Overview, Watchlist, Strategy Lab, Accounts, face card). Words only, no thresholds:
+     any rule number a page needs is printed from the snapshot or record, never from here. */
+  var pages = {
+    benchmark: { plain: "What we compare against", tech: "Benchmark", tip: "A simple fund an account has to beat. If an account can't beat just holding the fund, its strategy isn't adding anything." },
+    spyFund: { plain: "The whole US market", tech: "SPY (S&P 500 fund)", tip: "SPY holds the 500 biggest US companies. It's the usual yardstick for \"the market\"." },
+    qqqFund: { plain: "Big tech companies", tech: "QQQ (Nasdaq-100 fund)", tip: "QQQ holds the 100 biggest Nasdaq companies, heavy on technology." },
+    baseline: { plain: "Just buy the best and wait", tech: "Baseline (buy and hold)", tip: "Buy the top-graded names once and hold. A clever strategy has to beat this lazy one to be worth it." },
+    returnSince: { plain: "Up or down since the start", tech: "Return %", tip: "How much the pretend money grew or shrank since the account began, as a percent." },
+    points: { plain: "Ahead or behind by", tech: "Percentage points (pts)", tip: "The gap between two returns. +2 pts means this account is up 2% more than the thing it's compared with." },
+    accountValue: { plain: "Worth right now", tech: "Account value (marked to market)", tip: "Cash plus what the pretend stocks would sell for at the latest price." },
+    cash: { plain: "Not invested yet", tech: "Cash", tip: "Pretend money sitting on the side, not in any stock." },
+    closedTrades: { plain: "Finished trades", tech: "Closed trades", tip: "A trade counts once the stock has been sold, so the win or loss is final." },
+    judging: { plain: "When we can judge it", tech: "Evaluation window", tip: "Short runs are mostly luck. An account is only judged once it has both enough time and enough finished trades." },
+    signalLog: { plain: "Every time a rule fired", tech: "Signal log", tip: "Each row is a moment a buy or sell rule triggered, and whether the account actually acted on it." },
+    grade: { plain: "Report-card letter", tech: "Checklist grade (A-F)", tip: "A means it passed the checklist, F means it failed. It grades the company, not whether today's price is good." },
+    score: { plain: "Overall points", tech: "Composite score", tip: "One number rolled up from all the checks. Higher is a stronger company. It is not a price target." },
+    entry: { plain: "Buy around", tech: "Entry price", tip: "The stock price the plan wants to buy near." },
+    stockStop: { plain: "Sell if it falls to", tech: "Stop-loss", tip: "A safety line. If the stock drops to this price, the plan sells to keep the loss small." },
+    stockTarget: { plain: "Take profit at", tech: "Price target", tip: "The stock price where the plan sells for the win." },
+    confidence: { plain: "How sure it is", tech: "Confidence", tip: "The account's own feeling about the pick. A gut rating, not a measured chance." },
+    scorecard: { plain: "Daily report card", tech: "Scorecard (5 grades)", tip: "The account grades itself on research, sticking to the plan, managing risk, reviewing mistakes and the result." },
+    equityCurve: { plain: "Money over time", tech: "Equity curve", tip: "A line of what the account was worth each day, drawn next to the fund it's compared with." },
+    projection: { plain: "What it expected vs what happened", tech: "Projection (bear / base / bull)", tip: "Before starting, each account guessed a bad, middle and good outcome. This shows where it actually is." },
+    selfFix: { plain: "Mistakes and fixes", tech: "Lessons / error log", tip: "When something went wrong, what it was and the change made so it doesn't repeat." },
+    strategyRules: { plain: "The rules it must follow", tech: "Strategy rules", tip: "Fixed rules written before the run. The account can't change them mid-test." },
+    backtestRun: { plain: "Replayed on past months", tech: "Backtest", tip: "The same rules run on earlier months to see what would have happened. Useful, but easier than real time." },
+    roic: { plain: "Profit on money invested", tech: "ROIC (return on invested capital)", tip: "How many cents of profit the company makes for each dollar put into the business. Higher means a better business." },
+    grossMargin: { plain: "Kept after making it", tech: "Gross margin", tip: "Of every sales dollar, how much is left after the cost of making the product." },
+    opMargin: { plain: "Kept after running it", tech: "Operating margin", tip: "Of every sales dollar, how much is left after paying for the whole business too: staff, research, offices." },
+    revGrowth: { plain: "Sales growth", tech: "Revenue growth (year over year)", tip: "How much more (or less) the company sold than a year ago." },
+    netDebt: { plain: "Debt load", tech: "Net debt / EBITDA", tip: "Debt minus cash, compared with one year of earnings. Lower is lighter; below zero means more cash than debt." },
+    valVsHist: { plain: "Pricey vs its past?", tech: "Valuation vs history", tip: "Whether the stock costs more or less than usual for this company, compared with its own past prices." },
+    disruption: { plain: "Could tech beat it?", tech: "Disruption risk", tip: "Green: safe for now. Yellow: watch it. Red: a new technology could hurt the business." },
+    capexDip: { plain: "Dip after big spending", tech: "Capex dip", tip: "The price fell around the time the company announced a big spending plan. Sometimes that's a chance, sometimes a warning." },
+    coreName: { plain: "Main holding", tech: "Core position", tip: "One of the names the long-term accounts build around." },
+    failFlags: { plain: "Checks it failed", tech: "Fail flags", tip: "Which items on the checklist this company did not pass." },
+    dayMove: { plain: "Today's move", tech: "Day % change", tip: "How much the price changed today versus yesterday's close." },
+    volX: { plain: "Busier than usual", tech: "Relative volume (Vol ×)", tip: "Today's shares traded versus a normal day. 2 means twice as busy, often a sign of news." },
+    above200: { plain: "Long-term uptrend", tech: "Above the 200-day average", tip: "Yes if the price is above its average of the last 200 trading days, a common sign the long trend is up." },
+    drop18m: { plain: "Down from its high", tech: "18-month drawdown", tip: "How far the price is below its highest point of the last 18 months." },
+    comeback: { plain: "Bouncing back", tech: "Comeback rule", tip: "A rule that looks for a strong company recovering after a fall." },
+    leaderDip: { plain: "Leader on sale", tech: "Leader dip", tip: "A top company that has dipped while its business is still healthy." },
+    fundCheck: { plain: "Business still healthy", tech: "Fundamentals check", tip: "Yes if the company's own numbers (profits, debt, sales) still pass." },
+    modifiers: { plain: "What's pushing it", tech: "Modifiers", tip: "Events that move the odds, each tagged REAL (it happened) or PROJECTED (expected). The odds come from the owner's written assessment." },
+    reversion: { plain: "Bounce-back room", tech: "Reversion", tip: "How far the price could snap back toward where it was before the story, and the stated odds of it." },
+    playBoxes: { plain: "Buy zones", tech: "Play boxes", tip: "Price ranges for each way to play it. GREAT is the best price, GOOD is fine, NO-GO means don't buy there." },
+    caseScore: { plain: "How strong the story is", tech: "Case %", tip: "The owner's written judgment of how likely the thesis plays out. Read from the record, never calculated." },
+    nextGate: { plain: "Next big date", tech: "Gate", tip: "A dated event (like an earnings report) that could change the view. Grades can expire at a gate." },
+    rent: { plain: "Yearly cost of the option", tech: "Rent (time value per year)", tip: "What a long option costs you per year just to hold it, per share." },
+    scenarios: { plain: "Good, messy and bad paths", tech: "Scenarios", tip: "Three ways it could play out, each with the price range and the stated odds from the record." }
+  };
+  for (var pk in pages) if (!G.terms[pk]) G.terms[pk] = pages[pk];
+
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   /** Plain label + a small ⓘ button; tap or hover shows the bubble. `shown` overrides the plain words. */
   function term(key, shown) {
@@ -115,7 +168,13 @@
     for (var i = 0; i < b.length; i++) if (v < b[i].max) return b[i].word;
     return "";
   }
-  G.term = term; G.tip = tip; G.band = band;
+  /** Just the ⓘ button for a known term (no label), or "" when the key is unknown. */
+  function tipFor(key) {
+    var t = G.terms[key];
+    if (!t) return "";
+    return '<button type="button" class="ui-tip" data-tip="' + esc(t.tip) + '" data-tech="' + esc(t.tech) + '" aria-label="What is ' + esc(t.plain) + '?">ⓘ</button>';
+  }
+  G.term = term; G.tip = tip; G.band = band; G.tipFor = tipFor;
 
   if (typeof module !== "undefined" && module.exports) { module.exports = G; return; }
   root.GLOSSARY = G;
@@ -146,4 +205,17 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
   window.addEventListener("resize", close);
   root.glossTerm = term;
+  root.glossTip = tipFor;
+  /* static pages: <h2 data-gloss="benchmark">Benchmarks</h2> gets its ⓘ once the page has loaded */
+  function hydrate(scope) {
+    var nodes = (scope || document).querySelectorAll("[data-gloss]:not([data-gloss-done])");
+    for (var i = 0; i < nodes.length; i++) {
+      var html = tipFor(nodes[i].getAttribute("data-gloss"));
+      nodes[i].setAttribute("data-gloss-done", "1");
+      if (html) nodes[i].insertAdjacentHTML("beforeend", html);
+    }
+  }
+  G.hydrate = hydrate;
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { hydrate(); });
+  else hydrate();
 })(typeof window !== "undefined" ? window : this);

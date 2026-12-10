@@ -63,7 +63,7 @@
     return `${sign}${value.toFixed(2)}%`;
   }
 
-  function benchCard(title, help, start, now, ret) {
+  function benchCard(title, help, start, now, ret, glossKey) {
     const hasLevel = Lab.isNum(start) || Lab.isNum(now);
     const level = hasLevel
       ? `${Lab.isNum(start) ? start.toLocaleString("en-CA") : "—"} → ${Lab.isNum(now) ? now.toLocaleString("en-CA") : "—"}`
@@ -71,7 +71,7 @@
     const retText = moneyPct(ret);
     const waiting = !hasLevel && !retText;
     return `<article class="bench-card">
-      <h2>${P.escapeHtml(title)}</h2>
+      <h2>${P.escapeHtml(title)}${glossKey && window.kitGloss ? window.kitGloss(glossKey) : ""}</h2>
       <p class="hc-blurb">${P.escapeHtml(help)}</p>
       ${level ? `<p>${P.escapeHtml(level)}</p>` : ""}
       ${retText ? `<p class="${P.toneText(ret)}">${P.escapeHtml(retText)} since the lab start</p>` : ""}
@@ -104,14 +104,15 @@
     if (doc.lab) {
       bench.hidden = false;
       el("bench-strip").innerHTML = [
-        benchCard("SPY", "The S&P 500 fund. A stand-in for the broad US market.", board.spyStart, board.spyNow, board.spyReturn),
-        benchCard("QQQ", "The Nasdaq-100 fund. More technology companies than SPY.", board.qqqStart, board.qqqNow, board.qqqReturn),
+        benchCard("SPY", "The S&P 500 fund. A stand-in for the broad US market.", board.spyStart, board.spyNow, board.spyReturn, "spyFund"),
+        benchCard("QQQ", "The Nasdaq-100 fund. More technology companies than SPY.", board.qqqStart, board.qqqNow, board.qqqReturn, "qqqFund"),
         benchCard(
           "Baseline",
           "Buy the top-graded names and hold. The bar the other lab accounts have to beat.",
           null,
           null,
-          board.baselineReturn
+          board.baselineReturn,
+          "baseline"
         ),
       ].join("");
     } else {

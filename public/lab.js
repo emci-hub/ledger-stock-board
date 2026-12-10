@@ -27,8 +27,11 @@
     return `<span class="${P.toneText(value)}">${P.escapeHtml(sign + value.toFixed(2))} pts</span>`;
   }
 
-  function stat(label, help, html) {
-    return `<div><dt>${P.escapeHtml(label)}<span class="stat-help">${P.escapeHtml(help)}</span></dt><dd>${html}</dd></div>`;
+  /* plain label first; the longer note sits behind the ⓘ (glossary pattern) */
+  function stat(label, help, html, key) {
+    const tip = window.kitTip ? window.kitTip(help, key) : "";
+    const note = tip ? "" : `<span class="stat-help">${P.escapeHtml(help)}</span>`;
+    return `<div><dt>${P.escapeHtml(label)}${tip}${note}</dt><dd>${html}</dd></div>`;
   }
 
   function progressHtml(progress) {
@@ -88,14 +91,15 @@
     const trades = row.closedTrades == null ? "—" : P.escapeHtml(String(row.closedTrades));
     const comparisons = row.backtest
       ? stat(
-          "vs its benchmark",
+          "vs its yardstick",
           "Percentage points ahead of this replay's own benchmark over the same July-to-now window. Not the live lab's short SPY gap.",
-          ptsOr(row.vsBenchmark)
+          ptsOr(row.vsBenchmark),
+          "points"
         )
       : [
-          stat("vs SPY", "Percentage points ahead of the S&P 500 fund. Above zero means this account is ahead.", ptsOr(row.vsSpy)),
-          stat("vs QQQ", "Percentage points ahead of the Nasdaq-100 fund.", ptsOr(row.vsQqq)),
-          stat("vs baseline", "Percentage points ahead of simply holding the top-graded names.", ptsOr(row.vsBaseline)),
+          stat("vs the market (SPY)", "Percentage points ahead of the S&P 500 fund. Above zero means this account is ahead.", ptsOr(row.vsSpy), "points"),
+          stat("vs big tech (QQQ)", "Percentage points ahead of the Nasdaq-100 fund.", ptsOr(row.vsQqq), "points"),
+          stat("vs just holding", "Percentage points ahead of simply holding the top-graded names.", ptsOr(row.vsBaseline), "points"),
         ].join("");
     const history = historyLine(row);
     return `<article class="lab-card">
@@ -103,21 +107,22 @@
       ${blurb ? `<p class="hc-blurb">${P.escapeHtml(blurb)}</p>` : ""}
       <p class="role-id">${P.escapeHtml(row.id)}${status ? " · " + P.escapeHtml(status) : ""}</p>
       <dl class="lab-stats">
-        ${stat("Value", "Pretend money in the account right now.", P.escapeHtml(value))}
+        ${stat("Worth now", "Pretend money in the account right now.", P.escapeHtml(value), "accountValue")}
         ${stat(
           "Return since start",
           row.backtest ? "Percent gained or lost since the July 16 replay began." : "Percent gained or lost since this account began.",
-          pctOr(row.returnPct)
+          pctOr(row.returnPct),
+          "returnSince"
         )}
         ${comparisons}
-        ${stat("Closed trades", "Finished sells. Judging waits for 20 of these, or 6 months, whichever is later.", trades)}
+        ${stat("Finished trades", "Finished sells. Judging waits for 20 of these, or 6 months, whichever is later.", trades, "closedTrades")}
       </dl>
       ${history ? `<p class="stat-help">${P.escapeHtml(history)}</p>` : ""}
-      <p class="stat-help">Judging progress: ready only after both 6 months and 20 closed trades. The bar fills toward whichever mark is further along.</p>
+      <p class="stat-help kb-judge">Ready to judge?${window.kitTip ? window.kitTip("Ready only after both 6 months and 20 closed trades. The bar fills toward whichever mark is further along.", "judging") : ""}</p>
       ${progressHtml(row.progress)}
       <details open>
-        <summary>Signal log${row.signals.length ? ` (${row.signals.length})` : ""}</summary>
-        <p class="stat-help">Date is when the rule fired. Ticker is the stock. Trigger is the rule. Taken means the account actually traded. Reason is the plain note.</p>
+        <summary>Every time a rule fired${row.signals.length ? ` (${row.signals.length})` : ""}</summary>
+        <p class="stat-help">Date is when the rule fired. Ticker is the stock. Trigger is the rule. Taken means the account actually traded. Reason is the plain note.${window.kitGloss ? window.kitGloss("signalLog") : ""}</p>
         ${signalsHtml(row.signals)}
       </details>
     </article>`;
@@ -152,13 +157,13 @@
     const spyLevel = level(board.spyStart, board.spyNow);
     const qqqLevel = level(board.qqqStart, board.qqqNow);
     el("bench-strip").innerHTML = `
-      <article class="bench-card"><h2>SPY</h2><p class="hc-blurb">The S&P 500 fund. A stand-in for the broad US market.</p>${
+      <article class="bench-card"><h2>SPY${window.kitGloss ? window.kitGloss("spyFund") : ""}</h2><p class="hc-blurb">The S&P 500 fund. A stand-in for the broad US market.</p>${
         spyLevel ? `<p>${P.escapeHtml(spyLevel)}</p>` : ""
       }${benchReturn(board.spyReturn)}</article>
-      <article class="bench-card"><h2>QQQ</h2><p class="hc-blurb">The Nasdaq-100 fund. More technology companies than SPY.</p>${
+      <article class="bench-card"><h2>QQQ${window.kitGloss ? window.kitGloss("qqqFund") : ""}</h2><p class="hc-blurb">The Nasdaq-100 fund. More technology companies than SPY.</p>${
         qqqLevel ? `<p>${P.escapeHtml(qqqLevel)}</p>` : ""
       }${benchReturn(board.qqqReturn)}</article>
-      <article class="bench-card"><h2>Baseline</h2><p class="hc-blurb">Buy the top-graded names and hold. The bar the others have to beat.</p>${benchReturn(
+      <article class="bench-card"><h2>Baseline${window.kitGloss ? window.kitGloss("baseline") : ""}</h2><p class="hc-blurb">Buy the top-graded names and hold. The bar the others have to beat.</p>${benchReturn(
         board.baselineReturn
       )}</article>`;
     el("rows").innerHTML = board.rows.map(card).join("");

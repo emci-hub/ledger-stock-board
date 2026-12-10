@@ -9,19 +9,19 @@
   const GRADES = ["A", "B", "C", "D", "F"];
 
   const COLS = [
-    { key: "grade", label: "Grade", plain: "Letter from the checklist. A is strongest, F fails.", tip: null, kind: "grade" },
+    { key: "grade", gloss: "grade", label: "Grade", plain: "Letter from the checklist. A is strongest, F fails.", tip: null, kind: "grade" },
     { key: "ticker", label: "Name", plain: "The stock ticker.", tip: null, kind: "text" },
-    { key: "score", label: "Score", plain: "One number rolled up from the checks to the right.", tip: null, kind: "num" },
-    { key: "roic3", label: "3-yr ROIC", plain: "Profit earned on the money the company has invested, over three years.", tip: "roic3", kind: "pct", alts: ["ROIC"] },
-    { key: "gm3", label: "Gross margin", plain: "What's left from sales after the cost of making the product.", tip: "gm3", kind: "pct", alts: ["GM"] },
-    { key: "om3", label: "Op margin", plain: "What's left after the cost of running the business.", tip: "om3", kind: "pct" },
-    { key: "rev_g", label: "Rev growth", plain: "How much sales grew compared with a year ago.", tip: "rev_g", kind: "pct", alts: ["rev_growth"] },
-    { key: "netdebt_ebitda", label: "Net debt/EBITDA", plain: "How heavy the debt is next to yearly earnings. Lower is lighter.", tip: "netdebt_ebitda", kind: "num", alts: ["DE"] },
-    { key: "val_vs_hist", label: "Val vs history", plain: "Whether today's price is high or low versus this company's own past.", tip: "val_vs_hist", kind: "num" },
-    { key: "disruption", label: "Disruption", plain: "Whether a new technology could knock the business down.", tip: "disruption", kind: "text" },
-    { key: "capex_dip", label: "Capex dip", plain: "Whether a price drop lines up with a big spending plan.", tip: "capex_dip", kind: "bool" },
-    { key: "core", label: "Core", plain: "Yes if this name is one of the main holdings.", tip: "grace", kind: "bool" },
-    { key: "fails", label: "Fail flags", plain: "Checklist items this name did not pass.", tip: "grace", kind: "fails" },
+    { key: "score", gloss: "score", label: "Score", plain: "One number rolled up from the checks to the right.", tip: null, kind: "num" },
+    { key: "roic3", gloss: "roic", label: "3-yr ROIC", plain: "Profit earned on the money the company has invested, over three years.", tip: "roic3", kind: "pct", alts: ["ROIC"] },
+    { key: "gm3", gloss: "grossMargin", label: "Gross margin", plain: "What's left from sales after the cost of making the product.", tip: "gm3", kind: "pct", alts: ["GM"] },
+    { key: "om3", gloss: "opMargin", label: "Op margin", plain: "What's left after the cost of running the business.", tip: "om3", kind: "pct" },
+    { key: "rev_g", gloss: "revGrowth", label: "Rev growth", plain: "How much sales grew compared with a year ago.", tip: "rev_g", kind: "pct", alts: ["rev_growth"] },
+    { key: "netdebt_ebitda", gloss: "netDebt", label: "Net debt/EBITDA", plain: "How heavy the debt is next to yearly earnings. Lower is lighter.", tip: "netdebt_ebitda", kind: "num", alts: ["DE"] },
+    { key: "val_vs_hist", gloss: "valVsHist", label: "Val vs history", plain: "Whether today's price is high or low versus this company's own past.", tip: "val_vs_hist", kind: "num" },
+    { key: "disruption", gloss: "disruption", label: "Disruption", plain: "Whether a new technology could knock the business down.", tip: "disruption", kind: "text" },
+    { key: "capex_dip", gloss: "capexDip", label: "Capex dip", plain: "Whether a price drop lines up with a big spending plan.", tip: "capex_dip", kind: "bool" },
+    { key: "core", gloss: "coreName", label: "Core", plain: "Yes if this name is one of the main holdings.", tip: "grace", kind: "bool" },
+    { key: "fails", gloss: "failFlags", label: "Fail flags", plain: "Checklist items this name did not pass.", tip: "grace", kind: "fails" },
   ];
 
   let stocks = [];
@@ -141,7 +141,9 @@
     const head = COLS.map((col) => {
       const sorted = col.key === sortKey;
       const tip = col.tip && explain[col.tip] ? explain[col.tip] : "";
-      const plain = col.plain ? `<span class="col-plain">${P.escapeHtml(col.plain)}</span>` : "";
+      /* the one-line note now sits behind the ⓘ (plain label stays visible); the snapshot's longer note follows it */
+      const bubble = [col.plain, tip].filter(Boolean).join(" ");
+      const plain = window.kitTip ? window.kitTip(bubble, col.gloss) : col.plain ? `<span class="col-plain">${P.escapeHtml(col.plain)}</span>` : "";
       return `<th scope="col"><button type="button" class="th-btn" data-sort="${P.escapeHtml(col.key)}" data-tip="${P.escapeHtml(
         tip
       )}" aria-sort="${sorted ? (sortDir < 0 ? "descending" : "ascending") : "none"}" title="${P.escapeHtml(
@@ -154,6 +156,10 @@
       .map((row) => `<tr>${COLS.map((col) => cell(row, col)).join("")}</tr>`)
       .join("");
     el("wl-count").textContent = `${rows.length} of ${stocks.length} names`;
+    const menu = el("kb-sort-select");
+    if (menu) {
+      menu.innerHTML = COLS.map((col) => `<option value="${P.escapeHtml(col.key)}"${col.key === sortKey ? " selected" : ""}>${P.escapeHtml(col.label)}</option>`).join("");
+    }
     el("wl-table").innerHTML = `<thead><tr>${head}</tr></thead><tbody>${
       body || `<tr><td colspan="${COLS.length}">No names in this grade.</td></tr>`
     }</tbody>`;
@@ -173,6 +179,7 @@
   }
 
   function hotTable(rows) {
+    const g = (key) => (window.kitGloss ? window.kitGloss(key) : "");
     if (!rows.length) return `<p class="empty">Nothing flagged hot on this snapshot.</p>`;
     const body = rows
       .map((row) => {
@@ -196,8 +203,8 @@
       .join("");
     return `<div class="table-scroll"><table class="data-table">
       <thead><tr>
-        <th>Ticker</th><th>Grade</th><th class="num">Close</th><th class="num">Day %</th><th class="num">Vol ×</th>
-        <th>Above 200</th><th class="num">18m dd</th><th>Comeback</th><th>Leader dip</th><th>Fund check</th><th>Why</th>
+        <th>Ticker</th><th>Grade${g("grade")}</th><th class="num">Close</th><th class="num">Day %${g("dayMove")}</th><th class="num">Vol ×${g("volX")}</th>
+        <th>Above 200${g("above200")}</th><th class="num">18m dd${g("drop18m")}</th><th>Comeback${g("comeback")}</th><th>Leader dip${g("leaderDip")}</th><th>Fund check${g("fundCheck")}</th><th>Why</th>
       </tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
@@ -536,7 +543,8 @@
     const tape = el("tape");
     if (all.length) {
       tape.hidden = false;
-      tape.open = true;
+      /* open on a wide screen; folded on a phone, where 30+ stacked rows would bury the graded list */
+      tape.open = !window.matchMedia("(max-width: 720px)").matches;
       el("tape-summary").textContent = `Day tape for every watched name (${all.length})`;
       el("tape-body").innerHTML = hotTable(all);
     } else {
@@ -556,6 +564,14 @@
     el("dash").hidden = false;
   }
 
+  /* phone: headings are hidden, so a small menu sorts instead */
+  document.addEventListener("change", (event) => {
+    if (event.target.id !== "kb-sort-select") return;
+    sortKey = event.target.value;
+    sortDir = sortKey === "ticker" || sortKey === "grade" ? 1 : -1;
+    renderTable();
+  });
+
   document.addEventListener("click", (event) => {
     const grade = event.target.closest("[data-grade]");
     if (grade) {
@@ -573,7 +589,7 @@
         sortDir = key === "ticker" || key === "grade" ? 1 : -1;
       }
       const tip = sort.dataset.tip;
-      el("tip-live").textContent = tip || "Tap a heading that has an explanation.";
+      if (tip) el("tip-live").textContent = tip;
       renderTable();
     }
   });

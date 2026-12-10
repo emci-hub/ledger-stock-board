@@ -330,6 +330,21 @@ lab:                            # the lab (crowd-data/lab.py): quick tries on a 
   groups: 3                     # top group = best 1/groups of names each day (3 = top third)
   max_spread_pct: 8             # "tight" column: straddle spread at most this % of the mid
   boosting: {max_depth: 3, max_iter: 200, learning_rate: 0.05, min_samples_leaf: 100, l2_regularization: 1.0}
+  # Wide universe (lab.py --wide): research only. These names never enter the watch list, the tier table, the
+  # daily run, train.py or the site; only the lab reads them. Fetch once on the PC (commands in lab.py --help).
+  # Liquid US-listed optionable names and ETFs (picked 2026-12-10 for options liquidity). Caveat: a list of
+  # today's liquid names favours survivors, which flatters results a little.
+  wide_tickers: [DIA, XLF, XLE, XLK, XLV, XLI, XLY, XLP, XLU, XLB, SMH, XBI, GLD, SLV, TLT, HYG, EEM, EFA, FXI, KRE,
+                 XRT, GDX, USO, ARKK,
+                 JPM, BAC, WFC, C, GS, MS, SCHW, AXP, V, MA, PYPL, COF, USB, BLK,
+                 UNH, JNJ, PFE, MRK, ABBV, LLY, BMY, AMGN, GILD, CVS, MRNA, TMO, ABT, MDT, ISRG, REGN, VRTX,
+                 XOM, CVX, COP, OXY, SLB, HAL, DVN, MPC, EOG,
+                 WMT, COST, TGT, HD, LOW, NKE, SBUX, MCD, KO, PEP, PG, MO, PM, DIS, CMCSA, T, VZ, TMUS,
+                 BA, CAT, DE, GE, HON, LMT, RTX, UPS, FDX, UNP, MMM, F, GM, RIVN, LCID, NIO,
+                 UBER, LYFT, ABNB, DASH, SHOP, COIN, HOOD, SOFI, AFRM, ROKU, SNAP, PINS, SPOT, ZM, DOCU,
+                 CRWD, PANW, ZS, NET, DDOG, SNOW, MDB, OKTA, TEAM, WDAY, INTU, IBM, CSCO, TXN, ADI, NXPI, ON,
+                 MCHP, ENPH, FSLR, PLUG, MARA, RIOT, CCL, RCL, NCLH, DAL, UAL, AAL, LUV, MGM, WYNN, LVS, DKNG,
+                 CHWY, ETSY, EBAY, BKNG, EXPE, MAR, CMG, LULU, TJX, DG, DLTR, FCX, NEM, CLF, AA, JD, PDD, GME, AMC]
   expiries:                     # lab.py --expiry NAME: which straddles (days to expiry) and how long they're held.
     short: {min_dte: 7, max_dte: 14, target_dte: 10, horizon: 3}    # weeklies; held 3 trading days
     medium: {min_dte: 25, max_dte: 45, target_dte: 35, horizon: 10} # the default (same as vol_target)

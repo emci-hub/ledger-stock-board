@@ -1,4 +1,6 @@
 """The lab: quick tries on a small sample, with the guards on (validation-only window, every run logged)."""
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -75,3 +77,24 @@ def test_expiry_buckets_set_the_straddle_window_and_horizon():
         assert c["lab"]["horizon"] == e["horizon"]
         assert e["horizon"] * 7 / 5 < e["min_dte"]            # held fewer calendar days than the option lives
     assert CFG["vol_target"]["horizons"] != [99]                # the original config is untouched
+
+
+def test_wide_names_stay_out_of_the_watch_list_and_need_data(tmp_path):
+    import importlib.util, sys
+    from crowd_data.tickers import build_ticker_table
+    wide = set(CFG["lab"]["wide_tickers"])
+    table, _ = build_ticker_table(CFG)
+    assert not wide & set(table["ticker"])                     # never in the tier table / daily run / train.py
+    assert len(wide) >= 150 and len(wide) == len(CFG["lab"]["wide_tickers"])   # no repeats
+    spec = importlib.util.spec_from_file_location("lab_cli", Path(__file__).resolve().parents[1] / "lab.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    (tmp_path / "store" / "stocks").mkdir(parents=True)
+    pd.DataFrame({"ticker": ["SPY"], "tier": ["FULL"]}).to_parquet(tmp_path / "store" / "tickers.parquet")
+    w = CFG["lab"]["wide_tickers"][:2]
+    for t in w:
+        (tmp_path / "store" / "stocks" / f"{t}.parquet").write_bytes(b"x")
+    (tmp_path / "store" / "options" / "src" / w[0]).mkdir(parents=True)
+    (tmp_path / "store" / "options" / "src" / w[0] / "2021.parquet").write_bytes(b"x")
+    got = cli.tickers_for(CFG, tmp_path, False, wide=True)
+    assert w[0] in got and w[1] not in got                     # no options yet = not used

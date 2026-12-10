@@ -5,6 +5,8 @@
     python crowd-data/lab.py list             the ideas
     python crowd-data/lab.py run [ideas...]   score ideas (default: all) -> reports/lab_results.md, lab_log.csv
     python crowd-data/lab.py run --final ...  ONE look at the test years for the ideas that cleared the bar
+    python crowd-data/lab.py need --wide      which wide names still need data, and the fetch commands for them
+    python crowd-data/lab.py build --wide     rows for the dev names + lab.wide_tickers that have data (slow)
 """
 import argparse
 import sys
@@ -19,9 +21,18 @@ from crowd_data import lab, vol_target  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
 
 
-def tickers_for(cfg, root, all_):
+def has_data(root, t):
+    return (root / "store" / "stocks" / f"{t}.parquet").exists() and any(
+        (root / "store" / "options").glob(f"*/{t}/*.parquet"))
+
+
+def tickers_for(cfg, root, all_, wide=False):
     tiers = pd.read_parquet(root / "store" / "tickers.parquet")
     full = list(tiers[tiers["tier"] == "FULL"]["ticker"])
+    if wide:                      # research names: no tier table, so "has stock prices and options" is the gate
+        base = full if all_ else [t for t in cfg["lab"]["dev_tickers"] if t in full]
+        extra = [t for t in cfg["lab"]["wide_tickers"] if t not in base and has_data(root, t)]
+        return base + extra
     if all_:
         return full
     want = cfg["lab"]["dev_tickers"]
@@ -33,10 +44,11 @@ def tickers_for(cfg, root, all_):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["build", "list", "run"])
+    ap.add_argument("cmd", choices=["build", "list", "run", "need"])
     ap.add_argument("ideas", nargs="*")
     ap.add_argument("--all", action="store_true", help="every FULL ticker, not the dev sample")
     ap.add_argument("--final", action="store_true", help="also open the test years (never the holdout)")
+    ap.add_argument("--wide", action="store_true", help="add lab.wide_tickers that have data (research only)")
     ap.add_argument("--expiry", default="medium", help="short / medium / long (config lab.expiries)")
     a = ap.parse_args()
     cfg = lab.with_expiry(load_config(), a.expiry)
@@ -45,7 +57,19 @@ def main():
             print(f"{n}: {e['why']}")
         return
     root = data_root(cfg)
-    tick = tickers_for(cfg, root, a.all)
+    if a.cmd == "need":
+        miss = [t for t in cfg["lab"]["wide_tickers"] if not has_data(root, t)]
+        print(f"{len(cfg['lab']['wide_tickers']) - len(miss)} of {len(cfg['lab']['wide_tickers'])} wide names have data.")
+        if miss:
+            j = " ".join(miss)
+            print("Fetch the rest once (local dolt clones; no Twelve Data credits). One per line in PowerShell:")
+            print(f"python crowd-data\\fetch.py stocks --clone-dir <your dolt stocks clone> --tickers {j}")
+            print("  (no stocks clone? use instead: python crowd-data\\fetch.py stocks-dolthub --tickers ... : slower, "
+                  "still no Twelve Data credits)")
+            print(f"python crowd-data\\fetch.py options --clone-dir <your dolt-options-full folder> --tickers {j}")
+            print(f"python crowd-data\\fetch.py earnings --tickers {j}")
+        return
+    tick = tickers_for(cfg, root, a.all, a.wide)
     path = lab.cache_path(cfg, root, tick)
     t0 = time.monotonic()
     if a.cmd == "build" or not path.exists():

@@ -64,6 +64,8 @@ cheap/rich call when both dials are on.
   forecast "realized = last 20-day realized vol" (R^2 and rank correlation). Plus a check that means money: an ATM
   straddle bought at the ask and sold at the bid at the horizon, average return by predicted decile.
   `reports/vol_target.md`. Report only.
+  - Added 2026-12-10 (emci asked about long straddles): two paper rows, "buy a long straddle every day" vs "only
+    when the model says cheap", with the overlap t and the pre-registered bar. Comparison only, not a picker.
 - **Not in scope:** daily delta hedging (no intraday data); tickets.
 - **Done check:** target matches a hand calculation; no look-ahead (changing future prices leaves past rows
   equal); finds a planted pattern; dial off = no file.

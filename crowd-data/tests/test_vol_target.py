@@ -96,7 +96,11 @@ def test_model_finds_a_planted_pattern_out_of_sample_and_beats_naive():
     hold = pd.Timestamp(cfg["training"]["holdout_start"])
     assert (pd.to_datetime(pred["date"]) >= pd.Timestamp(cfg["model"]["suite"]["walk_forward_start"])).all()
     assert (pd.to_datetime(pred["date"]) < hold).all()
-    assert "cheap or rich" in vt.to_markdown(res, cfg)
+    md = vt.to_markdown(res, cfg)
+    assert "cheap or rich" in md and "Long straddle" in md
+    ls = {x["when"]: x for x in r["long_straddle"]}
+    assert ls["only when cheap"]["avg_pct"] > ls["every day"]["avg_pct"]      # planted: cheap calls pay more
+    assert ls["only when cheap"]["n"] < ls["every day"]["n"]
 
 
 def test_empty_rows_give_an_empty_report():

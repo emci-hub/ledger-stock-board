@@ -152,10 +152,11 @@ def predictions(rows: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     return pd.concat(out, ignore_index=True) if out else predictions(None, cfg)
 
 
-def run(rows: pd.DataFrame, cfg: dict) -> dict:
-    """{"horizons": {h: {n, model: {spearman, r2}, naive: {...}, deciles: [...]}}}"""
+def run(rows: pd.DataFrame, cfg: dict, pred: pd.DataFrame | None = None) -> dict:
+    """{"horizons": {h: {n, model: {spearman, r2}, naive: {...}, deciles: [...]}}}. pred = predictions(rows)
+    when already made (train.py reuses them for the premium test)."""
     V = settings(cfg)
-    pred = predictions(rows, cfg)
+    pred = predictions(rows, cfg) if pred is None else pred
     res = {"horizons": {}, "n_rows": int(len(rows)) if rows is not None else 0}
     for h, g in pred.groupby("h"):
         sc = {}
@@ -173,8 +174,29 @@ def run(rows: pd.DataFrame, cfg: dict) -> dict:
                             "straddle_avg_pct": round(float(r.mean()), 2) if len(r) else None,
                             "straddle_t": round(float(r.mean() / (r.std(ddof=1) / np.sqrt(len(r)))), 2)
                             if len(r) > 2 and r.std(ddof=1) > 0 else None})
-        res["horizons"][int(h)] = {"n": int(len(g)), **sc, "deciles": dec}
+        res["horizons"][int(h)] = {"n": int(len(g)), **sc, "deciles": dec,
+                                   "long_straddle": _long_straddle(g, cfg)}
     return res
+
+
+def _long_straddle(g: pd.DataFrame, cfg: dict) -> list[dict]:
+    """Paper comparison emci asked for (2026-12-10): a LONG straddle (call + put, gains on a big move either way)
+    bought every time vs only when the model says cheap (pred_gap > 0). Buying a straddle pays the volatility
+    premium, so 'every time' is expected to lose; it only earns if the cheap call is right. Judged with the
+    overlap t and the pre-registered bar. Not a picker: report rows only."""
+    from .data_check import _bar
+    from .train_baseline import block_t
+    pre = cfg["data_check"].get("preregistered") or {}
+    bar = _bar({"min_t": pre.get("min_t", 3.0), "alpha": pre.get("alpha", 0.05)}, 2)
+    out = []
+    for name, sub in (("every day", g), ("only when cheap", g[g["pred_gap"] > 0])):
+        r = sub["straddle_ret"].dropna()
+        t, blocks = block_t(r, pd.to_datetime(sub.loc[r.index, "date"]),
+                            cfg["data_check"]["strict"]["overlap"]["block_days"]) if len(r) > 1 else (None, len(r))
+        avg = round(float(r.mean()), 2) if len(r) else None
+        out.append({"when": name, "n": int(len(r)), "avg_pct": avg, "t_block": t, "n_blocks": blocks,
+                    "bar": round(bar, 2), "clears_bar": bool(t is not None and t >= bar and (avg or 0) > 0)})
+    return out
 
 
 def to_markdown(res: dict, cfg: dict) -> str:
@@ -191,6 +213,14 @@ def to_markdown(res: dict, cfg: dict) -> str:
         lines += [f"## {h} trading days ({r['n']} test rows)", "",
                   f"- Model: rank corr {m['spearman']}, R^2 {m['r2']}",
                   f"- Naive: rank corr {nv['spearman']}, R^2 {nv['r2']}", ""]
+        if r.get("long_straddle"):
+            lines += ["Long straddle (call + put, wins on a big move either way), paper only:", "",
+                      "| buy it | n | avg return % | t (independent) | blocks | clears bar |", "|---|---|---|---|---|---|"]
+            for x in r["long_straddle"]:
+                lines.append(f"| {x['when']} | {x['n']} | {'—' if x['avg_pct'] is None else x['avg_pct']} | "
+                             f"{'—' if x['t_block'] is None else x['t_block']} | {x['n_blocks']} | "
+                             f"{'yes' if x['clears_bar'] else 'no'} (t >= {x['bar']}) |")
+            lines.append("")
         if r["deciles"]:
             lines += ["| decile (1 = richest) | predicted gap | actual gap | straddles | avg return % | t |",
                       "|---|---|---|---|---|---|"]

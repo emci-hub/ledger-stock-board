@@ -213,7 +213,7 @@ labels:
     dte_30_45: {min_dte: 30, max_dte: 45}
 
 trial_settings:                 # what the settings id (reports/trial_log.csv, coach "Round settings") hashes.
-  sections: [training, strategies, labels, split, model, features, data_check, signals, checks, move_model, vol_target]
+  sections: [training, strategies, labels, split, model, features, data_check, signals, checks, move_model, vol_target, premium_test]
   skip: [signals.push]          # machine/target details that never change a result
 
 split:
@@ -295,6 +295,19 @@ vol_target:                     # dial (default off; edge-reset chunk C): "cheap
   min_train_rows: 500           # fewer known rows than this before a test year: no model for that year
   deciles: 10                   # straddle returns are shown by predicted-gap bucket (this many)
   boosting: {max_depth: 3, max_iter: 200, learning_rate: 0.05, min_samples_leaf: 200, l2_regularization: 1.0}
+
+premium_test:                   # dial (default off; edge-reset chunk D): defined-risk premium SELLING, paper and
+  enabled: false                #   report only (crowd_data/premium_test.py -> reports/premium_test.md). No tickets,
+  structures: [put_spread, call_spread, iron_condor]   # no sizing, no stock held (CLAUDE.md rule 8).
+  entry_every_days: 20          # chain days between entries per ticker and structure; never while one is open
+  min_dte: 30                   # expiry window (days); nearest target_dte wins
+  max_dte: 45
+  target_dte: 38
+  short_otm_pct: 5              # short leg this % out of the money
+  wing_width_pct: 5             # long leg this % (of the stock price) beyond the short leg
+  take_profit_pct: 50           # close when the profit reaches this % of the credit
+  stop_loss_multiple: 2.0       # close when the loss reaches this many times the credit
+  timeout_fraction_of_dte: 0.5  # time-out at half the days to expiry, like the labels
 
 thetadata:                      # free EOD options through the Theta Terminal on the PC (fetch.py thetadata)
   url: "http://127.0.0.1:25503/v3/option/history/eod"

@@ -50,3 +50,6 @@ signals:
 #   enabled: true                 # A-F honesty grade: reports/report_card.md (+ report_card_live.md after signal runs)
 # vol_target:
 #   enabled: true                 # cheap-or-rich report (reports/vol_target.md); needs features.vol_set on too
+# premium_test:
+#   enabled: true                 # paper-only spread-selling backtest (reports/premium_test.md); splits by
+#                                 # cheap/rich when vol_target is on too

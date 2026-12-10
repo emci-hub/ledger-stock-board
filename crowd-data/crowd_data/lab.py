@@ -165,6 +165,35 @@ def _boost_rank_plus(d, cfg):
     return _boost(d, cfg, True, FEATURES)
 
 
+@experiment("skew_rule", "Steep put skew = fear already priced in, so straddles are rich (score = minus skew). No model.")
+def _skew(d, cfg):
+    return pd.concat([-te["skew"] for _, te in folds(d, cfg)])
+
+
+def _with_regime(x: pd.DataFrame, feats: list[str]) -> pd.DataFrame:
+    """Ranked stock features + the market's own vol that day (average ATM IV across names, and its change), left
+    unranked so the model can learn that the premium behaves differently in calm and scared markets."""
+    r = _rank(x, feats)
+    mkt = x.groupby("date")["iv_atm"].transform("mean")
+    r["mkt_iv"] = mkt
+    r["mkt_iv_change_5"] = x.groupby("date")["iv_change_5"].transform("mean")
+    return r
+
+
+@experiment("boost_ranked_regime", "boost_ranked_plus + market regime (average IV across names and its change).")
+def _boost_regime(d, cfg):
+    L = settings(cfg)
+    out = []
+    for tr, te in folds(d, cfg):
+        if len(tr) < L["min_train_rows"] or te.empty:
+            continue
+        y = tr.groupby("date")["y"].rank(pct=True)
+        m = _reg({"boosting": L["boosting"]}, cfg["model"]["random_seed"]).fit(_with_regime(tr, FEATURES),
+                                                                             y.to_numpy(dtype="float64"))
+        out.append(pd.Series(m.predict(_with_regime(te, FEATURES)), index=te.index))
+    return pd.concat(out) if out else pd.Series(dtype=float)
+
+
 @experiment("ensemble", "Average rank of the four research rules and boost_ranked_plus.")
 def _ensemble(d, cfg):
     parts = [EXPERIMENTS[n]["fn"](d, cfg) for n in ("gap_rule", "term_slope_rule", "momentum_rule", "calm_rule",

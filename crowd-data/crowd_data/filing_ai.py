@@ -172,7 +172,7 @@ def candidates(cfg: dict, root: Path, ticker: str) -> pd.DataFrame:
 
 
 def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = None, log=print,
-          gold: pd.DataFrame | None = None) -> dict:
+          gold: pd.DataFrame | None = None, start: str | None = None, end: str | None = None) -> dict:
     """Label not-yet-labelled candidate 8-Ks from CACHED text only (no SEC calls). Saved every save_every filings.
     gold = only filings matching these (ticker, filed, items) rows: the hand-check exam, run first."""
     S = settings(cfg)
@@ -186,6 +186,9 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
         if gold is not None:
             days = set(pd.to_datetime(gold.loc[gold["ticker"] == t, "filed"]).dt.date.astype(str))
             cand = cand[[str(pd.Timestamp(f).date()) in days for f in cand["filed"]]]
+        if start or end:                                # e.g. the calendar pilot year only
+            f = pd.to_datetime(cand["filed"])
+            cand = cand[(f >= pd.Timestamp(start or "1900-01-01")) & (f <= pd.Timestamp(end or "2100-01-01"))]
         old = read_labels(root, t)
         keep = old.reset_index(drop=True) if old is not None and len(old) else None   # every prompt version is kept
         done = set(keep.loc[keep["prompt_id"] == pid, "accession"]) if keep is not None else set()

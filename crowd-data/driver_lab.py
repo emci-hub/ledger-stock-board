@@ -114,7 +114,7 @@ def cmd_filing_ai(cfg, a):
     if g is not None:
         names = sorted(set(g["ticker"]))
     t0 = time.monotonic()
-    out = FA.label(cfg, root, call, names, a.limit, gold=g)
+    out = FA.label(cfg, root, call, names, a.limit, gold=g, start=a.start, end=a.end)
     n = sum(v["labelled"] for v in out.values())
     chars = sum(v["chars"] for v in out.values())
     tin = sum(v.get("in_tokens", 0) for v in out.values())
@@ -208,6 +208,128 @@ def cmd_filing_ai_sheet(cfg, a):
         lines += [f"## {i}. {r.ticker} {r.filed} (items {r.items})", f"{r.url}", "", f"> {r.excerpt}", ""]
     (rep / f"{a.out}.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote reports/{a.out}.csv + {a.out}.md ({len(df)} filings, {len(excl)} earlier exam days skipped)")
+
+
+def cmd_pilot(cfg, a):
+    """Calendar pilot (descriptive only): events, day calendar, draft chains, fade, failures -> reports/pilot_calendar.md.
+    No return sign, no P&L, no odds. Nothing here changes a rule."""
+    from crowd_data import pilot as PL
+    need(cfg, "driver_lab.pilot.enabled")
+    P = PL.settings(cfg)
+    root = data_root(cfg)
+    store = root / "store"
+    macro = load_macro(cfg)
+    bench = _rets(store, DR.settings(cfg)["benchmark"])
+    F = ED.freeze_settings(cfg)
+    windows = ED.load_frozen(store / F["file"]) or {}
+    band = tuple(P["band_x"])
+    pid = FA.prompt_id(cfg)
+    runs = [(t, P["start"], P["end"]) for t in P["tickers"]] + [(x["ticker"], x["start"], x["end"]) for x in P.get("extra") or []]
+    lines = [f"# Calendar pilot ({calgary()} Calgary): DESCRIPTIVE ONLY", "",
+             f"Pilot window {P['start']}..{P['end']} on {', '.join(P['tickers'])}"
+             + "".join(f"; plus {x['ticker']} {x['start']}..{x['end']}" for x in P.get("extra") or []) + ". "
+             "This window is SPENT for testing (PREREGISTRATION). No returns, no odds: sizes are |move vs SPY| in "
+             "x-normal units only.", "",
+             f"Decay windows: {'frozen file (' + F['file'] + ')' if windows else 'NOT FROZEN: config fallback only'}. "
+             f"Transition band (DRAFT, not frozen): quiet days at {band[0]}-{band[1]}x normal. Reader prompt {pid}.", "",
+             "Calendar key: `S` 2+ events cover the day (stack), `E` one event, `!` quiet day above the band "
+             "(missed event?), `b` quiet day inside the band, `.` clean quiet.", ""]
+    counts, fails, kept = [], [], {}
+    for t, start, end in runs:
+        sp = store / "stocks" / f"{t}.parquet"
+        if not sp.exists():
+            fails.append(f"{t}: no stock prices in the store")
+            continue
+        stock = pd.read_parquet(sp)
+        ep = store / "earnings" / f"{t}.parquet"
+        earn = earnings_from_8k(read_filings(root, t), pd.read_parquet(ep) if ep.exists() else None, cfg)
+        fil = read_filings(root, t)
+        day = MR.daily_frame(stock, cfg)
+        day["abn"] = day["ret"] - day["date"].map(bench) if bench is not None else np.nan
+        ev = ED.events(day["date"], earn, macro, fil, cfg)
+        tags, base = DR.classify(day[["date", "abn"]], ev, windows, cfg)
+        tags["i"] = np.arange(len(tags))
+        tags["abn"] = tags["date"].map(day.set_index("date")["abn"])
+        codes = PL.day_codes(tags, band)
+        if t in P["tickers"] and start == P["start"]:
+            kept[t] = (tags, codes, ev)
+        lab = FA.read_labels(root, t)
+        lab = lab[lab["prompt_id"] == pid] if lab is not None and len(lab) else None
+        lo, hi = pd.Timestamp(start), pd.Timestamp(end)
+        cw = codes[(codes["date"] >= lo) & (codes["date"] <= hi)]
+        ew = ev[(ev["date"] >= lo) & (ev["date"] <= hi)].copy()
+        if lab is not None and len(lab):
+            lab = lab.assign(fday=pd.to_datetime(lab["filed"]).dt.date.astype(str))
+            tone = lab.sort_values("severity", na_position="last").drop_duplicates("fday").set_index("fday")
+            fd = ew["detail"].str.extract(r"filed (\d{4}-\d{2}-\d{2})")[0]
+            ew["reader"] = [f"{tone.at[d, 'category']}/{tone.at[d, 'tone']}" if isinstance(d, str) and d in tone.index
+                            else None for d in fd]
+        gaps = [] if earn is not None and len(earn) else [f"{t}: no earnings dates"]
+        if fil is None or not len(fil):
+            gaps.append(f"{t}: no SEC filings")
+        ch = PL.chains(ew, cw, int(P["chain_gap_days"]))
+        if "reader" in ew:
+            ch = ch.merge(ew[["i", "type", "reader"]], on=["i", "type"], how="left")
+        fd_ = PL.fade(ew[ew["i"] + 5 < len(tags)], tags["move_x"])
+        vc = cw["code"].value_counts()
+        counts.append({"ticker": t, "window": f"{start}..{end}", "days": len(cw), "event": int(vc.get("E", 0)),
+                       "stacked": int(vc.get("S", 0)), "band": int(vc.get("b", 0)), "unexplained": int(vc.get("!", 0)),
+                       "clean quiet": int(vc.get(".", 0)), "events": len(ew),
+                       "reader labels": 0 if lab is None else int(((pd.to_datetime(lab["filed"]) >= lo)
+                                                                    & (pd.to_datetime(lab["filed"]) <= hi)).sum())})
+        lines += [f"## {t} {start}..{end}", "", "```", *PL.month_grid(cw), "```", "",
+                  "Events by class: " + ", ".join(f"{k} {v}" for k, v in ew["type"].value_counts().items()), ""]
+        if len(ch):
+            st = ch.dropna(subset=["story"])
+            lines += [f"Draft chains: {st['story'].nunique()} stories, "
+                      f"{int((st.groupby('story').size() > 1).sum())} with 2+ links.", "",
+                      md_table([{k: (str(v.date()) if isinstance(v, pd.Timestamp) else v) for k, v in r.items() if k != "i"}
+                                for r in st.head(int(P["max_chain_rows"])).to_dict("records")],
+                               [c for c in st.columns if c != "i"]), ""]
+        if len(fd_):
+            lines += ["Fade of |move| (x normal) after each class, days 0-5:", "",
+                      md_table(fd_.to_dict("records"), list(fd_.columns)), ""]
+        fails += [f"{t}: {x}" for x in PL.failures(cw, ew, lab, gaps)]
+    lines[8:8] = ["## Counts", "", md_table(counts, list(counts[0].keys())) if counts else "none", ""]
+    # AI-race regime difference (emci 2026-12-10): same names, pilot window vs pre-race window(s), each normalised by
+    # its OWN quiet baseline; plus the raw day-0 % so modern magnitude shows. Descriptive; decides pool vs covariate.
+    wins = [(P.get("window_name") or "pilot", P["start"], P["end"])] + [
+        (w["name"], w["start"], w["end"]) for w in P.get("compare_windows") or []]
+    ev_rows, summs, caps = [], [], []
+    for w, ws, we in wins:
+        lo, hi = pd.Timestamp(ws), pd.Timestamp(we)
+        abn_by, base_by = {}, {}
+        for t, (tags, codes, ev) in kept.items():
+            r, sm = PL.event_rows(t, w, tags, codes, ev, lo, hi)
+            ev_rows.append(r)
+            summs.append(sm)
+            abn_by[t] = tags.set_index("date")["abn"]
+            base_by[t] = sm["quiet_base_pct"]
+        for t, (_, _, ev) in kept.items():
+            caps.append(PL.capture_rows(t, w, ev, abn_by, base_by, lo, hi))
+    if summs:
+        allr = pd.concat([x for x in ev_rows if len(x)], ignore_index=True) if any(len(x) for x in ev_rows) else pd.DataFrame()
+        cap = pd.concat([x for x in caps if len(x)], ignore_index=True) if any(len(x) for x in caps) else pd.DataFrame()
+        lines += ["## AI-race regime difference (descriptive; the prices judge, nothing tuned)", "",
+                  "Windows: " + "; ".join(f"{w} {a}..{b}" for w, a, b in wins) + ". Each window is measured against its "
+                  "own clean-quiet baseline (x columns); d0_pct_median is the raw day-0 |move vs SPY| in %.", "",
+                  "Quiet days per name and window:", "", md_table(summs, list(summs[0].keys())), ""]
+        if len(allr):
+            rt = PL.regime_table(allr, min_n=int(P.get("min_n", 5)))
+            lines += ["Per event class (stacked vs single = day-0 size when 2+ events cover the day):", "",
+                      md_table(rt.to_dict("records"), list(rt.columns)), ""]
+        if len(cap):
+            ct = cap.groupby(["type", "window"])["capture_x"].agg(["count", "mean", "median"]).round(2).reset_index()
+            lines += ["Neighbour capture (other pilot names' |move| on a name's company-event day, x their own quiet "
+                      "baseline; size only, sign needs link types):", "",
+                      md_table(ct.to_dict("records"), list(ct.columns)), ""]
+    lines += ["## Tagging failures (every one visible)", ""] + [f"- {x}" for x in fails] + [""]
+    lines += ["## Hypotheses noticed (for pre-registration only; nothing was tuned)", "",
+              "- (filled in by hand after reading; empty means none)", ""]
+    rep = root / "reports"                                  # beside driver_tags.md (data folder, never git)
+    rep.mkdir(exist_ok=True)
+    (rep / "pilot_calendar.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"wrote {rep / 'pilot_calendar.md'} ({len(runs)} runs, {len(fails)} failure lines)")
 
 
 def cmd_tables(cfg, a):
@@ -621,6 +743,9 @@ if __name__ == "__main__":
     p.add_argument("--gold", action="store_true", help="only the hand-checked filings (the exam)")
     p.add_argument("--gold-file", help="another exam CSV (e.g. reports/fresh_gold.csv)")
     p.add_argument("--model", help="override driver_lab.filing_ai.model for a side-by-side exam")
+    p.add_argument("--start", help="only filings on/after this date (YYYY-MM-DD)")
+    p.add_argument("--end", help="only filings on/before this date")
+    p = sub.add_parser("pilot")
     p = sub.add_parser("filing-ai-check")
     p.add_argument("--gold-file", help="another exam CSV (e.g. reports/fresh_gold.csv)")
     p.add_argument("--model", help="score the labels of this model")
@@ -656,6 +781,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

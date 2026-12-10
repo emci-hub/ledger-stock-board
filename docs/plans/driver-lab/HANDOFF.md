@@ -25,3 +25,9 @@
 - Exam gate in config `filing_ai.gate` (20+ real bad, precision >= 75%, recall >= 80%); agreement reported only. Hand column `buried` -> its own results line.
 - Measured tokens per call (`in_tokens`, `out_tokens`) -> cost per 1,000 filings at list price (`price_in/out_per_mtok`).
 - `filing-ai-sheet --shock-share --exclude <old exam csvs> --out exam3_gold` (big down moves only choose rows; never overwrites a sheet).
+
+## 2026-12-10 calendar pilot (PR #76, dial driver_lab.pilot.enabled off)
+- `driver_lab.py pilot` -> <data_root>/reports/pilot_calendar.md: per-ticker month grid (S stack / E event / ! unexplained / b draft band / . quiet), events by class, DRAFT chains (gap 10 trading days; trigger / extension / anchor; resolution left blank), |move| fade d0-5, every visible failure, empty hypothesis list.
+- AI-race regime difference: pilot window (2023) vs pre_race (2021-01-01..2022-11-29), each on its OWN clean-quiet baseline: quiet base %, clean-quiet share, unexplained rate, per class n / d0 % / x0..x5 / back-under-1.5x day / stacked vs single, neighbour capture (size only). Cells under min_n = describe only.
+- Reader labels for the pilot: `filing-ai --tickers NVDA AMD MU MRVL SMCI --start 2023-01-01 --end 2023-12-31` (Sonnet; ask emci with the measured cost first).
+- Year budget (emci ruling): 2021-22 pre-race mechanics; 2023 pilot + AI-race measurement (spent); 2024-25 one-shot test; frozen 2020-22 windows keep shape only, re-measure length/size on 2023 (phase 5).

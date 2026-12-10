@@ -633,6 +633,19 @@ driver_lab:
       - {severity: 2, driver: D6, any: ["awarded a contract", "contract award", "added to the s&p 500", "join the s&p 500", "to join the s&p 500"]}
       - {severity: 3, driver: D6, any: ["fda approval", "approved by the fda", "fda approves", "breakthrough therapy"]}
       - {severity: 3, driver: D5, items: ["1.01", "8.01", "7.01"], any: ["definitive agreement to be acquired", "agreed to be acquired"]}
+  pilot:                          # python crowd-data/driver_lab.py pilot  (emci 2026-12-10: descriptive calendar pilot)
+    enabled: false                # dial. The pilot window is SPENT for testing (PREREGISTRATION); never tunes a rule.
+    tickers: [NVDA, AMD, MU, MRVL, SMCI]
+    start: "2023-01-01"
+    end: "2023-12-31"
+    extra: [{ticker: NVDA, start: "2026-10-01", end: "2026-12-10"}]   # the lived chain (already seen)
+    band_x: [2.0, 3.0]            # DRAFT transition band in x-normal (quiet days); frozen properly in phase 5
+    chain_gap_days: 10            # DRAFT chain rule: next company event within this many trading days joins the story
+    max_chain_rows: 25
+    window_name: ai_race_2023
+    compare_windows:              # pre-race comparison (emci 2026-12-10). 2021-22 were already used to freeze the decay
+      - {name: pre_race, start: "2021-01-01", end: "2022-11-29"}   #   windows, so no new year is spent; ends the day before ChatGPT
+    min_n: 5                      # cells under this are described, never compared
   filing_ai:                      # python crowd-data/driver_lab.py filing-ai / filing-ai-check  (PC; Anthropic sign-in)
     # Keyword rule sets 1-3 stayed at 34% real bad news on the hand check (2026-12-10): one model reads the CACHED 8-K
     # text (filing_text.cache_text) and says if it is NEW, material bad news. Text only; size measured from prices later.

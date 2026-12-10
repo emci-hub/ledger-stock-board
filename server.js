@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
 const { createSiteGate } = require("./lib/siteGate");
+const signalChart = require("./lib/signalChart");
 const crowdSignals = require("./services/crowdSignals");
 const crowdSignalSamples = require("./services/crowdSignalSamples");
 const cron = require("node-cron");
@@ -930,6 +931,14 @@ app.post("/api/signals/sync", async (req, res) => {
   }
 });
 
+/** Dial CROWD_SIGNAL_CHART (config/signalsChart.json): each open CALL/PUT ticket gets a `view` block for the pick chart. */
+async function withChartViews(tickets, sample) {
+  if (!signalChart.chartOn()) return tickets;
+  let scoreboard = await crowdSignals.latestScoreboard().catch(() => null);
+  if (sample && !scoreboard) scoreboard = crowdSignalSamples.sampleScoreboard();
+  return tickets.map((t) => (t.status === "open" ? { ...t, view: signalChart.view(t, { scoreboard }) } : t));
+}
+
 app.get("/api/signals", async (req, res) => {
   try {
     const run = await crowdSignals.latestRun().catch((err) => {
@@ -939,11 +948,11 @@ app.get("/api/signals", async (req, res) => {
     if (crowdSignalSamples.wantSamples(req.query, Boolean(run))) {
       const s = crowdSignalSamples.sampleData(String(req.query.look || ""));
       return res.json({ paperOnly: true, desk: "Crowd Signal", sample: true, look: s.look, sampleNote: s.note,
-        hasRealRun: Boolean(run), run: s.run, tickets: s.tickets });
+        hasRealRun: Boolean(run), run: s.run, tickets: await withChartViews(s.tickets, true), chart: signalChart.chartOn() });
     }
     const tickets = await crowdSignals.listTickets({ limit: req.query.limit });
     return res.json({ paperOnly: true, desk: "Crowd Signal", sample: false, samplesAvailable: crowdSignalSamples.samplesOn(),
-      run, tickets });
+      run, tickets: await withChartViews(tickets, false), chart: signalChart.chartOn() });
   } catch (err) {
     console.error("[GET /api/signals]", err.message);
     return res.status(500).json({ error: "Signals are unavailable right now." });

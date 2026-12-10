@@ -87,3 +87,35 @@ Max 8 new trials, run ONCE on the frozen universe. If none is a CANDIDATE: write
   "RARE EVENT - low confidence" when n < 30.
 - If it later suggests a trading rule, that rule needs its own dated entry here and counts as a trial.
 - Slot: after the D4 fear-discount desk.
+
+### 2026-12-10 (Calgary, 08:05 CST): E2, bad-news filing dip then recovery (emci's explicit yes, decision card 2026-12-10 13:57Z)
+- **What was already seen (honest):** the Driver Lab mini test (PR #74/#75, descriptive) showed, on 7 names NVDA AMD
+  MSFT MU AVGO JPM XOM over 2020-01..2025-11, that 8-Ks with keyword severity -2 (n = 79) dipped on Day 0
+  (-0.31% vs SPY) and then rose +1.19% over days 1-5 (plain t 1.99) and +2.5% over days 1-20 (plain t 2.41).
+  Those 7 names and that period are DISCOVERY data: shown beside the result, never part of the verdict.
+- **Source / mechanism:** overreaction to negative firm-specific news followed by reversal (De Bondt & Thaler 1985;
+  Tetlock 2011, "All the News That's Fit to Reprint", RFS, reversal after stale/over-weighted news). The literature
+  mostly finds DRIFT after news-backed moves and reversal after no-news moves (Chan 2003, JFE; Savor 2012, JFE), so
+  the prior is AGAINST this. A "no edge" result is expected and fine.
+- **Event (frozen):** an 8-K or 8-K/A whose keyword severity is <= -2 under rules_id `fe1ae86d65`
+  (driver_lab.filing_text.rules, PR #75 commit ec22ba3). Day 0 = first session that opens after SEC acceptance
+  (America/New_York 09:30). No other filter, no tuning.
+- **Trade (paper, shares, research only):** buy at the Day-0 close, sell at the close H trading days later.
+  Label = stock return minus SPY return over the same days, minus 0.10% round-trip cost (5 bps each way).
+  One open position per ticker: a qualifying event inside an open holding window is skipped.
+- **Horizons:** H = 5 and H = 20 -> **2 new trials** (E2-5, E2-20), each run ONCE. They add to the trial counter.
+- **Test universe (frozen list, names never used in discovery):** the watch-list groups `map`, `story`,
+  `rocket_watch` as of today, plus the Edge v2 control pool (section 3, all 30 names), minus NVDA AMD MSFT MU AVGO
+  JPM XOM and minus ETFs. A name is used only if SEC lists it with 8-K filings (foreign filers that file 6-Ks drop
+  out) and the store has daily prices covering 2020-01-02..2025-11-28 (younger listings use what exists, >= 3 years).
+  Every dropped name is logged with the reason. Survivorship: today's list; stated in the report.
+- **Period:** 2020-01-01..2025-11-30. Holdout 2025-12-01..2026-11-30 is read once, only if the bar is met.
+- **Bar (from section 6, adapted to shares):** net mean > 0; month-clustered t >= 3.0 counting every trial ever run;
+  month-bootstrap 95% CI lower bound > 0; >= 400 independent bets (else UNDERPOWERED -> NOT YET); beats the
+  unconditional baseline (same names, 1,000 shuffled-date placebos with the same count, real result above the 95th
+  percentile); positive in >= 4 of 6 calendar years and after dropping the best 5% of trades; Deflated Sharpe
+  probability >= 0.95; beta-adjusted alpha vs SMH and QQQ positive with t >= 3; not a BULL-RUN ARTIFACT (positive only
+  in 2023-25); holdout same sign.
+- **Kill:** the +3%/trade kill in section 7 is for option structures. For this share test: STOP E2 if the 95% upper
+  bound of the net mean is < 0.20% (twice the round-trip cost). Either way the result is reported and the dial stays off.
+- **Not in this test:** AI-read headlines (step 1c, unvalidated), options, sizing, any change to the rules above.

@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pandas as pd  # noqa: E402
 
 from crowd_data.config import data_root, load_config  # noqa: E402
+from crowd_data.strategies import check_freeze  # noqa: E402
 from crowd_data.progress import Progress  # noqa: E402
 from crowd_data.labels import build_dataset  # noqa: E402
 from crowd_data.train_baseline import evaluate, fire_line, log_trial, to_markdown  # noqa: E402
@@ -22,6 +23,7 @@ import json  # noqa: E402
 
 if __name__ == "__main__":
     cfg = load_config()
+    check_freeze(cfg)                      # dial strategies.freeze (edge-reset chunk A)
     root = data_root(cfg)
     tiers_path = root / "store" / "tickers.parquet"
     if not tiers_path.exists():

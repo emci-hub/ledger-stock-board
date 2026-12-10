@@ -90,8 +90,15 @@ def decide(checks: dict, labels: pd.DataFrame, results: pd.DataFrame, tiers: pd.
             info.append(f"strict edge rule on: needs >= {c['strict']['min_test_trades']} test trades"
                         + (" and a profit in the train years too" if c["strict"]["require_train_profit"] else ""))
         alpha = c["strict"].get("multiple_testing_alpha") if strict else None
+        pre = c.get("preregistered") or {}
         borderline = pd.DataFrame()
-        if alpha and not pos.empty:
+        if pre.get("enabled"):                  # dial data_check.preregistered (edge-reset chunk A)
+            if not pos.empty:
+                pos, borderline = _preregistered(pos, t, results, c["strict"]["min_test_trades"], pre, cfg, info)
+            else:
+                m = _tried_count(t, results, c["strict"]["min_test_trades"], pre, cfg)
+                info.append(_prereg_line(pre, m, _bar(pre, m)))
+        elif alpha and not pos.empty:
             pos, borderline = _multiple_testing(pos, t, c["strict"]["min_test_trades"], alpha, info)
         edge = not pos.empty
         for _, r in pos.sort_values("expectancy_pct", ascending=False).iterrows():
@@ -132,6 +139,49 @@ def _multiple_testing(pos: pd.DataFrame, tested: pd.DataFrame, min_n: int, alpha
             if "n_blocks" in r and pd.notna(r.get("n_blocks")) else ""
         info.append(f"t-check: {parts}: t = {tv:.2f}{blocks}" if pd.notna(tv) else f"t-check: {parts}: no spread recorded")
     return pos[tstat >= z_bonf], pos[(tstat >= z_plain) & ~(tstat >= z_bonf) | tstat.isna()]
+
+
+def _tried_count(tested: pd.DataFrame, results: pd.DataFrame, min_n: int, pre: dict, cfg: dict) -> int:
+    """Rows tried this run, or, with count_all_tried, every setup ever on record x buckets x models."""
+    from .strategies import tried_setups
+    m = int((tested["n"] >= min_n).sum()) if "n" in tested else len(tested)
+    if pre.get("count_all_tried"):
+        models = int(results["model"].nunique()) if "model" in results and len(results) else 1
+        m = max(m, len(tried_setups(cfg)) * len(cfg["labels"]["buckets"]) * max(models, 1))
+    return max(m, 1)
+
+
+def _bar(pre: dict, m: int) -> float:
+    from scipy.stats import norm
+    return max(float(pre["min_t"]), float(norm.ppf(1 - pre["alpha"] / (2 * m))))
+
+
+def _prereg_line(pre: dict, m: int, bar: float) -> str:
+    return (f"pre-registered bar: t >= {bar:.2f} (the larger of {pre['min_t']} and the luck bar over {m} setups x "
+            f"buckets x models tried so far)" + ("; only the overlap t counts (independent bets)"
+                                                 if pre.get("require_overlap") else ""))
+
+
+def _preregistered(pos: pd.DataFrame, tested: pd.DataFrame, results: pd.DataFrame, min_n: int, pre: dict,
+                   cfg: dict, info: list):
+    """Split positive rows into (clear the pre-registered bar, don't). With require_overlap and no overlap t
+    on a row, the row can't be judged on independent bets: it stays borderline (NOT YET), never passes."""
+    m = _tried_count(tested, results, min_n, pre, cfg)
+    bar = _bar(pre, m)
+    info.append(_prereg_line(pre, m, bar))
+    if pre.get("require_overlap"):
+        tstat = pd.to_numeric(pos["t_block"], errors="coerce") if "t_block" in pos else pd.Series(np.nan, index=pos.index)
+        if "t_block" not in pos:
+            info.append("pre-registered bar needs the overlap check (data_check.strict.overlap) on: no row can pass yet")
+    else:
+        std = pos["std_pct"] if "std_pct" in pos else pd.Series(np.nan, index=pos.index)
+        tstat = pos["expectancy_pct"] / (std / np.sqrt(pos["n"]))
+    for (_, r), tv in zip(pos.iterrows(), tstat):
+        parts = " / ".join(str(r[k]) for k in ("strategy", "bucket", "model") if k in r)
+        info.append(f"t-check: {parts}: t = {tv:.2f} (needs {bar:.2f})" if pd.notna(tv)
+                    else f"t-check: {parts}: no independent-bet t recorded")
+    ok = tstat >= bar
+    return pos[ok], pos[~ok]
 
 
 def _strict_edge(pos: pd.DataFrame, results: pd.DataFrame, sc: dict) -> pd.DataFrame:

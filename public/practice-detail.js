@@ -96,9 +96,9 @@
     }
     if (!P.isNum(pick.entry) && !P.isNum(pick.stop) && !P.isNum(pick.target)) return "";
     return `<dl class="levels">
-      <div class="level"><dt>Entry</dt><dd>${P.escapeHtml(P.plainNum(pick.entry))}</dd></div>
-      <div class="level stop"><dt>Stop</dt><dd>${P.escapeHtml(P.plainNum(pick.stop))}</dd></div>
-      <div class="level target"><dt>Target</dt><dd>${P.escapeHtml(P.plainNum(pick.target))}</dd></div>
+      <div class="level"><dt>Buy around${window.kitGloss ? window.kitGloss("entry") : ""}</dt><dd>${P.escapeHtml(P.plainNum(pick.entry))}</dd></div>
+      <div class="level stop"><dt>Sell if it falls to${window.kitGloss ? window.kitGloss("stockStop") : ""}</dt><dd>${P.escapeHtml(P.plainNum(pick.stop))}</dd></div>
+      <div class="level target"><dt>Take profit at${window.kitGloss ? window.kitGloss("stockTarget") : ""}</dt><dd>${P.escapeHtml(P.plainNum(pick.target))}</dd></div>
     </dl>`;
   }
 
@@ -369,13 +369,13 @@
             <dd>${P.escapeHtml(shownMoney(account.startValue, account.currency, 0))}</dd>
           </div>
           <div class="acct-stat">
-            <dt>Cash</dt>
+            <dt>Cash${window.kitGloss ? window.kitGloss("cash") : ""}</dt>
             <dd>${P.escapeHtml(shownMoney(account.cash, account.currency))}</dd>
           </div>
           ${
             vs
               ? `<div class="acct-stat">
-            <dt>vs ${P.escapeHtml(bench)}</dt>
+            <dt>vs ${P.escapeHtml(bench)}${window.kitGloss ? window.kitGloss("points") : ""}</dt>
             <dd>${vs}</dd>
           </div>`
               : ""
@@ -479,7 +479,7 @@
             )
             .join("")}</tbody></table></div>`
       : empty("No signals in this snapshot.");
-    return `<section class="section"><div class="section-label">Signal log</div>
+    return `<section class="section"><div class="section-label">Signal log${window.kitGloss ? window.kitGloss("signalLog") : ""}</div>
       <p class="section-intro">Every trigger this account recorded, including the ones not taken.</p>
       ${table}</section>`;
   }
@@ -559,7 +559,7 @@
       <div class="detail-grid">
         <div class="detail-col detail-col-left">
           <section class="section" aria-labelledby="${prefix}-score">
-            <div class="section-label" id="${prefix}-score">Scorecard</div>
+            <div class="section-label" id="${prefix}-score">Scorecard${window.kitGloss ? window.kitGloss("scorecard") : ""}</div>
             ${scorecardSection(account)}
           </section>
           <section class="section" aria-labelledby="${prefix}-picks">
@@ -583,13 +583,13 @@
             <p class="section-intro">This account’s equity vs ${P.escapeHtml(
               bench
             )}, its own projection vs actual, then its self-fix log and rules.</p>
-            <p class="history-label">Equity vs ${P.escapeHtml(bench)}</p>
+            <p class="history-label">Money over time vs ${P.escapeHtml(bench)}${window.kitGloss ? window.kitGloss("equityCurve") : ""}</p>
             ${chartSection(account)}
-            <p class="history-label">Projection vs actual</p>
+            <p class="history-label">Expected vs actual${window.kitGloss ? window.kitGloss("projection") : ""}</p>
             ${projectionSection(account)}
-            <p class="history-label">Self-fix log</p>
+            <p class="history-label">Mistakes and fixes${window.kitGloss ? window.kitGloss("selfFix") : ""}</p>
             ${lessonsSection(account)}
-            <p class="history-label">Strategy rules</p>
+            <p class="history-label">Strategy rules${window.kitGloss ? window.kitGloss("strategyRules") : ""}</p>
             ${strategySection(account)}
           </section>
         </div>

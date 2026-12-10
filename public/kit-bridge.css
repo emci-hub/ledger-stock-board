@@ -1,0 +1,191 @@
+/* Kit bridge: puts the older pages (Overview, Watchlist, Strategy Lab, Accounts, one account) on the
+   shared UI kit look (ui-kit.css) without rewriting their renderers. Display only: no number changes.
+   Load order: practice.css, site-nav.css, theme.css, ui-kit.css, kit-bridge.css. Every rule is scoped to
+   body.kit-bridge so no other page (the family board included) is touched. */
+
+body.kit-bridge .wrap{max-width:1200px;padding-bottom:calc(56px + env(safe-area-inset-bottom));}
+
+/* ---------- hero: same look as .ui-hero ---------- */
+body.kit-bridge .page-head{display:grid;gap:10px;margin:4px 0 var(--ui-gap);}
+body.kit-bridge .page-head .kicker,
+body.kit-bridge .acct-kicker{font:600 var(--ui-fs-xs)/1.2 var(--ui-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0;}
+body.kit-bridge .page-head h1,
+body.kit-bridge .acct-hero h1{
+  font-size:var(--ui-fs-xl);font-weight:700;letter-spacing:-.02em;
+  background:linear-gradient(90deg, var(--ink-bright), var(--accent) 55%, var(--accent-2));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+body.kit-bridge .page-head .sub{color:var(--muted);max-width:72ch;font-size:var(--ui-fs-sm);margin:0;}
+body.kit-bridge .head-top{align-items:flex-end;}
+body.kit-bridge .updated,body.kit-bridge .run-range{font:500 var(--ui-fs-xs)/1.4 var(--ui-mono);color:var(--muted-dim);}
+body.kit-bridge .brand .tick,body.kit-bridge .page-head .tick{font:600 var(--ui-fs-xs)/1 var(--ui-mono);padding:6px 10px;border-color:rgba(62,224,255,.4);color:var(--accent);background:rgba(62,224,255,.08);}
+
+/* ---------- advice note + disclaimer: same look as .ui-banner ---------- */
+body.kit-bridge .advice,
+body.kit-bridge .disclaimer{
+  display:block;border:1px solid rgba(255,198,92,.45);border-radius:var(--ui-radius-sm);
+  background:var(--ui-amber-bg);padding:12px 14px 12px 42px;margin:0 0 var(--ui-gap);
+  font-size:var(--ui-fs-sm);color:var(--muted);position:relative;
+}
+body.kit-bridge .advice::before,
+body.kit-bridge .disclaimer::before{content:"🧪";position:absolute;left:14px;top:11px;font-size:17px;}
+body.kit-bridge .advice strong,body.kit-bridge .disclaimer strong{color:var(--ink-bright);}
+
+/* ---------- section labels: same look as .ui-section-head h2 ---------- */
+body.kit-bridge .section-label{
+  font:700 var(--ui-fs-lg)/1.2 "Outfit", "Segoe UI", sans-serif;letter-spacing:0;text-transform:none;
+  color:var(--ink-bright);margin:calc(var(--ui-gap) * 1.4) 0 6px;display:flex;align-items:center;gap:8px;
+}
+body.kit-bridge .section-intro,
+body.kit-bridge .group-summary{color:var(--muted-dim);font-size:var(--ui-fs-sm);}
+body.kit-bridge .history-label{font:600 var(--ui-fs-xs)/1.2 var(--ui-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);display:flex;align-items:center;gap:4px;}
+
+/* ---------- cards: same look as .ui-card ---------- */
+body.kit-bridge .home-card,
+body.kit-bridge .bench-card,
+body.kit-bridge .lab-card,
+body.kit-bridge .god-card,
+body.kit-bridge .read-box,
+body.kit-bridge .block,
+body.kit-bridge .acct-hero,
+body.kit-bridge .detail-panel,
+body.kit-bridge .compact-explain,
+body.kit-bridge details.watch-only,
+body.kit-bridge .state-msg{
+  background:var(--ui-card);border:1px solid var(--ui-card-line);border-radius:var(--ui-radius);
+  box-shadow:0 10px 30px -18px rgba(0,0,0,.8);
+}
+body.kit-bridge .home-card,
+body.kit-bridge .bench-card,
+body.kit-bridge .lab-card{padding:var(--ui-pad);}
+body.kit-bridge a.home-card:hover,
+body.kit-bridge .bench-card:hover,
+body.kit-bridge .lab-card:hover{transform:translateY(-2px);box-shadow:var(--ui-glow-accent);}
+body.kit-bridge .home-card.is-selected{border-color:rgba(62,224,255,.5);box-shadow:var(--ui-glow-gain);}
+body.kit-bridge .hc-name,
+body.kit-bridge .bench-card h2,
+body.kit-bridge .lab-card h2{font-size:var(--ui-fs-lg);font-weight:700;color:var(--ink-bright);display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+body.kit-bridge .hc-id,body.kit-bridge .role-id{font:500 var(--ui-fs-xs)/1.3 var(--ui-mono);color:var(--muted-dim);opacity:.8;}
+body.kit-bridge .hc-value{font-size:clamp(22px,3.6vw,28px);font-weight:700;color:var(--ink-bright);}
+body.kit-bridge .hc-blurb{color:var(--muted);font-size:var(--ui-fs-sm);}
+body.kit-bridge .bench-strip{gap:var(--ui-gap);}
+
+/* status pills: same look as .ui-pill */
+body.kit-bridge .status-pill,
+body.kit-bridge .tag,
+body.kit-bridge .pill{
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  font:600 var(--ui-fs-xs)/1 var(--ui-mono);letter-spacing:.04em;text-transform:uppercase;
+  padding:6px 10px;border-radius:999px;border:1px solid rgba(62,224,255,.4);color:var(--accent);background:rgba(62,224,255,.08);
+}
+
+/* ---------- stat lists: same look as .ui-tiles ---------- */
+body.kit-bridge .lab-stats,
+body.kit-bridge .acct-stats{display:grid;gap:10px;grid-template-columns:repeat(auto-fill, minmax(min(100%, 170px), 1fr));}
+body.kit-bridge .lab-stats > div,
+body.kit-bridge .acct-stat{border:1px solid var(--line-soft);border-radius:var(--ui-radius-sm);padding:10px 12px;background:rgba(255,255,255,.025);display:grid;gap:3px;min-width:0;align-content:start;}
+body.kit-bridge .lab-stats dt,
+body.kit-bridge .acct-stat dt{font:600 var(--ui-fs-xs)/1.3 var(--ui-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted-dim);display:flex;align-items:center;flex-wrap:wrap;}
+body.kit-bridge .lab-stats dd,
+body.kit-bridge .acct-stat dd{font:700 var(--ui-fs-lg)/1.15 var(--ui-mono);margin:0;color:var(--ink-bright);}
+body.kit-bridge .stat-help{color:var(--muted-dim);font-size:var(--ui-fs-xs);}
+body.kit-bridge .bar{height:8px;border-radius:999px;}
+body.kit-bridge .bar span{border-radius:inherit;background:linear-gradient(90deg,var(--accent),var(--accent-2));}
+
+/* scorecard grades: same look as tiles */
+body.kit-bridge .grade,
+body.kit-bridge .god-grade,
+body.kit-bridge .level,
+body.kit-bridge .proj-grid > div{border-radius:var(--ui-radius-sm);}
+
+/* account tabs + grade filters: same look as .ui-seg */
+body.kit-bridge .acct-tabs,
+body.kit-bridge .grade-filters{display:flex;flex-wrap:nowrap;gap:3px;padding:3px;border:1px solid var(--line);border-radius:999px;background:rgba(0,0,0,.25);max-width:100%;overflow-x:auto;scrollbar-width:none;}
+body.kit-bridge .acct-tab,
+body.kit-bridge .grade-filters button{
+  font:600 var(--ui-fs-sm)/1 inherit;font-family:inherit;color:var(--muted);background:transparent;border:0;box-shadow:none;
+  border-radius:999px;padding:8px 14px;min-height:36px;white-space:nowrap;flex:0 0 auto;
+}
+body.kit-bridge .acct-tab[aria-selected="true"],
+body.kit-bridge .grade-filters button[aria-pressed="true"]{color:#07090f;background:linear-gradient(90deg,var(--accent),var(--accent-2));}
+
+/* ---------- tables: same look as .ui-rows ---------- */
+body.kit-bridge .table-scroll{border:1px solid var(--ui-card-line);border-radius:var(--ui-radius);background:rgba(14,20,33,.7);}
+body.kit-bridge .data-table th,
+body.kit-bridge .wl-table th{font:600 var(--ui-fs-xs)/1.25 var(--ui-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted-dim);}
+body.kit-bridge .data-table td,
+body.kit-bridge .wl-table td{font-size:var(--ui-fs-sm);border-bottom-color:var(--line-soft);}
+body.kit-bridge .data-table tbody tr:hover,
+body.kit-bridge .wl-table tbody tr:hover{background:rgba(62,224,255,.05);}
+body.kit-bridge .th-btn{color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;}
+body.kit-bridge .wl-table th{white-space:nowrap;}
+
+/* phone: every table becomes stacked rows (labels come from kit-bridge.js), like .ui-rows */
+@media (max-width:720px){
+  body.kit-bridge .table-scroll{overflow:visible;}
+  body.kit-bridge table.kb-stack,
+  body.kit-bridge table.kb-stack tbody,
+  body.kit-bridge table.kb-stack tr,
+  body.kit-bridge table.kb-stack td{display:block;width:100%;min-width:0;}
+  body.kit-bridge table.kb-stack thead{display:none;}
+  body.kit-bridge table.kb-stack tr{
+    display:grid;grid-template-columns:repeat(3, minmax(0,1fr));gap:8px 12px;padding:12px 14px;border-top:1px solid var(--line-soft);
+  }
+  body.kit-bridge table.kb-stack tbody tr:first-child{border-top:0;}
+  body.kit-bridge table.kb-stack td{padding:0;border:0;text-align:left !important;white-space:normal;position:static;background:transparent;}
+  body.kit-bridge table.kb-stack td[data-label]::before{
+    content:attr(data-label);display:block;font:600 10px/1.4 var(--ui-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted-dim);
+  }
+  /* first column (ticker / name / date) leads the card, full width, no label */
+  body.kit-bridge table.kb-stack td:first-child{grid-column:1 / -1;font-size:var(--ui-fs-md);font-weight:700;color:var(--ink-bright);}
+  body.kit-bridge table.kb-stack td:first-child::before{display:none;}
+  body.kit-bridge table.kb-stack td.reason,
+  body.kit-bridge table.kb-stack td.kb-wide{grid-column:1 / -1;}
+  body.kit-bridge table.kb-stack td[colspan]{grid-column:1 / -1;}
+  body.kit-bridge table.kb-stack td[colspan]::before{display:none;}
+}
+
+/* watchlist: phone sort menu (desktop sorts by tapping a heading) */
+body.kit-bridge .kb-sort{display:none;}
+@media (max-width:720px){
+  body.kit-bridge .kb-sort{display:flex;gap:8px;align-items:center;font-size:var(--ui-fs-sm);color:var(--muted-dim);margin:6px 0 10px;}
+  body.kit-bridge .kb-sort select{
+    font:600 var(--ui-fs-sm)/1 inherit;font-family:inherit;color:var(--ink);background:rgba(255,255,255,.04);
+    border:1px solid var(--line);border-radius:999px;padding:9px 12px;min-height:40px;
+  }
+  body.kit-bridge .wl-table{min-width:0;}
+  body.kit-bridge .tip-live{display:none;}
+}
+
+/* ---------- footer ---------- */
+body.kit-bridge footer{border-top:1px solid var(--line-soft);color:var(--muted-dim);font-size:var(--ui-fs-sm);}
+
+/* the ⓘ next to an uppercase label keeps its normal look */
+body.kit-bridge .ui-tip{flex:0 0 auto;}
+
+/* watchlist on a phone: the ticker leads each card, the grade sits beside it as a big letter */
+@media (max-width:720px){
+  body.kit-bridge table.kb-stack.wl-table td.wl-tick{order:-2;grid-column:1 / 3;}
+  body.kit-bridge table.kb-stack.wl-table td.wl-grade{order:-1;grid-column:3 / 4;font:700 26px/1 var(--ui-mono);color:var(--accent);text-align:right !important;}
+  body.kit-bridge table.kb-stack.wl-table td.wl-grade::before{display:none;}
+  body.kit-bridge table.kb-stack.wl-table td:first-child{font-size:inherit;}
+  body.kit-bridge .subname{display:block;font-weight:400;font-size:var(--ui-fs-sm);color:var(--muted-dim);}
+}
+
+/* bigger, coloured return on the benchmark cards */
+body.kit-bridge .bench-card p.pos-text,
+body.kit-bridge .bench-card p.neg-text,
+body.kit-bridge .bench-card p.flat-text{font:700 var(--ui-fs-lg)/1.2 var(--ui-mono);}
+
+/* long tags (projection standing, lesson status) wrap instead of pushing the page wide */
+body.kit-bridge .tag{white-space:normal;line-height:1.3;max-width:100%;}
+
+/* the one-account header card gets the same inner padding as a kit card */
+body.kit-bridge .acct-hero{padding:var(--ui-pad);display:grid;gap:8px;}
+body.kit-bridge .acct-hero .acct-stats{margin-top:6px;}
+
+@media (max-width:720px){
+  body.kit-bridge table.kb-stack.wl-table td.wl-tick{font-size:var(--ui-fs-lg);font-weight:700;color:var(--ink-bright);}
+  body.kit-bridge table.kb-stack.wl-table td.wl-tick::before{display:none;}
+}
+body.kit-bridge .toolbar{background:transparent;border:0;box-shadow:none;padding:0;}

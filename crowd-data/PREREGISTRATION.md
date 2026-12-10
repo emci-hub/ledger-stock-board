@@ -73,4 +73,17 @@ Max 8 new trials, run ONCE on the frozen universe. If none is a CANDIDATE: write
   years; the opening day is logged.
 
 ## Dated entries
-(none yet)
+
+### 2026-12-10 (Calgary): Event Desk family E1, late-filing deadline (emci's explicit yes, 2026-12-10 12:36Z)
+- Source: Bartov & Konchitchki (2017), "SEC Filings, Regulatory Deadlines, and Capital Market Consequences",
+  Accounting Horizons 31(4); SEC Rule 12b-25 (Form NT 10-Q / NT 10-K: 5 extra calendar days for a 10-Q, 15 for a 10-K).
+- Mechanism: the 10-Q/10-K deadline is a dated, public event (40/45 days after quarter end for large accelerated
+  filers, 60/75/90 for a 10-K). A missed deadline (NT filing) signals accounting trouble or delay, and late filers
+  have shown negative abnormal returns. Options may or may not price that dated risk before the deadline.
+- Method: EVENT STUDY, not a model and not a Stats Lab trial. Free EDGAR data (filing dates, NT forms, acceptance
+  times). Day 0 = the original deadline; marks = NT filing day, actual filing day. Per case: stock path vs QQQ/SMH,
+  ATM IV path (2019+), straddle / call / put returns ask-in bid-out around the deadline. CLEAN (filed within the
+  extension, nothing restated) vs REAL (missed the extension, restatement, auditor issue). n on every number,
+  "RARE EVENT - low confidence" when n < 30.
+- If it later suggests a trading rule, that rule needs its own dated entry here and counts as a trial.
+- Slot: after the D4 fear-discount desk.

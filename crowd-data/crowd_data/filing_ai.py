@@ -1,0 +1,211 @@
+"""8-K text -> AI bad-news label (Claude Haiku), replacing keyword severity as the E2 event label once it passes
+the hand check. Driver Lab, dial driver_lab.filing_ai.enabled (default off).
+
+Why: three rounds of keyword rules (2026-12-10) left 34% real at -2/-3: each fix exposed new boilerplate (bankruptcy
+plans, bylaws, earnings-release footnotes about old events, "as you will recall", director bios). Reading for
+"is this NEW, material bad news for the company?" is a language task, so one model reads the cached filing text
+(filing_text cache_text) and returns a fixed-schema label. Labels come from TEXT only; the model is told not to use
+what it knows happened later, and a leakage audit (agreement before vs after the model's training cutoff) is
+required before any test uses these labels. Impact size is never asked: it is measured from prices later.
+Stored in store/filings_ai/<TICKER>.parquet, keyed by accession + prompt_id (a prompt change = relabel, never silent).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import filing_text as FT
+
+COLS = ["ticker", "accession", "filed", "items", "new_info", "category", "tone", "severity", "quote", "reason",
+        "confidence", "chars_sent", "model", "prompt_id", "labelled_at"]
+TONES = ["clear_bad", "mild_bad", "neutral_or_routine", "good", "mixed"]
+
+
+def settings(cfg: dict) -> dict:
+    return (cfg.get("driver_lab") or {}).get("filing_ai") or {}
+
+
+def schema(cfg: dict) -> dict:
+    return {"type": "object", "additionalProperties": False,
+            "required": ["new_info", "category", "tone", "quote", "reason", "confidence"],
+            "properties": {
+                "new_info": {"type": "boolean"},
+                "category": {"type": "string", "enum": list(settings(cfg)["categories"])},
+                "tone": {"type": "string", "enum": TONES},
+                "quote": {"type": "string"},
+                "reason": {"type": "string"},
+                "confidence": {"type": "number"}}}
+
+
+def system_prompt(cfg: dict) -> str:
+    cats = ", ".join(settings(cfg)["categories"])
+    return (
+        "You label SEC Form 8-K filings for a research database. Read the filing text and judge it ONLY from what the "
+        "text says, as an investor reading it on the filing date. Do not use anything you know about what happened "
+        "to the company or its stock later.\n"
+        "new_info: true only if the filing announces something NEW for this company. False for look-backs ('as "
+        "previously disclosed'), boilerplate (bylaws, voting results, contract definitions such as 'cause', "
+        "whistleblower carve-outs, risk-factor lists, bankruptcy-plan legal language), footnotes about old events, "
+        "and routine items.\n"
+        f"category: one of {cats}. CEO_EXIT = the company's own top CEO leaves unexpectedly or is pushed out; a "
+        "planned succession with a named successor, a division CEO, a director, or someone leaving to be CEO elsewhere "
+        "is PLANNED_SUCCESSION or OTHER_EXEC_EXIT. ROUTINE = director changes, vote results, bylaws, pay paperwork.\n"
+        "tone: clear_bad = material bad news a typical investor would sell on (e.g. guidance cut, restatement, "
+        "bankruptcy filing, regulator action, CEO ousted, big lawsuit loss, new export ban hitting revenue); "
+        "mild_bad = negative but minor (an officer leaves, small settlement, auditor change); neutral_or_routine; "
+        "good; mixed = clearly both.\n"
+        "quote: copy at most 30 words from the text that support your label.\n"
+        "reason: one short sentence. confidence: 0 to 1.\n"
+        "Do not estimate how much the stock will move.")
+
+
+def prompt_id(cfg: dict) -> str:
+    S = settings(cfg)
+    blob = json.dumps({"p": system_prompt(cfg), "s": schema(cfg), "m": S["model"], "c": S["max_chars"]}, sort_keys=True)
+    return hashlib.sha1(blob.encode()).hexdigest()[:10]
+
+
+def severity_of(tone: str, new_info: bool, cfg: dict) -> float:
+    """tone -> severity via config (not new info = null). Size is measured later, never asked of the model."""
+    if not new_info:
+        return np.nan
+    v = (settings(cfg).get("severity_of_tone") or {}).get(tone)
+    return float(v) if v is not None else np.nan
+
+
+def filing_text_for(docs, items: str, max_chars: int) -> str:
+    """Primary document first, then exhibits, cut to max_chars (8-K news sits at the top of the cover/press release)."""
+    body = "\n\n".join(f"[{n}]\n{t}" for n, t in docs if t)
+    return f"8-K items: {items}\n\n{body[:max_chars]}"
+
+
+def make_call(cfg: dict):
+    """Real Claude call (anthropic SDK; key via env or `ant auth login`, never stored or printed).
+    Returns call(ticker, filed, text) -> dict or None (refusal / not finished)."""
+    import anthropic
+    S = settings(cfg)
+    client = anthropic.Anthropic()
+    sysp, sch = system_prompt(cfg), schema(cfg)
+    gap = 1.0 / max(1, S["max_per_second"])
+
+    def call(ticker: str, filed: str, text: str) -> dict | None:
+        time.sleep(gap)
+        r = client.messages.create(
+            model=S["model"], max_tokens=S["max_tokens"],
+            system=[{"type": "text", "text": sysp, "cache_control": {"type": "ephemeral"}}],
+            output_config={"effort": S["effort"], "format": {"type": "json_schema", "schema": sch}},
+            messages=[{"role": "user", "content": f"Company ticker: {ticker}\nFiling date: {filed}\n\n{text}"}])
+        if r.stop_reason != "end_turn":
+            return None
+        out = next((b.text for b in r.content if b.type == "text"), None)
+        return json.loads(out) if out else None
+
+    return call
+
+
+def read_labels(root: Path, ticker: str) -> pd.DataFrame | None:
+    p = root / "store" / "filings_ai" / f"{ticker}.parquet"
+    return pd.read_parquet(p) if p.exists() else None
+
+
+def candidates(cfg: dict, root: Path, ticker: str) -> pd.DataFrame:
+    """Scored 8-Ks (current filing_text rules) to label: all of them, or only those with a negative keyword hit."""
+    sc = FT.read_text_scores(root, ticker)
+    if sc is None or not len(sc):
+        return pd.DataFrame(columns=["accession", "filed", "items", "severity"])
+    sc = sc[sc["rules_id"] == FT.rules_id(cfg)]
+    if settings(cfg).get("candidates") == "negative_hits":
+        sc = sc[sc["severity"] < 0]
+    return sc.reset_index(drop=True)
+
+
+def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = None, log=print,
+          gold: pd.DataFrame | None = None) -> dict:
+    """Label not-yet-labelled candidate 8-Ks from CACHED text only (no SEC calls). Saved every save_every filings.
+    gold = only filings matching these (ticker, filed, items) rows: the hand-check exam, run first."""
+    S = settings(cfg)
+    pid = prompt_id(cfg)
+    out_dir = root / "store" / "filings_ai"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    every = int(S.get("save_every") or 25)
+    res = {}
+    for t in tickers:
+        cand = candidates(cfg, root, t)
+        if gold is not None:
+            days = set(pd.to_datetime(gold.loc[gold["ticker"] == t, "filed"]).dt.date.astype(str))
+            cand = cand[[str(pd.Timestamp(f).date()) in days for f in cand["filed"]]]
+        old = read_labels(root, t)
+        keep = old[old["prompt_id"] == pid].reset_index(drop=True) if old is not None and len(old) else None
+        done = set(keep["accession"]) if keep is not None else set()
+        todo = cand[~cand["accession"].isin(done)]
+        if limit is not None:
+            todo = todo.head(limit)
+        rows, failed, nocache = [], 0, 0
+
+        def save():
+            new = pd.DataFrame(rows, columns=COLS)
+            allr = pd.concat([keep, new], ignore_index=True) if keep is not None and len(keep) and len(new) else (
+                keep if keep is not None and len(keep) else new)
+            tmp = out_dir / f"{t}.parquet.tmp"
+            allr.to_parquet(tmp, index=False)
+            tmp.replace(out_dir / f"{t}.parquet")
+            return allr
+
+        for r in todo.itertuples(index=False):
+            docs = FT._read_cache(root, t, str(r.accession))
+            if docs is None:
+                nocache += 1
+                continue
+            text = filing_text_for(docs, r.items, int(S["max_chars"]))
+            filed = str(pd.Timestamp(r.filed).date())
+            try:
+                lab = call(t, filed, text)
+            except Exception as e:  # noqa: BLE001 - one filing failing never stops the rest
+                failed += 1
+                log(f"{t} {r.accession}: FAILED {str(e)[:120]}")
+                continue
+            if not lab or lab.get("tone") not in TONES:
+                failed += 1
+                continue
+            rows.append({"ticker": t, "accession": str(r.accession), "filed": r.filed, "items": r.items,
+                         "new_info": bool(lab["new_info"]), "category": lab["category"], "tone": lab["tone"],
+                         "severity": severity_of(lab["tone"], bool(lab["new_info"]), cfg),
+                         "quote": str(lab["quote"])[:400], "reason": str(lab["reason"])[:300],
+                         "confidence": float(lab["confidence"]), "chars_sent": len(text), "model": S["model"],
+                         "prompt_id": pid, "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            if len(rows) % every == 0:
+                save()
+        allr = save()
+        res[t] = {"labelled": len(rows), "failed": failed, "not_cached": nocache, "total": len(allr),
+                  "chars": int(sum(r["chars_sent"] for r in rows))}
+        log(f"{t}: {len(rows)} labelled ({failed} failed, {nocache} not cached), {len(allr)} total")
+    return res
+
+
+def gold_agreement(labels: pd.DataFrame, gold: pd.DataFrame) -> dict:
+    """gold: ticker, filed, real_bad (1/0) from the hand check (items optional, for reading only). Matched on ticker +
+    filing DAY (events are day-level): AI says bad when any of that day's filings has severity < 0.
+    Returns n, agreement, precision, recall, unmatched, rows."""
+    lab = labels.copy()
+    lab["filed"] = pd.to_datetime(lab["filed"]).dt.date.astype(str)
+    lab = lab.sort_values("severity", na_position="last").drop_duplicates(["ticker", "filed"])   # most negative first
+    g = gold.copy()
+    g["filed"] = pd.to_datetime(g["filed"]).dt.date.astype(str)
+    m = g.merge(lab.drop(columns=["items"], errors="ignore"), on=["ticker", "filed"], how="left")
+    m["ai_bad"] = m["severity"].lt(0).astype(int)
+    m["matched"] = m["tone"].notna()
+    mm = m[m["matched"]]
+    if not len(mm):
+        return {"n": 0, "agreement": np.nan, "precision": np.nan, "recall": np.nan, "unmatched": len(m), "rows": m}
+    tp = int(((mm["ai_bad"] == 1) & (mm["real_bad"] == 1)).sum())
+    fp = int(((mm["ai_bad"] == 1) & (mm["real_bad"] == 0)).sum())
+    fn = int(((mm["ai_bad"] == 0) & (mm["real_bad"] == 1)).sum())
+    return {"n": len(mm), "agreement": float((mm["ai_bad"] == mm["real_bad"]).mean()),
+            "precision": tp / (tp + fp) if tp + fp else np.nan, "recall": tp / (tp + fn) if tp + fn else np.nan,
+            "unmatched": int((~m["matched"]).sum()), "rows": m}

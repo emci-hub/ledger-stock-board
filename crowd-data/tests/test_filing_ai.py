@@ -1,0 +1,109 @@
+"""AI 8-K labels: dial off, schema/prompt fixed, cached text only, prompt id, gold agreement. Fake model, no API."""
+import copy
+import json
+
+import numpy as np
+import pandas as pd
+
+from crowd_data import filing_ai as FA, filing_text as FT
+from crowd_data.config import load_config
+
+CFG = load_config()
+
+
+def cfg_on():
+    c = copy.deepcopy(CFG)
+    c["driver_lab"]["filing_ai"]["enabled"] = True
+    c["driver_lab"]["filing_text"]["cache_text"] = True
+    return c
+
+
+def test_dials_off_and_prompt_never_asks_for_size():
+    S = CFG["driver_lab"]["filing_ai"]
+    assert S["enabled"] is False and S["use_as_severity"] is False
+    p = FA.system_prompt(CFG).lower()
+    assert "do not estimate how much" in p and "do not use anything you know" in p
+    sch = FA.schema(CFG)
+    assert sch["additionalProperties"] is False and set(sch["properties"]["tone"]["enum"]) == set(FA.TONES)
+
+
+def test_severity_from_tone_and_not_new_is_null():
+    assert FA.severity_of("clear_bad", True, CFG) == CFG["driver_lab"]["filing_ai"]["severity_of_tone"]["clear_bad"]
+    assert np.isnan(FA.severity_of("clear_bad", False, CFG)) and np.isnan(FA.severity_of("mixed", True, CFG))
+
+
+def _store(root, n=3):
+    fil = pd.DataFrame({"ticker": "ABC", "form": "8-K", "filed": pd.date_range("2021-03-01", periods=n, freq="7D"),
+                        "accepted": pd.date_range("2021-03-01T21:00Z", periods=n, freq="7D"), "source": "sec_edgar",
+                        "items": "5.02,9.01", "cik": 123, "accession": [f"0000123-21-00000{i}" for i in range(n)],
+                        "primary_doc": "a.htm"})
+    (root / "store" / "filings").mkdir(parents=True)
+    fil.to_parquet(root / "store" / "filings" / "ABC.parquet", index=False)
+    c = cfg_on()
+    FT.run(c, root, lambda u: {"directory": {"item": [{"name": "a.htm", "size": "9"}]}},
+           lambda u: "<p>The Board terminated John Smith as Chief Executive Officer.</p>", ["ABC"], log=lambda *_: None)
+    return c
+
+
+def test_label_uses_cache_only_saves_and_skips_done(tmp_path):
+    c = _store(tmp_path)
+    seen = []
+
+    def call(t, filed, text):
+        seen.append(text)
+        return {"new_info": True, "category": "CEO_EXIT", "tone": "clear_bad", "quote": "terminated John Smith",
+                "reason": "CEO fired", "confidence": 0.9}
+    out = FA.label(c, tmp_path, call, ["ABC"], log=lambda *_: None)
+    assert out["ABC"]["labelled"] == 3 and all("8-K items: 5.02,9.01" in t for t in seen)
+    lab = FA.read_labels(tmp_path, "ABC")
+    assert (lab["severity"] == -2).all() and (lab["prompt_id"] == FA.prompt_id(c)).all()
+    FA.label(c, tmp_path, call, ["ABC"], log=lambda *_: None)
+    assert len(seen) == 3                                              # already labelled: no new calls
+
+
+def test_bad_output_counts_as_failed_not_a_label(tmp_path):
+    c = _store(tmp_path)
+    out = FA.label(c, tmp_path, lambda *a: {"tone": "panic"}, ["ABC"], log=lambda *_: None)
+    assert out["ABC"]["failed"] == 3 and out["ABC"]["labelled"] == 0
+
+
+def test_gold_filter_and_day_level_agreement(tmp_path):
+    c = _store(tmp_path)
+    gold = pd.DataFrame({"ticker": ["ABC", "ABC"], "filed": ["2021-03-01", "2021-03-08"], "items": ["5.02", "5.02"],
+                         "real_bad": [1, 0]})
+    calls = []
+
+    def call(t, filed, text):
+        calls.append(filed)
+        return {"new_info": True, "category": "CEO_EXIT", "tone": "clear_bad", "quote": "q", "reason": "r",
+                "confidence": 0.9}
+    FA.label(c, tmp_path, call, ["ABC"], log=lambda *_: None, gold=gold)
+    assert sorted(calls) == ["2021-03-01", "2021-03-08"]                 # only the exam filings
+    r = FA.gold_agreement(FA.read_labels(tmp_path, "ABC"), gold)
+    assert r["n"] == 2 and r["agreement"] == 0.5 and r["precision"] == 0.5 and r["recall"] == 1.0
+
+
+def test_gold_file_in_repo_is_well_formed():
+    from pathlib import Path
+    g = pd.read_csv(Path(__file__).resolve().parents[2] / CFG["driver_lab"]["filing_ai"]["gold_file"])
+    assert {"ticker", "filed", "real_bad"} <= set(g.columns) and set(g["real_bad"]) <= {0, 1} and len(g) >= 50
+
+
+def test_spill_days_excess_and_x_normal(tmp_path):
+    from crowd_data import spill_days as SD
+    d = pd.bdate_range("2026-06-01", periods=150)
+    (tmp_path / "store" / "stocks").mkdir(parents=True)
+    rng = np.random.default_rng(1)
+    base = rng.normal(0, 0.01, len(d))
+    for t, k in {"SPY": 0.0, "SRC": 1.0, "SUP": 0.8}.items():
+        r = base * k + rng.normal(0, 0.005, len(d))
+        if t == "SRC":
+            r[-1] = -0.10
+        if t == "SUP":
+            r[-1] = -0.05
+        px = 100 * np.cumprod(1 + r)
+        pd.DataFrame({"date": d, "close": px, "adj_close": px}).to_parquet(tmp_path / "store" / "stocks" / f"{t}.parquet")
+    df = SD.table(tmp_path, "SRC", [str(d[-1].date())], ["SUP"])
+    sup = df[df["ticker"] == "SUP"].iloc[0]
+    assert sup["excess_pct"] < -3 and sup["x_normal"] < -2 and sup["corr_before"] > 0.3
+    assert SD.table(tmp_path, "SRC", ["2026-06-06"], ["SUP"])["note"].iloc[0] == "not a trading day in the store"

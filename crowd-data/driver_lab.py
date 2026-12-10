@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from crowd_data import filing_ai as FA  # noqa: E402
 from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT  # noqa: E402
 from crowd_data import dip_test as DT, news_ai as NA, policy as PO, relations as RL  # noqa: E402
 from crowd_data import mini_regime as MR  # noqa: E402
@@ -87,6 +88,81 @@ def cmd_text_check(cfg, a):
         lines.append(f"| {i} | {r['bucket']} | {r['ticker']} | {r['filed']} | {r['items']} | {r['hits']} | {ev} | |")
     (rep / "text_check.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {rep / 'text_check.md'} ({len(rows)} rows)")
+
+
+def _gold(cfg):
+    path = Path(__file__).resolve().parent.parent / FA.settings(cfg)["gold_file"]
+    return pd.read_csv(path, dtype={"items": str}) if path.exists() else None
+
+
+def cmd_filing_ai(cfg, a):
+    """AI bad-news labels for cached 8-Ks (no SEC calls). --gold = only the hand-checked filings (the exam)."""
+    need(cfg, "driver_lab.filing_ai.enabled")
+    root = data_root(cfg)
+    names = a.tickers or DR.settings(cfg)["tickers"]
+    call = FA.make_call(cfg)
+    if a.gold:
+        g = _gold(cfg)
+        names = sorted(set(g["ticker"])) if g is not None else names
+    t0 = time.monotonic()
+    out = FA.label(cfg, root, call, names, a.limit, gold=_gold(cfg) if a.gold else None)
+    n = sum(v["labelled"] for v in out.values())
+    chars = sum(v["chars"] for v in out.values())
+    print(f"done in {time.monotonic() - t0:.0f}s: {n} filings labelled, ~{chars / 4 / 1e6:.2f}M input tokens "
+          f"(~${chars / 4 / 1e6 * 0.10:.2f} at $0.10/M before caching)")
+
+
+def cmd_filing_ai_check(cfg, a):
+    root = data_root(cfg)
+    g = _gold(cfg)
+    if g is None:
+        sys.exit("no gold file")
+    labs = [FA.read_labels(root, t) for t in sorted(set(g["ticker"]))]
+    labs = [x for x in labs if x is not None and len(x)]
+    if not labs:
+        sys.exit("no AI labels yet (run filing-ai --gold)")
+    lab = pd.concat(labs, ignore_index=True)
+    lab = lab[lab["prompt_id"] == FA.prompt_id(cfg)]
+    r = FA.gold_agreement(lab, g)
+    need_ = FA.settings(cfg)["min_agreement"]
+    rep = Path(__file__).resolve().parent / "reports"
+    rep.mkdir(exist_ok=True)
+    lines = [f"# AI 8-K labels vs hand check (prompt {FA.prompt_id(cfg)}, {calgary()} Calgary)", "",
+             f"matched {r['n']} of {len(g)} gold rows; agreement {r['agreement']:.0%} (need {need_:.0%}); "
+             f"precision {r['precision']:.0%}, recall {r['recall']:.0%}. "
+             f"{'PASS' if r['n'] and r['agreement'] >= need_ else 'NOT YET'}", "",
+             "| ticker | filed | items | hand | AI tone | new? | category | quote |", "|---|---|---|---|---|---|---|---|"]
+    for x in r["rows"].itertuples(index=False):
+        lines.append(f"| {x.ticker} | {x.filed} | {x.items} | {'bad' if x.real_bad else 'no'} | {x.tone} | "
+                     f"{x.new_info} | {x.category} | {str(x.quote).replace('|', '/')[:160]} |")
+    (rep / "filing_ai_check.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(lines[2])
+    print(f"wrote {rep / 'filing_ai_check.md'}")
+
+
+def cmd_spill_days(cfg, a):
+    """Descriptive: how each neighbour moved on chosen event days of one company (no setup, no grading)."""
+    from crowd_data import spill_days as SD
+    root = data_root(cfg)
+    df = SD.table(root, a.source, a.days, a.tickers, bench=a.bench)
+    rep = Path(__file__).resolve().parent / "reports"
+    rep.mkdir(exist_ok=True)
+    lines = [f"# Spillover days for {a.source} ({calgary()} Calgary)", "",
+             "Close-to-close return minus SPY; x normal = vs that name's average absolute excess move over the 60 "
+             "trading days before. corr = correlation with the source over the 120 days before. Descriptive only.", ""]
+    for d, g in df.groupby("day", sort=False):
+        lines += [f"## {d}", "", "| ticker | return % | vs SPY % | x normal | corr before | 10-K link | note |",
+                  "|---|---|---|---|---|---|---|"]
+        g = g.assign(_o=g["ticker"].ne(a.source)).sort_values(["_o", "excess_pct"])
+        for x in g.itertuples(index=False):
+            f = lambda v, n=1: "" if v is None or (isinstance(v, float) and np.isnan(v)) else f"{v:.{n}f}"  # noqa: E731
+            lines.append(f"| {x.ticker} | {f(getattr(x, 'ret_pct', None))} | {f(getattr(x, 'excess_pct', None))} | "
+                         f"{f(getattr(x, 'x_normal', None))} | {f(getattr(x, 'corr_before', None), 2)} | "
+                         f"{getattr(x, 'link', None) or ''} | {x.note or ''} |")
+        lines.append("")
+    out = rep / f"spill_days_{a.source}.md"
+    out.write_text("\n".join(lines), encoding="utf-8")
+    print(f"wrote {out}")
 
 
 def cmd_tables(cfg, a):
@@ -494,6 +570,16 @@ if __name__ == "__main__":
     p.add_argument("--tickers", nargs="*")
     p.add_argument("--n", type=int, default=15, help="random filings per bucket")
     p.add_argument("--buckets", nargs="*", type=int, default=[-3, -2], help="severity buckets to sample")
+    p = sub.add_parser("filing-ai")
+    p.add_argument("--tickers", nargs="*")
+    p.add_argument("--limit", type=int, help="at most this many filings per ticker (pilot)")
+    p.add_argument("--gold", action="store_true", help="only the hand-checked filings (the exam)")
+    sub.add_parser("filing-ai-check")
+    p = sub.add_parser("spill-days")
+    p.add_argument("--source", required=True)
+    p.add_argument("--days", nargs="+", required=True, help="YYYY-MM-DD event days")
+    p.add_argument("--tickers", nargs="+", required=True)
+    p.add_argument("--bench", default="SPY")
     sub.add_parser("tables")
     p = sub.add_parser("relations")
     p.add_argument("--tickers", nargs="*")
@@ -511,6 +597,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

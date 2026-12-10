@@ -38,3 +38,13 @@ unless succession / another company / retire, export rule unless lifted / "takes
 ## Power note
 Under stricter rules, -2/-3 events are rare (0-3 per name in the sample). E2's bar needs >= 400 bets; the 78 names
 with 8-Ks may give far fewer, which means "UNDERPOWERED - NOT YET" is the likely honest verdict even if labels pass.
+
+## Set 3 hand check -> AI reader (2026-12-10)
+26 names, 1,971 filings: -3/-2 rows 15/44 real (34%), -1 6/15. New leak kinds each round (bankruptcy-plan language,
+look-backs, bylaws/5.07, footnotes about old events, "recall" as a verb, director bios). Keyword rounds stop here
+(set 3 stays as the cached-text scorer). `filing_ai.py` (dial `driver_lab.filing_ai.enabled`, off): Claude Haiku reads
+the cached text and returns new_info / category / tone / 30-word quote; severity from tone (config), never size.
+Exam: `docs/plans/driver-lab/gold_8k_labels.csv` (59 hand-checked filing days; emci may edit). `filing-ai --gold`
+labels only those, `filing-ai-check` scores day-level agreement; need >= 80% before `use_as_severity`.
+Leakage audit (agreement before vs after the model's training cutoff) before any test uses the labels.
+Also `spill-days` (descriptive): neighbours' excess move, x-normal, prior correlation and 10-K link on chosen days.

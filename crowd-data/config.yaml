@@ -654,6 +654,11 @@ driver_lab:
     model: claude-sonnet-5-5      # exam 2 (2026-12-10): Sonnet 91% / 3 false alarms vs Haiku 84% / 9; `--model` to compare
     price_in_per_mtok: {claude-haiku-5-5: 0.10, claude-sonnet-5-5: 2.0}    # USD list price per 1M tokens (cost line only;
     price_out_per_mtok: {claude-haiku-5-5: 0.50, claude-sonnet-5-5: 10.0}  #   Haiku's rate is for prompts <= 100k tokens)
+    negatives_list:               # prompt v4 (exam 3: 9 of 11 misses = bad news seen, then called 'mixed')
+      enabled: false              # dial: the reader lists every material negative; any listed = at least negatives_severity
+      negatives_severity: -1
+      kinds: [GUIDANCE_BELOW_PRIOR, GUIDANCE_WITHDRAWN, CHARGE_OR_WRITEDOWN, MATERIAL_WEAKNESS, RESULTS_DECLINE_OR_LOSS,
+              LIQUIDITY_OR_DEBT_STRESS, MARGIN_PRESSURE, LEGAL_OR_REGULATORY_COST, KEY_PERSON_EXIT, OTHER_MATERIAL]
     gate:                         # exam gate (emci 2026-12-10): agreement % alone never passes
       min_real_bad: 20
       min_precision: 0.75         # false alarms under 1 in 4 flags

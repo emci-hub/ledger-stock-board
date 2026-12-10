@@ -193,3 +193,19 @@ def test_cost_per_1000_uses_measured_tokens_and_model_price():
                                         + 0.2 * P["price_out_per_mtok"]["claude-sonnet-5-5"], 2)
     c["driver_lab"]["filing_ai"]["model"] = "some-new-model"
     assert FA.cost_per_1000(c, 1, 1, 1)["usd_per_1000"] is None                     # unknown price, never guessed
+
+
+def test_negatives_list_dial_floors_mixed_to_bad_and_changes_prompt_id():
+    c = copy.deepcopy(CFG)
+    assert FA.severity_of("mixed", True, c, ["CHARGE_OR_WRITEDOWN"]) != FA.severity_of("mixed", True, c, ["CHARGE_OR_WRITEDOWN"])  # dial off: NaN
+    pid_off = FA.prompt_id(c)
+    c["driver_lab"]["filing_ai"]["negatives_list"]["enabled"] = True
+    assert FA.prompt_id(c) != pid_off and "material_negatives" in FA.schema(c)["required"]
+    assert "material_negatives" in FA.system_prompt(c)
+    floor = c["driver_lab"]["filing_ai"]["negatives_list"]["negatives_severity"]
+    assert FA.severity_of("mixed", True, c, ["CHARGE_OR_WRITEDOWN"]) == floor
+    assert FA.severity_of("good", True, c, ["GUIDANCE_BELOW_PRIOR"]) == floor
+    assert FA.severity_of("clear_bad", True, c, ["MATERIAL_WEAKNESS"]) == -2                 # never softened
+    assert FA.severity_of("mixed", True, c, []) != FA.severity_of("mixed", True, c, [])       # nothing listed: NaN
+    assert FA.severity_of("mixed", False, c, ["CHARGE_OR_WRITEDOWN"]) != 0                     # old news stays null
+    assert "material_negatives" not in FA.schema(CFG)["required"]                              # dial off: v3 unchanged

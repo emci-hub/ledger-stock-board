@@ -25,7 +25,7 @@ from . import filing_text as FT
 from .sources.sec_filings import read_filings
 
 COLS = ["ticker", "accession", "filed", "items", "new_info", "category", "tone", "severity", "successor_named",
-        "successor_type", "quote", "reason", "confidence", "chars_sent", "in_tokens", "out_tokens", "model", "prompt_id", "labelled_at"]
+        "successor_type", "quote", "reason", "confidence", "material_negatives", "chars_sent", "in_tokens", "out_tokens", "model", "prompt_id", "labelled_at"]
 TONES = ["clear_bad", "mild_bad", "neutral_or_routine", "good", "mixed"]
 
 
@@ -33,7 +33,20 @@ def settings(cfg: dict) -> dict:
     return (cfg.get("driver_lab") or {}).get("filing_ai") or {}
 
 
+def negatives_on(cfg: dict) -> bool:
+    return bool((settings(cfg).get("negatives_list") or {}).get("enabled"))
+
+
 def schema(cfg: dict) -> dict:
+    sch = _schema(cfg)
+    if negatives_on(cfg):
+        kinds = list(settings(cfg)["negatives_list"]["kinds"])
+        sch["required"].append("material_negatives")
+        sch["properties"]["material_negatives"] = {"type": "array", "items": {"type": "string", "enum": kinds}}
+    return sch
+
+
+def _schema(cfg: dict) -> dict:
     return {"type": "object", "additionalProperties": False,
             "required": ["new_info", "category", "tone", "successor_named", "successor_type", "quote", "reason",
                          "confidence"],
@@ -79,7 +92,12 @@ def system_prompt(cfg: dict) -> str:
         "impairment or write-down, or a segment turning to losses make the tone mild_bad (clear_bad if full-year "
         "guidance is cut or withdrawn), even next to record results. Use mixed only when a material forward-looking "
         "positive offsets it in the same filing.\n"
-        "quote: copy at most 30 words from the text that support your label.\n"
+        + (("material_negatives: list EVERY new, material negative in the filing, even when the headline is good "
+            "and even if you call the tone mixed or good: " + ", ".join(settings(cfg)["negatives_list"]["kinds"]) +
+            ". Material = a typical investor would notice it on the day. Leave out costs that were already announced "
+            "or reserved, routine deal expenses, a planned auditor rotation, planned exits with a named successor, "
+            "and anything the filing says is unchanged. Empty list if there is none.\n") if negatives_on(cfg) else "")
+        + "quote: copy at most 30 words from the text that support your label.\n"
         "reason: one short sentence. confidence: 0 to 1.\n"
         "Do not estimate how much the stock will move.")
 
@@ -90,12 +108,18 @@ def prompt_id(cfg: dict) -> str:
     return hashlib.sha1(blob.encode()).hexdigest()[:10]
 
 
-def severity_of(tone: str, new_info: bool, cfg: dict) -> float:
-    """tone -> severity via config (not new info = null). Size is measured later, never asked of the model."""
+def severity_of(tone: str, new_info: bool, cfg: dict, negatives=None) -> float:
+    """tone -> severity via config (not new info = null). Size is measured later, never asked of the model.
+    negatives_list dial: a filing that lists a material negative is at least negatives_severity, whatever the tone
+    (exam 3: 9 of 11 misses were bad news the model saw, then called 'mixed')."""
     if not new_info:
         return np.nan
     v = (settings(cfg).get("severity_of_tone") or {}).get(tone)
-    return float(v) if v is not None else np.nan
+    v = float(v) if v is not None else np.nan
+    if negatives_on(cfg) and negatives:
+        floor = float(settings(cfg)["negatives_list"]["negatives_severity"])
+        v = floor if not v == v or v > floor else v
+    return v
 
 
 def order_docs(docs, primary: str | None, cfg: dict):
@@ -226,7 +250,8 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
                 continue
             rows.append({"ticker": t, "accession": str(r.accession), "filed": r.filed, "items": r.items,
                          "new_info": bool(lab["new_info"]), "category": lab["category"], "tone": lab["tone"],
-                         "severity": severity_of(lab["tone"], bool(lab["new_info"]), cfg),
+                         "severity": severity_of(lab["tone"], bool(lab["new_info"]), cfg, lab.get("material_negatives")),
+                         "material_negatives": ";".join(lab.get("material_negatives") or []) or None,
                          "successor_named": lab.get("successor_named"), "successor_type": lab.get("successor_type"),
                          "quote": str(lab["quote"])[:400], "reason": str(lab["reason"])[:300],
                          "confidence": float(lab["confidence"]), "chars_sent": len(text),

@@ -31,3 +31,10 @@
 - AI-race regime difference: pilot window (2023) vs pre_race (2021-01-01..2022-11-29), each on its OWN clean-quiet baseline: quiet base %, clean-quiet share, unexplained rate, per class n / d0 % / x0..x5 / back-under-1.5x day / stacked vs single, neighbour capture (size only). Cells under min_n = describe only.
 - Reader labels for the pilot: `filing-ai --tickers NVDA AMD MU MRVL SMCI --start 2023-01-01 --end 2023-12-31` (Sonnet; ask emci with the measured cost first).
 - Year budget (emci ruling): 2021-22 pre-race mechanics; 2023 pilot + AI-race measurement (spent); 2024-25 one-shot test; frozen 2020-22 windows keep shape only, re-measure length/size on 2023 (phase 5).
+
+## 2026-12-10 exam 3 result + prompt v4 (written BEFORE exam 4 runs)
+- Exam 3 (180 rows, 32 real bad, Sonnet v3): precision 64%, recall 66%, buried 2/11 -> NOT YET. 9/11 misses = "mixed". Measured cost $19.06 per 1,000 filings (~8.6k input tokens each).
+- Prompt v4 = dial `filing_ai.negatives_list.enabled`: the reader lists every material negative (kinds in config); any listed = severity at least -1 whatever the tone; clear_bad never softened; old news stays null.
+- Exam 4: fresh seed 20261216, exclude every earlier exam sheet, same gate.
+- FALLBACK FIXED NOW: if exam 5 (one more prompt round after exam 4) still misses the gate, earnings filings (8-K 2.02) leave the bad-news class: their tone is not used, EARNINGS stays a scheduled anchor sized from prices only, and the reader is graded on non-earnings 8-Ks alone with the same gate. No exam 6 on the same question.
+- Plumbing note: text scores for NVDA AMD MSFT MU AVGO JPM XOM BAC KO LRCX are on an old rules_id; `text --rescore` (cache only) before the sheet/pilot uses them.

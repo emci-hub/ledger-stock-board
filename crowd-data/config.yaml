@@ -488,6 +488,8 @@ driver_lab:
       "8.01": COMPANY_NEWS
       "7.01": COMPANY_NEWS
     late_filing_forms: ["NT 10-Q", "NT 10-K", "NT 10-Q/A", "NT 10-K/A"]
+    fold_202_into_earnings: false # dial: an 8-K with item 2.02 within earnings_fallback.match_days of a stored report
+                                  #   date is the earnings release itself (folded into EARNINGS, not also COMPANY_NEWS)
     macro_types: [CPI, JOBS, FOMC]
     chunk_fallback: [0, 3]
     baseline_days: 20             # full cycle: pre-event baseline = 20 days ending before the window; post = 20 days after the fade

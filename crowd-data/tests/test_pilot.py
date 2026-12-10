@@ -60,7 +60,8 @@ def test_cli_pilot_end_to_end(tmp_path):
         pd.DataFrame({"report_date": d[30::63], "when": "after market close", "surprise_pct": 5.0}).to_parquet(
             tmp_path / "store" / "earnings" / f"{t}.parquet")
     cfg = with_dials(data_root=str(tmp_path), driver_lab__pilot__enabled=True,
-                     driver_lab__pilot__tickers=["NVDA", "AMD"], driver_lab__pilot__extra=[])
+                     driver_lab__pilot__tickers=["NVDA", "AMD"], driver_lab__pilot__extra=[],
+                     driver_lab__classifier__spillover__enabled=True)
     spec = importlib.util.spec_from_file_location("driver_lab_cli_pilot", HERE / "driver_lab.py")
     mod = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(HERE))
@@ -69,4 +70,22 @@ def test_cli_pilot_end_to_end(tmp_path):
     rep = (tmp_path / "reports" / "pilot_calendar.md").read_text(encoding="utf-8")
     assert "DESCRIPTIVE ONLY" in rep and "## NVDA 2023-01-01..2023-12-31" in rep and "## Counts" in rep
     assert "AI-race regime difference" in rep and "pre_race" in rep and "ai_race_2023" in rep
+    assert "Spillover: on" in rep
     assert "no SEC filings" in rep                                             # visible failure, not hidden
+
+
+def test_fold_202_dial_removes_double_counted_earnings():
+    import copy
+    from crowd_data import event_decay as ED
+    from crowd_data.config import load_config
+    cfg = load_config()
+    days = pd.bdate_range("2023-01-02", periods=40)
+    earn = pd.DataFrame({"report_date": [days[10]], "when": ["after market close"]})
+    fil = pd.DataFrame({"form": ["8-K", "8-K"], "items": ["2.02,7.01,9.01", "7.01"], "filed": [days[10], days[25]],
+                        "accepted": [pd.NaT, pd.NaT], "cik": [1, 1], "accession": ["0001-23-1", "0001-23-2"]})
+    off = ED.events(days, earn, None, fil, cfg)
+    assert (off["type"] == "COMPANY_NEWS").sum() == 2
+    on = copy.deepcopy(cfg)
+    on["driver_lab"]["decay"]["fold_202_into_earnings"] = True
+    ev = ED.events(days, earn, None, fil, on)
+    assert (ev["type"] == "COMPANY_NEWS").sum() == 1 and (ev["type"] == "EARNINGS").sum() == 1

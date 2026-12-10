@@ -90,6 +90,9 @@ def events(days, earnings: pd.DataFrame | None, macro: pd.DataFrame | None, fili
             if i is not None:
                 out.append((i, ev, str(pd.Timestamp(d).date()), by_type.get(ev, np.nan), None,
                             so if isinstance(so, str) else "macro calendar"))
+    fold = bool(D.get("fold_202_into_earnings"))      # dial (pilot 2026-12-10: 2.02 8-Ks double-counted earnings)
+    md = int(((cfg.get("driver_lab") or {}).get("earnings_fallback") or {}).get("match_days", 5))
+    rep_days = pd.DatetimeIndex(pd.to_datetime(earnings["report_date"])) if fold and earnings is not None and len(earnings) else None
     if filings is not None and len(filings):
         late = {f.upper() for f in D["late_filing_forms"]}
         for r in filings.itertuples(index=False):
@@ -100,6 +103,9 @@ def events(days, earnings: pd.DataFrame | None, macro: pd.DataFrame | None, fili
                 typ = "LATE_FILING"
             elif form in ("8-K", "8-K/A") and isinstance(items, str) and items.strip():
                 codes = [c.strip() for c in items.split(",")]
+                if rep_days is not None and "2.02" in codes and len(rep_days) and \
+                        np.abs((rep_days - pd.Timestamp(r.filed).normalize()).days).min() <= md:
+                    continue                               # the earnings release itself: already the EARNINGS event
                 typ = next((v for k, v in D["eightk_types"].items() if k in codes), None)
             if typ is None:
                 continue

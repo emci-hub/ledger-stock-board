@@ -44,3 +44,4 @@
 - v5: floor only from surprise-type kinds (`negatives_list.floor_kinds`); RESULTS_DECLINE / MARGIN_PRESSURE / KEY_PERSON_EXIT kept as info. Prompt: list only NEW negatives; charges only when new and significant.
 - Sheet now lists every filing URL of the day (labels are day-level; exam 4 had 2 days where the hand label saw only one filing).
 - Exam 5 = fresh seed; if NOT YET -> the fallback above (earnings 2.02 leave the bad-news class), no exam 6.
+- Pilot plumbing fixes (after run 1, no rule tuned): spillover in the pilot (uses classifier.spillover dial + pillars), reader labels matched by accession (evidence URL), dial `decay.fold_202_into_earnings` (2.02 8-K near a report date = the earnings event, not also COMPANY_NEWS). Chains still time-only (phase 3 needs topic links).

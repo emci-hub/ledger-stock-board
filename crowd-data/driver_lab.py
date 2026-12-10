@@ -234,19 +234,33 @@ def cmd_pilot(cfg, a):
              f"Transition band (DRAFT, not frozen): quiet days at {band[0]}-{band[1]}x normal. Reader prompt {pid}.", "",
              "Calendar key: `S` 2+ events cover the day (stack), `E` one event, `!` quiet day above the band "
              "(missed event?), `b` quiet day inside the band, `.` clean quiet.", ""]
-    counts, fails, kept = [], [], {}
-    for t, start, end in runs:
+    counts, fails, kept, L = [], [], {}, {}
+    for t in dict.fromkeys(r[0] for r in runs):          # load once per name (pilot names + extra windows)
         sp = store / "stocks" / f"{t}.parquet"
         if not sp.exists():
             fails.append(f"{t}: no stock prices in the store")
             continue
-        stock = pd.read_parquet(sp)
         ep = store / "earnings" / f"{t}.parquet"
-        earn = earnings_from_8k(read_filings(root, t), pd.read_parquet(ep) if ep.exists() else None, cfg)
         fil = read_filings(root, t)
-        day = MR.daily_frame(stock, cfg)
+        earn = earnings_from_8k(fil, pd.read_parquet(ep) if ep.exists() else None, cfg)
+        day = MR.daily_frame(pd.read_parquet(sp), cfg)
         day["abn"] = day["ret"] - day["date"].map(bench) if bench is not None else np.nan
-        ev = ED.events(day["date"], earn, macro, fil, cfg)
+        L[t] = {"day": day, "earn": earn, "fil": fil, "ev": ED.events(day["date"], earn, macro, fil, cfg)}
+    spill_note = "Spillover: dial off (pillar events do not tag neighbours)."
+    if (DR.settings(cfg).get("spillover") or {}).get("enabled") and L:
+        rets = {t: x["day"].set_index("date")["ret"] for t, x in L.items()}
+        pairs = DR.spillover({t: x["ev"] for t, x in L.items()}, rets, cfg)
+        for t, x in L.items():
+            se = DR.spill_events(pairs, t, x["day"]["date"])
+            if len(se):
+                x["ev"] = pd.concat([x["ev"], se], ignore_index=True).sort_values("i").reset_index(drop=True)
+        spill_note = (f"Spillover: on, pillars {DR.settings(cfg)['spillover']['pillars']} (related = corr >= "
+                      f"{DR.settings(cfg)['spillover']['min_corr']} over the days before Day 0, pilot names only).")
+    lines.insert(4, spill_note + " ")
+    for t, start, end in runs:
+        if t not in L:
+            continue
+        day, earn, fil, ev = L[t]["day"], L[t]["earn"], L[t]["fil"], L[t]["ev"]
         tags, base = DR.classify(day[["date", "abn"]], ev, windows, cfg)
         tags["i"] = np.arange(len(tags))
         tags["abn"] = tags["date"].map(day.set_index("date")["abn"])
@@ -258,12 +272,10 @@ def cmd_pilot(cfg, a):
         lo, hi = pd.Timestamp(start), pd.Timestamp(end)
         cw = codes[(codes["date"] >= lo) & (codes["date"] <= hi)]
         ew = ev[(ev["date"] >= lo) & (ev["date"] <= hi)].copy()
-        if lab is not None and len(lab):
-            lab = lab.assign(fday=pd.to_datetime(lab["filed"]).dt.date.astype(str))
-            tone = lab.sort_values("severity", na_position="last").drop_duplicates("fday").set_index("fday")
-            fd = ew["detail"].str.extract(r"filed (\d{4}-\d{2}-\d{2})")[0]
-            ew["reader"] = [f"{tone.at[d, 'category']}/{tone.at[d, 'tone']}" if isinstance(d, str) and d in tone.index
-                            else None for d in fd]
+        if lab is not None and len(lab):                 # by accession (two filings on one day keep their own label)
+            by_acc = {str(a).replace("-", ""): f"{c}/{tn}" for a, c, tn in lab[["accession", "category", "tone"]].itertuples(index=False)}
+            ev_acc = ew["evidence"].astype(str).str.replace("-", "", regex=False) if "evidence" in ew else pd.Series("", index=ew.index)
+            ew["reader"] = [next((v for k, v in by_acc.items() if k and k in e), None) for e in ev_acc]
         gaps = [] if earn is not None and len(earn) else [f"{t}: no earnings dates"]
         if fil is None or not len(fil):
             gaps.append(f"{t}: no SEC filings")

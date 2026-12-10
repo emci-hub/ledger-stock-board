@@ -119,3 +119,15 @@ Max 8 new trials, run ONCE on the frozen universe. If none is a CANDIDATE: write
 - **Kill:** the +3%/trade kill in section 7 is for option structures. For this share test: STOP E2 if the 95% upper
   bound of the net mean is < 0.20% (twice the round-trip cost). Either way the result is reported and the dial stays off.
 - **Not in this test:** AI-read headlines (step 1c, unvalidated), options, sizing, any change to the rules above.
+
+### 2026-12-10 (Calgary, 09:45 CST): E2 withdrawn as a standalone test, folded into the Event Desk (emci's decision, 2026-12-10 16:39Z)
+- **Status:** E2-5 and E2-20 were **never run**. No E2 result on the test universe or the holdout has been seen.
+  The only numbers seen are the discovery numbers already listed in the E2 entry.
+- **Why:** the keyword event definition (rules_id `fe1ae86d65`) failed hand checks (about 1 in 3 flagged filings
+  were real bad news), and the >= 400 independent-bet bar makes a standalone test likely UNDERPOWERED.
+  emci: "No standalone underpowered test sitting in a queue - it earns its seat inside the pre-registration or dies honestly."
+- **What happens instead:** the bad-news-then-recovery idea becomes candidate cells (bad-news event class x fear
+  priced in x chain position) in the Event Desk pre-registration (roadmap phase 6), using validated reader labels.
+  That entry needs its own date and emci's yes, and its trials count from the counter as it stands then.
+- **Trial counter:** E2's 2 trials were registered but not spent. They are listed as WITHDRAWN, not as run.
+  The PR #76 run-once guard stays in place; the `driver_lab.dip_test` dial stays off.

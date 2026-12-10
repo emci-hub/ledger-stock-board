@@ -17,7 +17,9 @@ const { dbExecute } = require("../db/schema");
 const RUN_SCHEMA = "crowd-signal-run/1";
 const SCOREBOARD_SCHEMA = "crowd-signal-scoreboard/1";
 const MAX_SPECIALISTS = 20;
-const MAX_SCOREBOARD_BYTES = 512 * 1024;
+const MAX_SCOREBOARD_BYTES = 1024 * 1024;   // room for ticker_stats (stock list, dial signals.ticker_board)
+const CHECKED_STATUSES = new Set(["signal", "sat_out", "data_problem"]);
+const MAX_CHECKED = 400;
 const CALLS = new Set(["CALL", "PUT", "NO TRADE"]);
 const MAX_TICKETS = 1000;
 const MAX_NOTE = 280;
@@ -71,6 +73,23 @@ function validateUpdate(u, i, errors) {
   }
 }
 
+/** Optional health.checked (stock list): {TICKER: {status, setups: [{setup, value, trigger, off, fired}]}}. */
+function validateChecked(checked, errors) {
+  if (checked == null) return;
+  if (!isObj(checked)) return errors.push("health.checked must be an object");
+  const keys = Object.keys(checked);
+  if (keys.length > MAX_CHECKED) return errors.push(`health.checked has more than ${MAX_CHECKED} tickers`);
+  for (const k of keys) {
+    const c = checked[k];
+    const at = `health.checked.${k}`;
+    if (!isObj(c)) { errors.push(`${at} must be an object`); continue; }
+    if (!CHECKED_STATUSES.has(c.status)) errors.push(`${at}.status must be signal, sat_out or data_problem`);
+    if (!Array.isArray(c.setups)) errors.push(`${at}.setups must be an array`);
+    else if (c.setups.some((r) => !isObj(r) || typeof r.setup !== "string" || (r.value != null && !Number.isFinite(r.value))))
+      errors.push(`${at}.setups rows need a setup name and a numeric value or null`);
+  }
+}
+
 /** Pure check of a pushed run document. Throws CrowdSignalError with a fields list. */
 function validateRun(doc) {
   const errors = [];
@@ -89,6 +108,7 @@ function validateRun(doc) {
   if (tickets && tickets.length > MAX_TICKETS) errors.push(`more than ${MAX_TICKETS} tickets`);
   (tickets || []).forEach((t, i) => validateTicket(t, i, errors));
   (updates || []).forEach((u, i) => validateUpdate(u, i, errors));
+  validateChecked(doc.health && doc.health.checked, errors);
   if (errors.length) throw new CrowdSignalError(errors);
   return { tickets, updates: updates || [] };
 }
@@ -108,6 +128,13 @@ function validateScoreboard(doc) {
     if (typeof x.name !== "string" || !x.name) errors.push(`specialists[${i}].name is required`);
     if (x.strategies != null && !Array.isArray(x.strategies)) errors.push(`specialists[${i}].strategies must be an array`);
   });
+  if (doc.ticker_stats != null) {             // optional: stock list backtest rows (dial signals.ticker_board)
+    const ts = doc.ticker_stats;
+    if (!isObj(ts) || !Array.isArray(ts.rows) || !isObj(ts.totals || {})) errors.push("ticker_stats needs rows (array) and totals (object)");
+    else if (ts.rows.some((r) => !isObj(r) || typeof r.ticker !== "string" || typeof r.strategy !== "string"
+      || !Number.isFinite(r.cases) || !Number.isFinite(r.closed)))
+      errors.push("ticker_stats rows need ticker, strategy, cases and closed");
+  }
   if (errors.length) throw new CrowdSignalError(errors);
 }
 
@@ -227,15 +254,26 @@ async function listTickets({ limit = 300, exec = dbExecute } = {}) {
   return r.rows.map(rowToTicket);
 }
 
-async function latestRun({ exec = dbExecute } = {}) {
+/** Newest run. health.checked (the stock list) is left out unless asked for: it is only read by the list. */
+async function latestRun({ exec = dbExecute, withChecked = false } = {}) {
   await ensureTables(exec);
   const r = await exec(`SELECT * FROM crowd_signal_runs ORDER BY as_of DESC, id DESC LIMIT 1`);
   const row = r.rows[0];
   if (!row) return null;
+  const health = row.health_json ? JSON.parse(row.health_json) : null;
+  if (health && !withChecked) delete health.checked;
   return {
     asOf: row.as_of, origin: row.origin, modelVersion: row.model_version, receivedAt: row.received_at,
-    health: row.health_json ? JSON.parse(row.health_json) : null, tickets: row.ticket_count, updates: row.update_count,
+    health, tickets: row.ticket_count, updates: row.update_count,
   };
+}
+
+async function listTicketsFor(ticker, { limit = 500, exec = dbExecute } = {}) {
+  await ensureTables(exec);
+  const n = Math.max(1, Math.min(Number(limit) || 500, 2000));
+  const r = await exec(`SELECT * FROM crowd_signal_tickets WHERE ticker = ? ORDER BY signal_date DESC, id LIMIT ?`,
+    [String(ticker).toUpperCase(), n]);
+  return r.rows.map(rowToTicket);
 }
 
 /** Track record from stored outcomes only. Paper and backtest are kept apart, never blended. */
@@ -331,4 +369,4 @@ function calibration(tickets) {
 }
 
 module.exports = { RUN_SCHEMA, SCOREBOARD_SCHEMA, CrowdSignalError, validateRun, validateScoreboard, ensureTables, saveRun,
-  saveScoreboard, latestScoreboard, listTickets, latestRun, trackRecord, calibration };
+  saveScoreboard, latestScoreboard, listTickets, listTicketsFor, latestRun, trackRecord, calibration };

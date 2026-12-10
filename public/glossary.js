@@ -59,7 +59,12 @@
       cp_post_earnings_drift: "A big move after earnings tends to keep going",
       cp_pre_earnings_runup: "Stocks often drift up in the days before earnings",
       cp_iv_spread: "Calls and puts are priced unusually far apart",
-      cp_put_call_extreme: "The crowd bought protection at an extreme rate, which often snaps back"
+      cp_put_call_extreme: "The crowd bought protection at an extreme rate, which often snaps back",
+      cp_near_52w_low: "The stock is sinking near its lowest price of the year",
+      cp_trend_break: "The stock just fell below its long-term average after months above it",
+      cp_news_shock: "A huge one-day move with an SEC filing behind it, which tends to keep going",
+      em_trend_continuation: "A trend paused, then picked up again in the same direction",
+      cp_earnings_vol: "Before earnings, options price in a smaller move than this stock usually makes"
     },
     verdicts: {
       "passes luck check": "Beat luck in practice years",
@@ -73,6 +78,18 @@
       calibration: [{ max: 2, word: "very honest" }, { max: 5, word: "mostly honest" }, { max: 10, word: "a bit off" }, { max: 101, word: "off" }]
     }
   };
+
+  /* Stock list on /signals ("Every stock we watch"). Added beside, not inside, the terms block above. */
+  var more = {
+    satOut: { plain: "Sat out", tech: "No setup fired", tip: "The data was fine, but none of the setups' rules were met today, so the bot made no bet. That is the rules working, not a fault." },
+    noOptionData: { plain: "No option data", tech: "Data problem (no option quotes)", tip: "The free data had no option prices for this stock on the run day, so nothing could be checked. Never a guess." },
+    pastCases: { plain: "Past cases", tech: "Backtest (labelled signals)", tip: "Every time a setup fired on this stock in past years, priced with real option quotes after fees. Years kept for the final exam are left out." },
+    closeCall: { plain: "How close each setup came", tech: "Rule reading vs trigger", tip: "Each setup's own number today next to the level that makes it fire. A full bar means it fired." },
+    onTrial: { plain: "On trial", tech: "Trial setup (never picked)", tip: "A new setup being tested. Its bets are tracked as shadow trades but never picked until its past cases beat the luck check." },
+    doubledRate: { plain: "Doubled", tech: "Hit rate (sold at 2x)", tip: "How often a past case reached the 2x target and was sold there." },
+    winRate: { plain: "Made money", tech: "Win rate", tip: "How often a past case ended with any profit after fees." }
+  };
+  for (var mk in more) if (!G.terms[mk]) G.terms[mk] = more[mk];
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   /** Plain label + a small ⓘ button; tap or hover shows the bubble. `shown` overrides the plain words. */

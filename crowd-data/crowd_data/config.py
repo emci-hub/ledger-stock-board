@@ -32,6 +32,10 @@ def load_config(path: Path | None = None, local_path: Path | None = None) -> dic
     st = cfg.get("strategies") or {}
     if st.get("retired"):
         st["enabled"] = [s for s in st.get("enabled", []) if s not in st["retired"]]
+    # Setups on trial (strategies.trial) run everywhere but are never picked (core/judge.py); retired wins.
+    for name in st.get("trial") or []:
+        if name not in st.get("enabled", []) and name not in (st.get("retired") or []):
+            st.setdefault("enabled", []).append(name)
     # An extra source left out of the priority list is still read, after the listed ones.
     prio = cfg.setdefault("options_schema_source_priority", [])
     for src in cfg.get("extra_sources") or []:

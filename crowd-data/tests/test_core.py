@@ -233,3 +233,18 @@ def test_failure_payload_is_a_valid_empty_run_with_no_local_path():
     f = p["health"]["run_failed"]
     assert p["health"]["ok"] is False and f["step"] == "signals" and len(f["reason"]) == cap
     assert f["log"] == "logs/daily_2026-12-09.log"
+
+
+def test_stock_list_dial_records_every_checked_ticker(tmp_path):
+    days, _, _ = build_store(tmp_path)
+    cfg = make_cfg(("test_every_day", "cp_near_52w_high"))
+    assert "checked" not in engine.run_day(cfg, tmp_path, days[100], history(), log=lambda *_: None)["health"]
+    cfg["signals"]["ticker_board"]["enabled"] = True
+    doc = engine.run_day(cfg, tmp_path, days[100], history(), log=lambda *_: None)
+    ch = doc["health"]["checked"]
+    assert set(ch) == {t["ticker"] for t in doc["tickets"]}
+    row = next(iter(ch.values()))
+    assert row["status"] == "signal" and row["picked"]["call"] == "CALL"
+    by = {r["setup"]: r for r in row["setups"]}
+    assert by["test_every_day"]["fired"] is True and by["cp_near_52w_high"]["fired"] is False
+    assert by["cp_near_52w_high"]["off"] == "less than a year of prices"          # 160 days of store: says why

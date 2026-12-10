@@ -54,5 +54,10 @@ Plain words first, ⓘ tips from `public/glossary.js`. Samples tagged SAMPLE (PR
 - Done check: targeted node test + Playwright screenshots at 1280 and 440 wide.
 - emci checks after merge: Render `CROWD_SIGNAL_TICKERS=1`, open `/signals?sample=1` on phone and desktop.
 
-## Not in this PR (needs emci's yes)
-"Shock move" setup + EDGAR late-filing tag (see DIAGNOSIS fix 2). Separate PR, ships retired.
+## Added after emci's go (2026-12-10): coverage gaps, same PR
+emci: "include everything". Decisions (Claude's call under the standing rule):
+- G1 New setups ship **on trial** (`strategies.trial`, empty by default): labelled, backtested, shown, never picked.
+- G2 (a) bear: `cp_near_52w_low`, `cp_trend_break`. (b) `cp_news_shock` + SEC EDGAR filing dates (`fetch_filings.py`).
+  (c) `em_trend_continuation` (the only emci original on record besides the retired volume breakout).
+  (d) `cp_earnings_vol`: a call and a put, both legs tracked; a single strangle ticket is on the Later list.
+- G3 Filings script is separate from `fetch.py` so PR 67 (which edits fetch.py) merges cleanly.

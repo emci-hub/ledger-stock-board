@@ -27,6 +27,12 @@ Each is a crowd-behaviour setup from published research, fitted to the free data
   g cp_put_call_extreme    crowd fear/greed: put/call volume ratio at an extreme, traded contrarian
                            (Pan & Poteshman 2006 on option volume; sentiment extremes). Needs option
                            volume, so only fires where it exists (SPY/QQQ/IWM on free data).
+Coverage-gap setups (2026-12-10, after NVDA sat out a 10-Q shock; docs/plans/signals-tickers/DIAGNOSIS.md).
+They start on trial (config strategies.trial): labelled and reported, never picked until they beat the luck bar.
+  cp_near_52w_low, cp_trend_break   bear side (most setups above only ever say CALL)
+  cp_news_shock                     big one-day move with an SEC filing behind it (needs fetch_filings.py)
+  em_trend_continuation             emci's own "trend continuation" (PROJECT_CONTEXT section 2, Detector)
+  cp_earnings_vol                   call + put before a report the options under-price (Event Desk pair)
 These are hypotheses to test, not claims. Expect most to show no edge after costs (PROJECT_CONTEXT
 section 8: no rescue indicators).
 """
@@ -241,6 +247,156 @@ def put_call_extreme(stock: pd.DataFrame, p: dict, ctx: dict | None = None) -> p
     greed = (z <= -p["z_entry"]) if p.get("puts") else fear & False
     hit = fear | greed
     return _out(d.loc[hit, "date"], np.where(fear[hit], "C", "P"))
+
+
+def _filings(ctx: dict | None) -> pd.DataFrame:
+    f = (ctx or {}).get("filings")
+    return f if f is not None and len(f) else pd.DataFrame()
+
+
+# ---------------- (a) bear side: mirrors of the call-only setups ----------------
+@strategy("cp_near_52w_low")
+def near_52w_low(stock: pd.DataFrame, p: dict, ctx: dict | None = None) -> pd.DataFrame:
+    """First close within `within_pct` of the trailing 52-week low after at least `reset_days` away: puts.
+    Mirror of b: stocks near their yearly low keep lagging (George & Hwang 2004 found the 52-week-low side
+    of the anchor too)."""
+    s = _sorted(stock)
+    lo = s["adj_low"].rolling(p["lookback_days"], min_periods=p["lookback_days"]).min()
+    near = s["adj_close"] <= lo * (1 + p["within_pct"] / 100)
+    not_near = (~near & lo.notna()).astype(int)
+    away = not_near.shift(1).rolling(p["reset_days"]).sum() >= p["reset_days"]
+    hit = near & away & lo.notna()
+    return _out(s.loc[hit, "date"], ["P"] * int(hit.sum()))
+
+
+@strategy("cp_trend_break")
+def trend_break(stock: pd.DataFrame, p: dict, ctx: dict | None = None) -> pd.DataFrame:
+    """Close crosses below its `trend_days` average after at least `held_days` straight closes above it: puts
+    (long-trend break, Brock, Lakonishok & LeBaron 1992). With `calls: true`, the cross back up gives calls."""
+    s = _sorted(stock)
+    ma = s["adj_close"].rolling(p["trend_days"], min_periods=p["trend_days"]).mean()
+    above = (s["adj_close"] > ma) & ma.notna()
+    below = (s["adj_close"] < ma) & ma.notna()
+    held_up = above.astype(int).shift(1).rolling(p["held_days"]).sum() >= p["held_days"]
+    held_dn = below.astype(int).shift(1).rolling(p["held_days"]).sum() >= p["held_days"]
+    down = below & held_up
+    up = above & held_dn if p.get("calls") else down & False
+    hit = down | up
+    return _out(s.loc[hit, "date"], np.where(down[hit], "P", "C"))
+
+
+# ---------------- (b) shock move, anchored by a filing ----------------
+def _earnings_reaction_set(ctx, days: pd.DatetimeIndex) -> set:
+    earn = _earnings(ctx)
+    if earn.empty:
+        return set()
+    e = _reaction_days(earn, days)
+    return set(pd.to_datetime(e["reaction"]))
+
+
+@strategy("cp_news_shock")
+def news_shock(stock: pd.DataFrame, p: dict, ctx: dict | None = None) -> pd.DataFrame:
+    """A one-day move of at least `shock_sd` x its normal daily swing (and `min_move_pct`), with an SEC filing
+    of a listed form dated in the `filing_window_days` up to that day: follow the move. Moves that come with
+    hard news keep drifting; moves with no news tend to reverse (Chan 2003). Earnings reaction days are left to
+    d. With `require_filing: false` the move alone is enough."""
+    s = _sorted(stock)
+    ret = s["adj_close"].pct_change() * 100
+    sd = ret.shift(1).rolling(p["vol_days"], min_periods=p["vol_days"]).std()
+    big = (ret.abs() >= p["shock_sd"] * sd) & (ret.abs() >= p["min_move_pct"]) & sd.gt(0)
+    if p.get("skip_earnings_days", True):
+        rx = _earnings_reaction_set(ctx, pd.DatetimeIndex(s["date"]))
+        big &= ~s["date"].isin(rx)
+    if p.get("require_filing", True):
+        f = _filings(ctx)
+        if f.empty:
+            return _empty()
+        f = f[f["form"].isin(p["filing_forms"])]
+        filed = pd.DatetimeIndex(pd.to_datetime(f["filed"]).sort_values().unique())
+        if not len(filed):
+            return _empty()
+        win = pd.Timedelta(days=p["filing_window_days"])
+        i = filed.searchsorted(s["date"], side="right") - 1          # newest filing dated on or before the day
+        ok = pd.Series([j >= 0 and (d - filed[j]) <= win for j, d in zip(i, s["date"])], index=s.index)
+        big &= ok
+    return _out(s.loc[big, "date"], np.where(ret[big] > 0, "C", "P"))
+
+
+# ---------------- (c) emci's named setup: trend continuation ----------------
+@strategy("em_trend_continuation")
+def trend_continuation(stock: pd.DataFrame, p: dict, ctx: dict | None = None) -> pd.DataFrame:
+    """emci's "trend continuation" (PROJECT_CONTEXT section 2, Detector). In an up-trend (close above the
+    `mid_days` average, which is above the `slow_days` average and rising), a pullback that touched the
+    `fast_days` average in the last `touch_days` days, then a close above the day before's high: calls.
+    With `puts: true`, the mirror in a down-trend (bounce to the fast average, then a close below the day
+    before's low): puts. Time-series momentum (Moskowitz, Ooi & Pedersen 2012)."""
+    s = _sorted(stock)
+    fast = s["adj_close"].rolling(p["fast_days"]).mean()
+    mid = s["adj_close"].rolling(p["mid_days"]).mean()
+    slow = s["adj_close"].rolling(p["slow_days"]).mean()
+    rising, falling = mid > mid.shift(p["slope_days"]), mid < mid.shift(p["slope_days"])
+    touched_lo = (s["adj_low"] <= fast).astype(int).rolling(p["touch_days"]).max() > 0
+    touched_hi = (s["adj_high"] >= fast).astype(int).rolling(p["touch_days"]).max() > 0
+    up = (s["adj_close"] > mid) & (mid > slow) & rising & touched_lo & (s["adj_close"] > s["adj_high"].shift(1))
+    dn = (s["adj_close"] < mid) & (mid < slow) & falling & touched_hi & (s["adj_close"] < s["adj_low"].shift(1))
+    dn = dn if p.get("puts") else dn & False
+    hit = (up | dn) & ~(up | dn).shift(1, fill_value=False)       # first day only
+    return _out(s.loc[hit, "date"], np.where(up[hit], "C", "P"))
+
+
+# ---------------- (d) earnings: big move either way ----------------
+def _implied_move(chain: pd.DataFrame, und: float, after: pd.Timestamp) -> float:
+    """At-the-money call + put mid for the first expiry on or after `after`, as a share of the stock price."""
+    if chain.empty or not und or pd.isna(und):
+        return np.nan
+    c = chain[pd.to_datetime(chain["expiry"]) >= after]
+    if c.empty:
+        return np.nan
+    c = c[pd.to_datetime(c["expiry"]) == pd.to_datetime(c["expiry"]).min()]
+    mid = c["mid"] if "mid" in c and c["mid"].notna().any() else (c["bid"] + c["ask"]) / 2
+    c = c.assign(_mid=mid, _k=(c["strike"] - und).abs())
+    calls, puts = c[c["type"] == "C"], c[c["type"] == "P"]
+    if calls.empty or puts.empty:
+        return np.nan
+    k = calls.loc[calls["_k"].idxmin(), "strike"]
+    pm = puts[puts["strike"] == k]
+    if pm.empty or pd.isna(pm["_mid"].iloc[0]):
+        return np.nan
+    return float((calls.loc[calls["_k"].idxmin(), "_mid"] + pm["_mid"].iloc[0]) / und)
+
+
+@strategy("cp_earnings_vol")
+def earnings_vol(stock: pd.DataFrame, p: dict, ctx: dict | None = None) -> pd.DataFrame:
+    """`days_before` trading days before a scheduled report, when this stock's own past report-day moves
+    (average of the last `past_events`, at least `min_past_events`) are at least `move_ratio` x the move the
+    options price in (at-the-money call + put): a call AND a put (a big move either way; the Event Desk's
+    two-sided pair). Options often under-price the report move of names that jump on news (Dubinsky,
+    Johannes, Kaeck & Seeger 2019 measure the priced-in jump). Report dates are scheduled weeks ahead."""
+    earn, opts = _earnings(ctx), _options(ctx)
+    if earn.empty or opts.empty:
+        return _empty()
+    s = _sorted(stock).set_index("date")
+    days = s.index
+    rx = _reaction_days(earn, days).sort_values("reaction")
+    move = (s["adj_close"] / s["adj_close"].shift(1) - 1).abs()
+    o = opts.assign(date=pd.to_datetime(opts["date"]))
+    dates, dirs = [], []
+    for rep in sorted(pd.to_datetime(earn["report_date"]).dropna().unique()):
+        i = days.searchsorted(rep, side="left") - p["days_before"]      # scheduled date only, like e
+        if i < 1:
+            continue
+        d = days[i]
+        past = rx[rx["reaction"] < d]["reaction"].tail(p["past_events"])
+        pm = move.reindex(past).dropna()
+        if len(pm) < p["min_past_events"]:
+            continue
+        chain = o[o["date"] == d]
+        im = _implied_move(chain, float(s["close"].iloc[i]), pd.Timestamp(rep) + pd.Timedelta(days=1))
+        if pd.isna(im) or im <= 0 or pm.mean() < p["move_ratio"] * im:
+            continue
+        dates += [d, d]
+        dirs += ["C", "P"]
+    return _out(pd.Series(dates), dirs)
 
 
 def run_strategies(stock: pd.DataFrame, cfg: dict, ctx: dict | None = None) -> pd.DataFrame:

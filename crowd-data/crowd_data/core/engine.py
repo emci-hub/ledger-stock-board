@@ -19,6 +19,7 @@ from .ticket import now_iso, ticket_id, validate
 from . import guard
 from . import judge as judge_mod
 from . import risk_tiers
+from .readings import readings as setup_readings
 from .odds import usable_history
 
 RUN_SCHEMA = "crowd-signal-run/1"
@@ -35,6 +36,15 @@ def load_ticker(root: Path, ticker: str, as_of: pd.Timestamp, cfg: dict):
     earn = pd.read_parquet(ep) if ep.exists() else None
     return (stock[stock["date"] <= as_of].reset_index(drop=True),
             opts[pd.to_datetime(opts["date"]) <= as_of].reset_index(drop=True), earn)
+
+
+def load_filings(root: Path, ticker: str, as_of: pd.Timestamp) -> pd.DataFrame | None:
+    """SEC filing dates up to the run day (store/filings, from fetch_filings.py). None = never fetched."""
+    p = root / "store" / "filings" / f"{ticker}.parquet"
+    if not p.exists():
+        return None
+    f = pd.read_parquet(p)
+    return f[pd.to_datetime(f["filed"]) <= as_of].reset_index(drop=True)
 
 
 def usable_tickers(root: Path) -> pd.DataFrame:
@@ -56,8 +66,9 @@ def recent_closes(stock: pd.DataFrame, as_of, cfg: dict) -> dict:
                        for d, c in zip(s["date"], s["close"])]}
 
 
-def ticker_tickets(ticker: str, tier: str | None, stock, opts, earn, as_of, cfg, specialists, origin) -> list[dict]:
-    sig = run_strategies(stock, cfg, {"options": opts, "earnings": earn})
+def ticker_tickets(ticker: str, tier: str | None, stock, opts, earn, as_of, cfg, specialists, origin,
+                   filings=None) -> list[dict]:
+    sig = run_strategies(stock, cfg, {"options": opts, "earnings": earn, "filings": filings})
     sig = sig[pd.to_datetime(sig["date"]) == as_of] if len(sig) else sig
     if sig.empty:
         return []
@@ -67,6 +78,7 @@ def ticker_tickets(ticker: str, tier: str | None, stock, opts, earn, as_of, cfg,
     und = float(und_row.iloc[0]) if len(und_row) else None
     pers = personality(stock, opts, as_of, cfg)
     chart = recent_closes(stock, as_of, cfg)
+    trial = set(cfg["strategies"].get("trial") or [])
     out = []
     for _, s in sig.iterrows():
         for sp in specialists:
@@ -78,7 +90,8 @@ def ticker_tickets(ticker: str, tier: str | None, stock, opts, earn, as_of, cfg,
                  "created_at": now_iso(), "signal_date": str(as_of.date()), "ticker": ticker, "tier": tier,
                  "strategy": s["strategy"], "direction": s["direction"], "specialist": sp.name,
                  "model_version": S["model_version"], "underlying_close": und, "personality": pers, "chart": chart,
-                 "status": "open", "paper_only": True, "outcome": None, **fields}
+                 "status": "open", "paper_only": True, "outcome": None,
+                 "trial": s["strategy"] in trial, **fields}
             out.append(t)
     return out
 
@@ -92,18 +105,26 @@ def run_day(cfg: dict, root: Path, as_of, labels: pd.DataFrame | None = None, ti
     tiers = usable_tickers(root)
     tier_of = dict(zip(tiers["ticker"], tiers["tier"]))
     names = tickers or list(tiers["ticker"])
-    tickets, health = [], {}
+    tickets, health, checked = [], {}, {}
+    board_on = bool((S.get("ticker_board") or {}).get("enabled"))
     for tk in names:
         stock, opts, earn = load_ticker(root, tk, as_of, cfg)
         h = ticker_health(stock, opts, as_of, cfg)
         health[tk] = h
         if not h["ok"]:
             log(f"{tk}: data problem: {'; '.join(h['problems'])}")
+            if board_on:
+                checked[tk] = {"status": "data_problem", "problems": h["problems"], "setups": []}
             continue
-        ts = ticker_tickets(tk, tier_of.get(tk), stock, opts, earn, as_of, cfg, specialists, origin)
+        filings = load_filings(root, tk, as_of)
+        ts = ticker_tickets(tk, tier_of.get(tk), stock, opts, earn, as_of, cfg, specialists, origin, filings)
         tickets += ts
         if ts:
             log(f"{tk}: {len(ts)} tickets")
+        if board_on:
+            ctx = {"options": opts, "earnings": earn, "filings": filings}
+            checked[tk] = {"status": "signal" if ts else "sat_out",
+                           "setups": setup_readings(stock, ctx, as_of, cfg, {t["strategy"] for t in ts})}
     judge_mod.judge(tickets, cfg)
     tier_cuts = risk_tiers.assign(tickets, cfg, hist)
     if pause is None:
@@ -111,6 +132,10 @@ def run_day(cfg: dict, root: Path, as_of, labels: pd.DataFrame | None = None, ti
     guard.apply_pause(tickets, pause)
     if pause["paused"]:
         log("AUTO-PAUSED: " + "; ".join(pause["reasons"]))
+    for t in tickets:                       # the stock list shows which one the judge picked
+        if t["ticker"] in checked and t["judge"]["picked"]:
+            checked[t["ticker"]]["picked"] = {"call": t["call"], "strategy": t["strategy"], "specialist": t["specialist"],
+                                              "id": t["id"]}
     for t in tickets:
         errs = validate(t)
         if errs:
@@ -123,7 +148,8 @@ def run_day(cfg: dict, root: Path, as_of, labels: pd.DataFrame | None = None, ti
             "risk_tier_cuts": tier_cuts,
             "history_cases": int(len(hist)),
             "health": {"ok": not bad, "tickers_checked": len(health), "data_problems": {k: health[k]["problems"] for k in bad},
-                       "pause": {k: pause[k] for k in ("paused", "reasons", "losing_streak", "resume_after")}},
+                       "pause": {k: pause[k] for k in ("paused", "reasons", "losing_streak", "resume_after")},
+                       **({"checked": checked} if board_on else {})},
             "tickets": tickets, "updates": []}
 
 

@@ -99,7 +99,7 @@ def assign(tickets: list[dict], cfg: dict, hist: pd.DataFrame | None = None) -> 
     cuts = cutoffs(hist, cfg)
     yolo = yolo_name(cfg) is not None
     for t in tickets:
-        bet = t.get("call") in ("CALL", "PUT")
+        bet = t.get("call") in ("CALL", "PUT") and not t.get("trial")      # trial setups are never anyone's bet
         t["risk_tier"] = tier_for(t.get("odds"), cfg, cuts) if bet else None
         if yolo:
             t["yolo"] = bet                 # every CALL/PUT is also a YOLO bet, whatever its tier
@@ -115,6 +115,8 @@ def backtest(labels: pd.DataFrame, data_tiers: pd.DataFrame, cfg: dict, prior_ro
     S = settings(cfg)
     tier_of = dict(zip(data_tiers["ticker"], data_tiers["tier"]))
     lab = labels.assign(data_tier=labels["ticker"].map(tier_of))
+    trial = set(cfg["strategies"].get("trial") or [])
+    lab = lab[~lab["strategy"].isin(trial)]                      # trial setups never place a tier bet
     lab = lab[(lab["data_tier"] == "FULL") & (lab["outcome"] != "no_exit_data") & lab["return_pct"].notna()]
     train, test = time_split(lab, cfg)
     tier_names = names(cfg)

@@ -530,4 +530,13 @@
   load().catch((err) => {
     $("banners").innerHTML = `<div class="ui-banner is-bad"><span class="ui-ico">⚠️</span><div class="ui-banner-body">Signals are unavailable right now (${esc(err.message)}).</div></div>`;
   });
+
+  /* Shared with the stock list (public/signal-tickers.js): the same pick card, chart included. */
+  window.SignalCards = {
+    render(el, t, sample) {
+      el.innerHTML = card(t, sample);
+      if (t.view) { viewById.set(t.id, t.view); drawCharts(); }
+    },
+    stratName: (s) => STRATEGY[s] || s,
+  };
 })();

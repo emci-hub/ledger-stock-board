@@ -94,7 +94,10 @@ def system_prompt(cfg: dict) -> str:
         "positive offsets it in the same filing.\n"
         + (("material_negatives: list EVERY new, material negative in the filing, even when the headline is good "
             "and even if you call the tone mixed or good: " + ", ".join(settings(cfg)["negatives_list"]["kinds"]) +
-            ". Material = a typical investor would notice it on the day. Leave out costs that were already announced "
+            ". Material = a typical investor would notice it on the day. List only what is NEW in this filing: a decline "
+            "the filing calls in line with the prior outlook, a trend or plan already disclosed, or a charge announced "
+            "before is not listed; list a charge only when the filing presents it as new and significant. "
+            "Leave out costs that were already announced "
             "or reserved, routine deal expenses, a planned auditor rotation, planned exits with a named successor, "
             "and anything the filing says is unchanged. Empty list if there is none.\n") if negatives_on(cfg) else "")
         + "quote: copy at most 30 words from the text that support your label.\n"
@@ -116,8 +119,12 @@ def severity_of(tone: str, new_info: bool, cfg: dict, negatives=None) -> float:
         return np.nan
     v = (settings(cfg).get("severity_of_tone") or {}).get(tone)
     v = float(v) if v is not None else np.nan
+    NL = settings(cfg).get("negatives_list") or {}
+    fk = NL.get("floor_kinds")
+    if negatives_on(cfg) and negatives and fk is not None:      # only surprise-type kinds lift the floor
+        negatives = [k for k in negatives if k in set(fk)]
     if negatives_on(cfg) and negatives:
-        floor = float(settings(cfg)["negatives_list"]["negatives_severity"])
+        floor = float(NL["negatives_severity"])
         v = floor if not v == v or v > floor else v
     return v
 
@@ -335,6 +342,7 @@ def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame |
     if not frames:
         return pd.DataFrame()
     df = pd.concat(frames, ignore_index=True)
+    day_urls = df.groupby(["ticker", "day"])["url"].agg(lambda u: " | ".join(str(x) for x in u))
     df = df.drop_duplicates(["ticker", "day"])          # one filing day = one exam row (labels are day-level)
     s = pd.DataFrame()
     if shock_share > 0 and "shock_x" in df:
@@ -355,7 +363,8 @@ def fresh_sample(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame |
         i = text.lower().find("item ")
         j = next((m for m in range(i + 5, min(len(text), i + 400)) if text[m:m + 1].isdigit()), -1) if i >= 0 else -1
         start = i if j >= 0 else 0
-        out.append({"ticker": r.ticker, "filed": r.day, "items": r.items, "url": r.url,
+        out.append({"ticker": r.ticker, "filed": r.day, "items": r.items,
+                    "url": day_urls.get((r.ticker, r.day), r.url),   # every filing that day: the label is day-level
                     "excerpt": text[start:start + 700].strip(), "real_bad": None, "buried": None})
     return pd.DataFrame(out)
 

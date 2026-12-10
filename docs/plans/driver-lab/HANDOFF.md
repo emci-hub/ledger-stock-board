@@ -38,3 +38,9 @@
 - Exam 4: fresh seed 20261216, exclude every earlier exam sheet, same gate.
 - FALLBACK FIXED NOW: if exam 5 (one more prompt round after exam 4) still misses the gate, earnings filings (8-K 2.02) leave the bad-news class: their tone is not used, EARNINGS stays a scheduled anchor sized from prices only, and the reader is graded on non-earnings 8-Ks alone with the same gate. No exam 6 on the same question.
 - Plumbing note: text scores for NVDA AMD MSFT MU AVGO JPM XOM BAC KO LRCX are on an old rules_id; `text --rescore` (cache only) before the sheet/pilot uses them.
+
+## 2026-12-10 exam 4 result + v5 (written BEFORE exam 5, the last round before the fallback)
+- Exam 4 (180 rows, 28 bad, Sonnet v4 prompt 1ac737cd64): precision 47%, recall 93%, buried 15/16 -> NOT YET (over-flagging: 26 of 29 false alarms = routine declines / margins listed as negatives). $19.48 per 1,000.
+- v5: floor only from surprise-type kinds (`negatives_list.floor_kinds`); RESULTS_DECLINE / MARGIN_PRESSURE / KEY_PERSON_EXIT kept as info. Prompt: list only NEW negatives; charges only when new and significant.
+- Sheet now lists every filing URL of the day (labels are day-level; exam 4 had 2 days where the hand label saw only one filing).
+- Exam 5 = fresh seed; if NOT YET -> the fallback above (earnings 2.02 leave the bad-news class), no exam 6.

@@ -209,3 +209,12 @@ def test_negatives_list_dial_floors_mixed_to_bad_and_changes_prompt_id():
     assert FA.severity_of("mixed", True, c, []) != FA.severity_of("mixed", True, c, [])       # nothing listed: NaN
     assert FA.severity_of("mixed", False, c, ["CHARGE_OR_WRITEDOWN"]) != 0                     # old news stays null
     assert "material_negatives" not in FA.schema(CFG)["required"]                              # dial off: v3 unchanged
+
+
+def test_v5_floor_only_from_surprise_kinds_and_sheet_shows_all_day_filings(tmp_path):
+    c = copy.deepcopy(CFG)
+    c["driver_lab"]["filing_ai"]["negatives_list"]["enabled"] = True
+    floor = c["driver_lab"]["filing_ai"]["negatives_list"]["negatives_severity"]
+    assert FA.severity_of("mixed", True, c, ["RESULTS_DECLINE", "MARGIN_PRESSURE"]) != floor          # info only
+    assert FA.severity_of("mixed", True, c, ["RESULTS_DECLINE", "GUIDANCE_BELOW_PRIOR"]) == floor
+    assert "list only what is new" in FA.system_prompt(c).lower()

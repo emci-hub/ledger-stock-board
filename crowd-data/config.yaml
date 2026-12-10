@@ -657,6 +657,9 @@ driver_lab:
     negatives_list:               # prompt v4 (exam 3: 9 of 11 misses = bad news seen, then called 'mixed')
       enabled: false              # dial: the reader lists every material negative; any listed = at least negatives_severity
       negatives_severity: -1
+      floor_kinds: [GUIDANCE_BELOW_PRIOR, GUIDANCE_WITHDRAWN, CHARGE_OR_WRITEDOWN, MATERIAL_WEAKNESS,   # v5 (exam 4: 26 of 29
+                    LIQUIDITY_OR_DEBT_STRESS, LEGAL_OR_REGULATORY_COST, OTHER_MATERIAL]  #   false alarms = routine declines/margins);
+                                  #   RESULTS_DECLINE, MARGIN_PRESSURE, KEY_PERSON_EXIT are kept as info, never lift the floor
       kinds: [GUIDANCE_BELOW_PRIOR, GUIDANCE_WITHDRAWN, CHARGE_OR_WRITEDOWN, MATERIAL_WEAKNESS, RESULTS_DECLINE_OR_LOSS,
               LIQUIDITY_OR_DEBT_STRESS, MARGIN_PRESSURE, LEGAL_OR_REGULATORY_COST, KEY_PERSON_EXIT, OTHER_MATERIAL]
     gate:                         # exam gate (emci 2026-12-10): agreement % alone never passes

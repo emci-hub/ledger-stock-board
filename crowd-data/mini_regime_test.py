@@ -62,7 +62,7 @@ if __name__ == "__main__":
         s = pd.read_parquet(spy_path)
         spy_ret = pd.Series(s["adj_close"].astype("float64").pct_change().values * 100, index=pd.to_datetime(s["date"]))
     spec_rows, tight_rows, gaps, unexplained, per_ticker_sec, asof = [], [], [], [], [], {}
-    decay_paths = []
+    decay_paths, decay_moves = [], []
     for t, group in names:
         t0 = time.monotonic()
         sp = store / "stocks" / f"{t}.parquet"
@@ -106,6 +106,7 @@ if __name__ == "__main__":
         ev = ED.events(full["date"], earn, macro, fil, cfg)
         ev = ev[(ev["date"] >= M["start"]) & (ev["date"] <= M["end"])]
         decay_paths.append(ED.paths(t, full, ev, base, cfg))
+        decay_moves.append(ED.event_moves(t, full, ev, base, cfg))
         big = d[d["unexplained"]].assign(a=lambda x: x["ret"].abs()).nlargest(5, "a")
         unexplained += [f"{t} {r.date.date()} {r.ret:+.1f}%" for r in big.itertuples()]
         per_ticker_sec.append(time.monotonic() - t0)
@@ -113,6 +114,8 @@ if __name__ == "__main__":
     allp = pd.concat([p for p in decay_paths if len(p)], ignore_index=True) if any(len(p) for p in decay_paths) \
         else pd.DataFrame()
     decay_sum, decay_curve = ED.summarize(allp, cfg)
+    mv = [m for m in decay_moves if len(m)]
+    stack = ED.stacking(pd.concat(mv, ignore_index=True), cfg) if mv else pd.DataFrame()
     if len(decay_curve):
         decay_curve.to_csv(chart_dir / "decay_curves.csv", index=False)
     D = ED.settings(cfg)
@@ -174,6 +177,17 @@ if __name__ == "__main__":
         "",
         "Average |move| (x normal) by day around the event:",
         md_table(curve_rows, ["type"] + [f"d{k:+d}" for k in ks]),
+        "",
+        "## Stacking: when events overlap, do the moves add up or multiply?",
+        f"Company events whose Day 0s fall within {ED.settings(cfg)['stack_days']} trading days form a stack. actual = "
+        f"|move vs SPY| over the stack (x normal); sum of singles = what each event type moves when it happens alone. "
+        "median_ratio > 1 = bigger than the sum. second_event_vs_alone = the 2nd event's Day-0 move vs the same "
+        "type alone. Direction is read from each event's own Day-0 move (after the fact: description, not a signal). "
+        "Compare a stack's median_ratio with the single-event row's (moves are skewed, so a single event's own "
+        "ratio sits below 1): a stack well above the single-event ratio = the events amplify each other.",
+        md_table(stack.to_dict("records") if len(stack) else [],
+                 ["kind", "n", "n_with_baseline", "avg_actual_x_normal", "avg_sum_of_singles", "median_ratio",
+                  "share_more_than_sum", "second_event_vs_alone"]),
         "",
         "Not dateable on free data yet: product launches, index additions, deal rumours, filing deadlines that were met "
         "(only missed ones show up, as NT filings). Full curves: reports/mini_regime/decay_curves.csv.",

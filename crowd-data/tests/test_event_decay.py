@@ -53,3 +53,29 @@ def test_window_off_the_edge_is_skipped():
     frame = pd.DataFrame({"date": d, "abn": 1.0, "iv_atm": np.nan})
     ev = pd.DataFrame({"i": [2], "type": ["CPI"], "date": [d[2]], "detail": [""]})
     assert ED.paths("X", frame, ev, 1.0, CFG).empty
+
+
+def test_stacking_adds_vs_multiplies_by_hand():
+    n = 200
+    abn = np.zeros(n)
+    rows = []
+    # three single LEADER_CHANGE events moving 4x each, three single COMPANY_NEWS moving 2x each
+    for i in (10, 30, 50):
+        abn[i] = 4.0
+        rows.append((i, "LEADER_CHANGE"))
+    for i in (70, 90, 110):
+        abn[i] = 2.0
+        rows.append((i, "COMPANY_NEWS"))
+    # a stack: news on day 130 (+2) then a leader change on day 132 (+12): total 14 vs 6 expected
+    abn[130], abn[132] = 2.0, 12.0
+    rows += [(130, "COMPANY_NEWS"), (132, "LEADER_CHANGE")]
+    d = pd.bdate_range("2023-01-02", periods=n)
+    frame = pd.DataFrame({"date": d, "abn": abn})
+    ev = pd.DataFrame({"i": [r[0] for r in rows], "type": [r[1] for r in rows]})
+    ev["date"] = d[ev["i"].to_numpy()]
+    st = ED.stacking(ED.event_moves("ABC", frame, ev, 1.0, CFG), CFG).set_index("kind")
+    s = st.loc["stack, same direction"]
+    assert s["n"] == 1 and s["avg_actual_x_normal"] == 14.0 and s["avg_sum_of_singles"] == 6.0
+    assert s["median_ratio"] == pytest.approx(14 / 6, abs=0.01) and s["share_more_than_sum"] == 100
+    assert s["second_event_vs_alone"] == 3.0                         # 12x vs 4x for a leader change alone
+    assert st.loc["single event", "n"] == 6

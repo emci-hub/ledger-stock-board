@@ -149,3 +149,77 @@ def summarize(allpaths: pd.DataFrame, cfg: dict) -> tuple[pd.DataFrame, pd.DataF
                      "median_abs_car_20d": round(float(end["car"].abs().median()), 2),
                      "share_up_20d": round(float((end["car"] > 0).mean() * 100), 0) if len(end) else np.nan})
     return pd.DataFrame(rows).sort_values("events", ascending=False), curve
+
+
+# ---- stacking: do overlapping events add up, or multiply? ----
+
+def event_moves(ticker: str, frame: pd.DataFrame, ev: pd.DataFrame, baseline_move: float, cfg: dict) -> pd.DataFrame:
+    """Per event: day-0 move and the stack_move_days move, both in x-normal units (signed)."""
+    D = settings(cfg)
+    m = D["stack_move_days"]
+    abn = frame["abn"].to_numpy(dtype="float64")
+    rows = []
+    for e in ev.itertuples(index=False):
+        if e.i + m > len(abn) or not baseline_move > 0:
+            continue
+        rows.append({"ticker": ticker, "i": e.i, "type": e.type, "date": e.date,
+                     "m0": abn[e.i] / baseline_move, "move": np.nansum(abn[e.i:e.i + m]) / baseline_move,
+                     "abn_path": abn, "base": baseline_move})
+    return pd.DataFrame(rows)
+
+
+def stacking(moves: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Company events grouped into stacks (Day 0s within stack_days). Compares each stack's actual |move| with the
+    sum of what each event type moves ALONE (average over single events), split same- vs opposite-direction.
+    ratio > 1 = more than the sum (events amplify), < 1 = less (they overlap or cancel). Descriptive, n shown."""
+    D = settings(cfg)
+    if moves.empty:
+        return pd.DataFrame()
+    co = moves[~moves["type"].isin(D["macro_types"])].sort_values(["ticker", "i"]).copy()
+    macro_days = {(t, i) for t, i in moves[moves["type"].isin(D["macro_types"])][["ticker", "i"]].itertuples(index=False)}
+    stacks = []
+    for t, g in co.groupby("ticker"):
+        cur = []
+        for r in g.itertuples(index=False):
+            if cur and r.i - cur[-1].i > D["stack_days"]:
+                stacks.append(cur)
+                cur = []
+            cur.append(r)
+        if cur:
+            stacks.append(cur)
+    singles = pd.DataFrame([{"type": s[0].type, "abs_move": abs(s[0].move), "abs_m0": abs(s[0].m0)}
+                            for s in stacks if len(s) == 1])
+    alone = singles.groupby("type").mean() if len(singles) else pd.DataFrame(columns=["abs_move", "abs_m0"])
+    rows = []
+    m = D["stack_move_days"]
+    for s in stacks:
+        if len(s) == 1:
+            rows.append({"kind": "single event", "actual": abs(s[0].move), "expected": alone["abs_move"].get(s[0].type),
+                         "macro_day": (s[0].ticker, s[0].i) in macro_days})
+            continue
+        abn, base = s[0].abn_path, s[0].base
+        actual = abs(np.nansum(abn[s[0].i:s[-1].i + m]) / base)
+        exp = [alone["abs_move"].get(r.type) for r in s]
+        signs = {np.sign(r.m0) for r in s if np.isfinite(r.m0) and r.m0 != 0}
+        kind = "stack, same direction" if len(signs) == 1 else "stack, opposite directions"
+        second = abs(s[1].m0) / alone["abs_m0"].get(s[1].type) if s[1].type in alone.index and alone["abs_m0"].get(s[1].type) else np.nan
+        rows.append({"kind": kind, "actual": actual,
+                     "expected": float(np.sum(exp)) if all(x is not None and np.isfinite(x) for x in exp) else np.nan,
+                     "second_vs_alone": second, "types": "+".join(r.type for r in s)})
+    df = pd.DataFrame(rows)
+    df["ratio"] = df["actual"] / df["expected"]
+    out = []
+    for kind, g in df.groupby("kind"):
+        ok = g.dropna(subset=["ratio"])
+        out.append({"kind": kind, "n": int(len(g)), "n_with_baseline": int(len(ok)),
+                    "avg_actual_x_normal": round(float(g["actual"].mean()), 2),
+                    "avg_sum_of_singles": round(float(ok["expected"].mean()), 2) if len(ok) else np.nan,
+                    "median_ratio": round(float(ok["ratio"].median()), 2) if len(ok) else np.nan,
+                    "share_more_than_sum": round(float((ok["ratio"] > 1).mean() * 100), 0) if len(ok) else np.nan,
+                    "second_event_vs_alone": round(float(g["second_vs_alone"].median()), 2)
+                    if "second_vs_alone" in g and g["second_vs_alone"].notna().any() else np.nan})
+    sg = df[df["kind"] == "single event"]
+    for flag, g in sg.groupby(sg["macro_day"].astype(bool)):
+        out.append({"kind": "single event ON a macro day" if flag else "single event, no macro day",
+                    "n": int(len(g)), "avg_actual_x_normal": round(float(g["actual"].mean()), 2)})
+    return pd.DataFrame(out)

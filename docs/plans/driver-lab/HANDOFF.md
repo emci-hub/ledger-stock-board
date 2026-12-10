@@ -81,3 +81,15 @@
   - Dial `driver_lab.ai_race` sets the tickers, a 30% hash-locked holdout and a scope label.
   - `filing-ai-sheet --ai-race [--holdout]`.
   - Burned registry `corpus.burned` (store/corpus/burned.parquet) is auto-excluded when the corpus dial is on.
+
+## Exam 8 (AI-race, layer-aware) void (2026-12-10, finished ~20:55Z)
+- Six sheets, 540 days, only 14 graded 7 or higher (need 20).
+  - Real bad by stratum: shock 11/216, negative-keyword 1/176, random 2/148.
+  - Hand bands: 0:267, 1-2:163, 3-4:40, 5-6:56, 7-8:14, 9-10:0.
+- The AI step stopped at the first call: Anthropic credit was too low. $0 spent, no labels.
+- PSTG drops out (no CIK).
+- Text-fetch gap: about 10 earnings days have only the 8-K cover, with no Ex-99.1 (NTAP, TER, COHR, NXPI, MSFT).
+- Fixed: bare `ON` in YAML was read as True (ai_race.tickers + layers map). It is now quoted.
+- Later:
+  - `filing-ai --tickers` is ignored when `--gold-file` is given.
+  - The sampler keeps only the first filing of each day.

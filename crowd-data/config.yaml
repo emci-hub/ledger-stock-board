@@ -524,7 +524,7 @@ driver_lab:
     scope_label: "validated AI-race regime only (until the branch-out exam on general large caps passes)"
     # Universe frozen 19:3xZ 2026-12-10 BEFORE reading any of their filing text: AI compute, semis + equipment, networking,
     # servers/storage, AI power, hyperscalers/AI software, AI miners/neoclouds. Names with no 8-Ks (foreign filers) drop out.
-    tickers: [NVDA, AMD, AVGO, MU, MRVL, INTC, QCOM, AMAT, LRCX, KLAC, TXN, ADI, MCHP, ON, NXPI, MPWR, TER, ENTG, WDC, STX,
+    tickers: [NVDA, AMD, AVGO, MU, MRVL, INTC, QCOM, AMAT, LRCX, KLAC, TXN, ADI, MCHP, "ON", NXPI, MPWR, TER, ENTG, WDC, STX,
               SNPS, CDNS, ANET, CSCO, CIEN, COHR, LITE, CRDO, ALAB, DELL, HPE, SMCI, PSTG, NTAP, VRT, ETN, GEV, CEG, VST,
               TLN, MSFT, GOOGL, AMZN, META, ORCL, IBM, CRM, NOW, PLTR, ADBE, SNOW, APP, TSLA, CRWV, CORZ, IREN]
   filing_text:                    # python crowd-data/driver_lab.py text  (runs on the PC: needs SEC_USER_AGENT)
@@ -731,7 +731,7 @@ driver_lab:
           taxonomy: "new export-control rule or entity-listed customers cutting China sales; government probe or subpoena on shipments; order push-outs; guide cut"
           anchors: {"9-10": "a rule bars a large share of sales with a guide reset", "7-8": "subpoena or probe on export shipments, or a guide cut from new rules", "5-6": "digestion or order timing inside the outlook", "3-4": "rule under review, impact not quantified", "1-2": "known rule restated"}
         analog_semis:
-          tickers: [TXN, ADI, MCHP, ON, NXPI, MPWR]
+          tickers: [TXN, ADI, MCHP, "ON", NXPI, MPWR]   # "ON" quoted: YAML reads bare ON as true
           taxonomy: "inventory correction with a guide cut; distributor destocking; large customer loss; restructuring charge from falling demand"
           anchors: {"9-10": "guide cut far below the company's own range with a large charge", "7-8": "guide cut for company-specific reasons", "5-6": "cyclical softness inside the outlook", "3-4": "cautious commentary, no number", "1-2": "planned site consolidation"}
         networking:

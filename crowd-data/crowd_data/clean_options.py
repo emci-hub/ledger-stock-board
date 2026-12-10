@@ -140,3 +140,25 @@ def read_options(store_root: Path, ticker: str, cfg: dict, years: list[int] | No
     df = df.drop_duplicates(["date", "expiry", "strike", "type"], keep="first")
     df = df.drop(columns="_rank").sort_values(["date", "expiry", "strike", "type"]).reset_index(drop=True)
     return conform(df)
+
+
+def freshness(store_root: Path, tickers: list[str], max_age_days: int, today=None) -> list[dict]:
+    """Newest quote date per (ticker, source) from every options source folder, read or not.
+    STALE = older than max_age_days; MISSING = no source has the ticker."""
+    today = pd.Timestamp(today or pd.Timestamp.today().normalize())
+    rows = []
+    base = store_root / "options"
+    for t in tickers:
+        found = False
+        for src_dir in sorted(p for p in base.glob("*") if p.is_dir()) if base.exists() else []:
+            files = sorted((src_dir / t.upper()).glob("*.parquet"))
+            if not files:
+                continue
+            found = True
+            last = pd.to_datetime(pd.read_parquet(files[-1], columns=["date"])["date"]).max()
+            age = int((today - last).days)
+            rows.append({"ticker": t.upper(), "source": src_dir.name, "last": str(last.date()), "age_days": age,
+                         "status": "STALE" if age > max_age_days else "ok"})
+        if not found:
+            rows.append({"ticker": t.upper(), "source": None, "last": None, "age_days": None, "status": "MISSING"})
+    return rows

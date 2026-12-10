@@ -44,3 +44,39 @@ def check(contract: dict, underlying: float | None, cfg: dict) -> dict:
         out["tax_pct_of_premium"] = round(tax / ask * 100, 2) if ask > 0 else None
         out["tax_per_day"] = round(tax / dte, 4) if dte and dte > 0 else None
     return out
+
+
+def trader(contract: dict, underlying: float | None, cfg: dict) -> dict | None:
+    """Trader's view (dial signals.trader_ticket, default off; options-trader review rec 5). Plain math on the
+    stored quote and its IV: delta, time decay and IV sensitivity in dollars per contract, the move the price
+    implies by expiry, open interest / volume as stored, and a spread colour. Missing inputs give null outputs;
+    nothing is estimated. Returns None while the dial is off."""
+    T = (cfg.get("signals", {}).get("trader_ticket") or {})
+    if not T.get("enabled"):
+        return None
+    from ..pricing import greeks
+    L = cfg["labels"]
+    mult = L["contract_multiplier"]
+    bid, ask, strike = _num(contract.get("bid")), _num(contract.get("ask")), _num(contract.get("strike"))
+    und, dte, iv = _num(underlying), _num(contract.get("dte")), _num(contract.get("iv"))
+    kind = contract.get("type")
+    out = {"delta": None, "theta_per_day": None, "vega_per_point": None, "expected_move": None,
+           "expected_move_pct": None, "expected_low": None, "expected_high": None,
+           "open_interest": _num(contract.get("open_interest")), "volume": _num(contract.get("volume")),
+           "spread_badge": None}
+    if bid is not None and ask is not None and ask > 0 and bid >= 0 and ask >= bid:
+        sp = (ask - bid) / ((ask + bid) / 2) * 100 if ask + bid > 0 else None
+        if sp is not None:
+            out["spread_badge"] = next((b["name"] for b in T["spread_badges"] if sp <= b["max_pct"]),
+                                       T["spread_badges"][-1]["name"])
+    if None in (und, dte, iv, strike) or kind not in ("C", "P") or und <= 0 or dte <= 0 or iv <= 0:
+        return out
+    g = greeks(und, strike, dte / 365, iv, kind)
+    out["delta"] = round(float(g["delta"]), 3)
+    out["theta_per_day"] = round(float(g["theta_per_day"]) * mult, 2)
+    out["vega_per_point"] = round(float(g["vega_per_point"]) * mult, 2)
+    em = und * iv * math.sqrt(dte / 365)
+    out["expected_move"] = round(em, 2)
+    out["expected_move_pct"] = round(em / und * 100, 2)
+    out["expected_low"], out["expected_high"] = round(und - em, 2), round(und + em, 2)
+    return out

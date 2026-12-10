@@ -172,8 +172,22 @@ def fire_line(labels: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     return out.reset_index()
 
 
+def trial_settings(cfg: dict) -> dict:
+    """Every config section that can change a result (config.yaml merged with config.local.yaml), so flipping a
+    dial in config.local.yaml gives a new settings id. Sections listed in config `trial_settings`; keys in
+    `trial_settings_skip` (machine paths, push target) are left out."""
+    ts = cfg.get("trial_settings") or {}
+    skip = {tuple(k.split(".")) for k in ts.get("skip", [])}
+
+    def strip(d, prefix=()):
+        if not isinstance(d, dict):
+            return d
+        return {k: strip(v, prefix + (k,)) for k, v in d.items() if prefix + (k,) not in skip}
+    return {k: strip(cfg[k], (k,)) for k in ts.get("sections", []) if k in cfg}
+
+
 def log_trial(results: pd.DataFrame, cfg: dict, n_rows: int, path: Path) -> str:
-    settings = {k: cfg[k] for k in ("strategies", "labels", "split", "model")}
+    settings = trial_settings(cfg)
     key = hashlib.sha256(json.dumps(settings, sort_keys=True, default=str).encode()).hexdigest()[:12]
     best = results[(results["set"] == "test_FULL") & results["expectancy_pct"].notna()] \
         if "expectancy_pct" in results else pd.DataFrame()

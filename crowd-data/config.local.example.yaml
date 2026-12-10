@@ -29,3 +29,9 @@ signals:
 #   strict:
 #     overlap:
 #       enabled: true             # luck bar counts same-window trades as one bet (honest t)
+# move_model:
+#   enabled: true                 # split brain report (reports/move_model.md); slower: reads every chain day
+# signals:
+#   trader_ticket:
+#     enabled: true               # delta, time decay $/day, expected move, OI, spread colour on each pick
+# options_schema_source_priority: [lambdaclass, dolthub_options, thetadata_options]   # read the ThetaData refill

@@ -9,6 +9,8 @@
     python crowd-data/fetch.py earnings-av     (backup: Alpha Vantage, 10 tickers a day, reruns continue)
     python crowd-data/fetch.py options         (single stocks from DoltHub; run after `stocks`)
     python crowd-data/fetch.py extra           (every source listed under extra_sources in config)
+    python crowd-data/fetch.py thetadata       (free ThetaData EOD options for SPY/QQQ/IWM; Theta Terminal must be running)
+    python crowd-data/fetch.py freshness       (newest options date per ticker and source; flags STALE)
 """
 import argparse
 import sys
@@ -22,7 +24,8 @@ from crowd_data.crosscheck import (backup_reference, check_ticker, lambdaclass_r
                                    yfinance_reference)
 from crowd_data.dolthub import http_json, local_json  # noqa: E402
 from crowd_data.sources import (alphavantage_earnings, dolthub_earnings, dolthub_options, dolthub_stocks, fmp_stocks, generic, lambdaclass,  # noqa: E402
-                                twelvedata_stocks)
+                                thetadata_options, twelvedata_stocks)
+from crowd_data.clean_options import freshness  # noqa: E402
 
 import pandas as pd  # noqa: E402
 
@@ -60,7 +63,8 @@ def crosscheck(cfg, root, tickers, first=None):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("source", choices=["lambdaclass", "stocks", "stocks-fmp", "stocks-dolthub", "earnings", "earnings-av", "options", "extra"])
+    ap.add_argument("source", choices=["lambdaclass", "stocks", "stocks-fmp", "stocks-dolthub", "earnings", "earnings-av", "options", "extra",
+                                       "thetadata", "freshness"])
     ap.add_argument("--tickers", nargs="*", help="just these tickers (default: whole watch list)")
     ap.add_argument("--clone-dir", help="stocks, earnings or options: folder of your local `dolt clone` of that DoltHub "
                                         "database (post-no-preference/stocks, /earnings or /options)")
@@ -70,8 +74,16 @@ if __name__ == "__main__":
     root = data_root(cfg)
     if a.clone_dir and a.source in ("stocks", "options"):
         cfg["dolthub"]["stocks_clone_dir" if a.source == "stocks" else "options_clone_dir"] = a.clone_dir
+    if a.source == "freshness":
+        tks = a.tickers or cfg["tickers"]["etf_base"]
+        rows = freshness(root / "store", tks, cfg["freshness"]["max_age_days"])
+        for r in rows:
+            print(f"{r['status']:7} {r['ticker']:6} {r['source'] or '-':18} last {r['last']} ({r['age_days']} days)")
+        raise SystemExit(0)
     if a.source == "lambdaclass":
         out = lambdaclass.run(cfg, root, http_fetcher(cfg), a.force)
+    elif a.source == "thetadata":
+        out = thetadata_options.run(cfg, root, thetadata_options.http_csv(cfg), a.tickers)
     elif a.source == "stocks" and not a.clone_dir:
         fb = fmp_stocks.vendor(cfg, root)
         if fb is None:

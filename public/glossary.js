@@ -44,7 +44,14 @@
       conflict: { plain: "Mixed signals", tech: "Specialist conflict", tip: "Another specialist pointed the other way on the same stock today." },
       claude: { plain: "Claude-suggested setup", tech: "Claude-proposed strategy", tip: "A setup Claude picked from published research, then tested like the rest." },
       engine: { plain: "How it works out chances", tech: "Odds engine", tip: "The method that turns past cases into the chances you see." },
-      sample: { plain: "Made-up preview", tech: "Sample data", tip: "Invented numbers to show the layout. Not real results." }
+      sample: { plain: "Made-up preview", tech: "Sample data", tip: "Invented numbers to show the layout. Not real results." },
+      delta: { plain: "Moves like this many shares", tech: "Delta", tip: "Delta: how much the option moves when the stock moves $1. 0.50 means about 50 cents a share, so one contract acts like 50 shares. It's also a rough chance of finishing in profit at expiry." },
+      theta: { plain: "Costs you each day", tech: "Theta (time decay)", tip: "Theta: how much one contract loses each day if the stock doesn't move. It gets faster near the end date." },
+      vega: { plain: "If option prices cool off", tech: "Vega", tip: "Vega: what one contract gains or loses if option prices (IV) move 1 point. After earnings, IV often drops fast, and this is the hit." },
+      expectedMove: { plain: "Move the market expects", tech: "Expected move (1 standard deviation from IV)", tip: "The swing that today's option prices bake in by the end date: about 2 in 3 odds the stock finishes inside this range. If your breakeven is outside it, you need a bigger-than-expected move." },
+      openInterest: { plain: "Open bets on it", tech: "Open interest (OI)", tip: "Open interest: how many of these contracts are open right now. More = easier to get in and out at a fair price." },
+      volume: { plain: "Traded today", tech: "Option volume", tip: "How many of these contracts changed hands on the quote day." },
+      spreadBadge: { plain: "Easy to trade?", tech: "Bid-ask spread as % of mid", tip: "Green: gap under 5%, cheap to get in and out. Amber: 5-10%, it costs you. Red: over 10%, you start in a hole." }
     },
     engines: {
       counted: { plain: "Counting past look-alikes", tech: "Counted frequencies" },

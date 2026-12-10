@@ -49,8 +49,13 @@ class ExpirySpecialist(Specialist):
                     "type": k["type"], "dte": int(k["dte"]), "bid": float(k["bid"]), "ask": float(k["ask"]),
                     "iv": None if pd.isna(k.get("iv")) else float(k["iv"]),
                     "quote_date": str(pd.Timestamp(k["date"]).date()), "source": k.get("source")}
+        chk = checker.check(contract, underlying, self.cfg)
+        view = checker.trader({**contract, "open_interest": k.get("open_interest"), "volume": k.get("volume")},
+                              underlying, self.cfg)
+        if view is not None:                     # dial signals.trader_ticket: absent block = page shows nothing new
+            chk["trader"] = view
         return {"call": "CALL" if signal["direction"] == "C" else "PUT", "contract": contract,
-                "checker": checker.check(contract, underlying, self.cfg), "odds": o, "no_trade_reason": None}
+                "checker": chk, "odds": o, "no_trade_reason": None}
 
 
 @register

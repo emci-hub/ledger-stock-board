@@ -171,6 +171,7 @@
         <div class="ui-tile is-good"><small>${T("target")}</small><b>${money(k.target_value)}</b><span>option price a share (2x)</span></div>
         <div class="ui-tile is-bad"><small>${T("stop")}</small><b>${money(k.stop_value)}</b><span>option price a share</span></div>
       </div>
+      ${traderBlock(k.trader, k, t)}
       <details class="ui-details"><summary>Price quote and fine print</summary><div class="ui-details-body"><dl class="ui-kv">
         <dt>Price quote</dt><dd>buyers ${money(c.bid)} / sellers ${money(c.ask)} on ${esc(c.quote_date || NA)}</dd>
         <dt>${T("spread")}</dt><dd>${pct(k.spread_pct, 1)}</dd>
@@ -180,6 +181,27 @@
       </dl></div></details>
       ${t.status !== "open" ? `<div class="ui-meta">Status: ${esc(t.status)} ${resultText(t.outcome)}</div>` : ""}
     </article>`;
+  }
+
+  /** Trader's view (dial signals.trader_ticket on the PC): only drawn when the ticket carries the block. */
+  function traderBlock(v, k, t) {
+    if (!v) return "";
+    const BADGE = { green: ["is-good", "🟢 Easy"], amber: ["is-warn", "🟠 Costly"], red: ["is-bad", "🔴 Hard"] };
+    const b = BADGE[v.spread_badge];
+    const shares = num(v.delta) == null ? NA : `${Math.abs(num(v.delta) * 100).toFixed(0)} shares`;
+    const be = num(k.breakeven_price), lo = num(v.expected_low), hi = num(v.expected_high);
+    const reach = be == null || lo == null || hi == null ? ""
+      : (be >= lo && be <= hi ? "breakeven is inside the expected range" : "breakeven needs a bigger move than expected");
+    const count = (x) => (num(x) == null ? NA : Math.round(num(x)).toLocaleString());
+    return `<div class="ui-meta"><b>Trader's view</b></div>
+      <div class="ui-tiles is-compact">
+        <div class="ui-tile"><small>${T("expectedMove")}</small><b>±${money(v.expected_move)}</b><span>${pct(v.expected_move_pct, 1)} · ${money(v.expected_low)} to ${money(v.expected_high)}${reach ? ` · ${reach}` : ""}</span></div>
+        <div class="ui-tile"><small>${T("delta")}</small><b>${shares}</b><span>delta ${num(v.delta) == null ? NA : num(v.delta).toFixed(2)}</span></div>
+        <div class="ui-tile is-bad"><small>${T("theta")}</small><b>${money(num(v.theta_per_day) == null ? null : Math.abs(num(v.theta_per_day)))}</b><span>a day per contract if the stock sits still</span></div>
+        <div class="ui-tile"><small>${T("vega")}</small><b>${money(v.vega_per_point)}</b><span>per contract for each 1-point IV move</span></div>
+        <div class="ui-tile"><small>${T("openInterest")}</small><b>${count(v.open_interest)}</b><span>${T("volume", "traded")}: ${count(v.volume)}</span></div>
+        <div class="ui-tile"><small>${T("spreadBadge")}</small><b>${b ? `<span class="ui-pill ${b[0]}">${b[1]}</span>` : NA}</b><span>gap ${pct(k.spread_pct, 1)}</span></div>
+      </div>`;
   }
 
   function othersRows(rows) {

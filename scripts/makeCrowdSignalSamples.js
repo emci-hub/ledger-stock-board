@@ -27,6 +27,21 @@ const id = () => `sample${String(++n).padStart(14, "0")}`;
 const r2 = (v) => Math.round(v * 100) / 100;
 const r4 = (v) => Math.round(v * 10000) / 10000;
 
+// Trader's view for the preview (same math as crowd_data/core/checker.trader; made-up quotes, so made-up numbers).
+const ncdf = (x) => { const t = 1 / (1 + 0.2316419 * Math.abs(x)); const d = 0.3989423 * Math.exp(-x * x / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; };
+function trader(c, und) {
+  const T = c.dte / 365, s = c.iv, d1 = (Math.log(und / c.strike) + s * s * T / 2) / (s * Math.sqrt(T));
+  const pdf = Math.exp(-d1 * d1 / 2) / Math.sqrt(2 * Math.PI), em = und * s * Math.sqrt(T);
+  const sp = ((c.ask - c.bid) / ((c.ask + c.bid) / 2)) * 100;
+  return {
+    delta: r4(c.type === "C" ? ncdf(d1) : ncdf(d1) - 1), theta_per_day: r2((-und * pdf * s / (2 * Math.sqrt(T)) / 365) * 100),
+    vega_per_point: r2(und * pdf * Math.sqrt(T)), expected_move: r2(em), expected_move_pct: r2((em / und) * 100),
+    expected_low: r2(und - em), expected_high: r2(und + em), open_interest: 1200 + Math.round(und * 7) % 900,
+    volume: 150 + Math.round(und * 3) % 400, spread_badge: sp <= 5 ? "green" : sp <= 10 ? "amber" : "red",
+  };
+}
+
 function checker(c, und) {
   const entry = c.ask + FEE;
   const be = c.type === "C" ? c.strike + entry : c.strike - entry;
@@ -38,6 +53,7 @@ function checker(c, und) {
     breakeven_price: r4(be), move_needed_pct: r2((be / und - 1) * 100), spread_pct: r2(((c.ask - c.bid) / mid) * 100),
     intrinsic: r4(intrinsic), tax_per_share: r4(tax), tax_pct_of_premium: r2((tax / c.ask) * 100),
     tax_per_day: r4(tax / c.dte), target_value: r4(entry * TARGET), stop_value: r4(entry * STOP),
+    trader: c.iv ? trader(c, und) : null,
   };
 }
 

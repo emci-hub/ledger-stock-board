@@ -12,7 +12,7 @@ import pandas as pd  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
 from crowd_data.labels import build_dataset  # noqa: E402
 from crowd_data.train_baseline import evaluate, fire_line, log_trial, to_markdown  # noqa: E402
-from crowd_data import coach, model_suite, scoreboard  # noqa: E402
+from crowd_data import coach, model_suite, move_model, scoreboard  # noqa: E402
 from crowd_data.core import risk_tiers  # noqa: E402
 from crowd_data.core.specialists import SPECIALISTS  # noqa: E402
 from crowd_data import data_check  # noqa: E402
@@ -54,6 +54,18 @@ if __name__ == "__main__":
         (reports / "model_suite.md").write_text(model_suite.to_markdown(suite, cfg), encoding="utf-8")
         for b, v in suite.items():
             print(f"model suite {b}: {v['winner']} ({v['why']})")
+    if move_model.enabled(cfg) and len(labels):          # dial move_model: split brain, report only
+        full = list(tiers[tiers["tier"] == "FULL"]["ticker"])
+        rows = move_model.build_rows(cfg, root, full)
+        closes = {}
+        for tk in labels["ticker"].unique():
+            sp = root / "store" / "stocks" / f"{tk}.parquet"
+            if sp.exists():
+                st = pd.read_parquet(sp, columns=["date", "close"])
+                closes[tk] = st.assign(date=pd.to_datetime(st["date"])).set_index("date")["close"]
+        mm = move_model.run(rows, labels, tiers, closes, cfg)
+        (reports / "move_model.md").write_text(move_model.to_markdown(mm, cfg), encoding="utf-8")
+        print(f"split brain: {len(rows)} stock-move rows -> {reports / 'move_model.md'}")
     tier_bt = None
     if risk_tiers.settings(cfg)["enabled"] and len(labels):
         tried = results[results["set"].astype(str).str.startswith("test")] if len(results) and "set" in results else results

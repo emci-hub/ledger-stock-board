@@ -131,3 +131,17 @@ Max 8 new trials, run ONCE on the frozen universe. If none is a CANDIDATE: write
   That entry needs its own date and emci's yes, and its trials count from the counter as it stands then.
 - **Trial counter:** E2's 2 trials were registered but not spent. They are listed as WITHDRAWN, not as run.
   The PR #76 run-once guard stays in place; the `driver_lab.dip_test` dial stays off.
+
+### 2026-12-10 (Calgary, 10:00 CST): year budget, calendar pilot, AI-race weighting (emci rulings 16:51Z-16:56Z)
+- **Calendar pilot (descriptive only):** NVDA AMD MU MRVL SMCI, 2023-01-01..2023-12-31, plus the NVDA 2026-10..12 chain
+  (already lived). 2023 is SPENT as a test year for every Event Desk / Quiet lane hypothesis. The pilot reports counts,
+  calendars, draft chains, |move| sizes and failures; never a return sign, P&L or odds. Nothing it shows changes a rule;
+  anything that looks tradable is written down as a hypothesis for a later dated entry.
+- **AI-race regime:** starts 2022-11-30 (fixed before measurement). Pre-race comparison window 2021-01-01..2022-11-29
+  (already used to freeze decay windows; no new year spent). Weighting ruling: AI-race years are primary for magnitude;
+  pre-race only for mechanics (decay shape, stacking, paper vs talk) and regime-end stress, down-weighted and never
+  pooled silently.
+- **Year budget:** 2021-22 mechanics; 2023 pilot + AI-race measurement; 2024-01-01..2025-12-31 = the one-shot held-out
+  test for Event Desk and Quiet lane cells; 2026 onward = live paper. Disclosure: step 0 / Driver Lab discovery already
+  looked at 2020-01..2025-11 for NVDA AMD MSFT MU AVGO JPM XOM (descriptive), so those names are flagged as discovery
+  names in any 2024-25 result.

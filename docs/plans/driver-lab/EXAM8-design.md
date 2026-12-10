@@ -152,3 +152,14 @@ Complex Map was found in the repo. emci may swap a name before the AI run; after
 **Reporting.** Precision and recall are reported per layer, next to per class. Arm B is shown by layer as well.
 
 **Unchanged:** the bars, the tiers and the stop rule.
+
+## Amendment 5 (emci 22:31Z 2026-12-10, decision card): cap raised to 10 sheets
+
+Written after 6 graded sheets (14 real bad) and BEFORE any AI label exists on the exam 8 AI-race set. No reader output
+has been seen, so a bigger sample cannot bias the reader's score.
+
+- Sheets 7-10 use seeds 20261250-53 (20261249 is the ceiling sample) and outputs exam8ai_g/h/i/j_gold. Same draw
+  settings, burned and holdout days skipped.
+- The stop rule is otherwise unchanged: stop as soon as grade >= 7 reaches 20.
+- If 10 sheets still give fewer than 20, the exam is void and the AI run happens only as labelled diagnostics.
+- The 12-row ceiling sample stays as drawn (from sheets 1-6).

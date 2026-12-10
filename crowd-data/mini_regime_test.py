@@ -62,7 +62,7 @@ if __name__ == "__main__":
         s = pd.read_parquet(spy_path)
         spy_ret = pd.Series(s["adj_close"].astype("float64").pct_change().values * 100, index=pd.to_datetime(s["date"]))
     spec_rows, tight_rows, gaps, unexplained, per_ticker_sec, asof = [], [], [], [], [], {}
-    decay_paths, decay_moves = [], []
+    decay_paths, decay_moves, kept = [], [], {}
     for t, group in names:
         t0 = time.monotonic()
         sp = store / "stocks" / f"{t}.parquet"
@@ -107,6 +107,7 @@ if __name__ == "__main__":
         ev = ev[(ev["date"] >= M["start"]) & (ev["date"] <= M["end"])]
         decay_paths.append(ED.paths(t, full, ev, base, cfg))
         decay_moves.append(ED.event_moves(t, full, ev, base, cfg))
+        kept[t] = (group, day, opt, ev)
         big = d[d["unexplained"]].assign(a=lambda x: x["ret"].abs()).nlargest(5, "a")
         unexplained += [f"{t} {r.date.date()} {r.ret:+.1f}%" for r in big.itertuples()]
         per_ticker_sec.append(time.monotonic() - t0)
@@ -124,6 +125,18 @@ if __name__ == "__main__":
     for typ in (decay_sum["type"] if len(decay_sum) else []):
         c = decay_curve[decay_curve["type"] == typ].set_index("k")["abs_ratio"]
         curve_rows.append({"type": typ, **{f"d{k:+d}": round(float(c.get(k, np.nan)), 2) for k in ks}})
+    windows = ED.measured_windows(decay_sum, decay_curve, cfg) if len(decay_sum) else {}
+    chunk_rows, chunk_stats = [], []
+    for t, (group, day, opt, ev) in kept.items():
+        ct = ED.chunk_tags(day["date"], ev, windows, cfg)
+        chunk_rows += MR.ticker_table(t, group, day, ct, opt, smh_ret, cfg)[0]
+        inwin = ct[(ct["date"] >= M["start"]) & (ct["date"] <= M["end"])]
+        ch = ED.chunks(inwin)
+        q = ch[ch["regime"] == "QUIET"]["days"]
+        chunk_stats.append({"ticker": t, "event_chunks": int((ch["regime"] == "EVENT").sum()),
+                            "quiet_chunks": int(len(q)), "median_quiet_chunk_days": float(q.median()) if len(q) else np.nan,
+                            "longest_quiet_chunk": int(q.max()) if len(q) else 0,
+                            "pct_event_days": round(float((inwin["regime"] == "EVENT").mean() * 100), 1)})
     secs = time.monotonic() - t_all
     disk = sum(p.stat().st_size for p in chart_dir.glob("*.svg"))
     n_full = M["extrapolate_names"]
@@ -177,6 +190,18 @@ if __name__ == "__main__":
         "",
         "Average |move| (x normal) by day around the event:",
         md_table(curve_rows, ["type"] + [f"d{k:+d}" for k in ks]),
+        "",
+        "## Chunk view: event windows sized by each event type's own decay",
+        "Each event type's window = Day 0 (or the day before, if that already moves) to the day its average move is "
+        "back to normal, measured above: "
+        + ", ".join(f"{k} {a:+d}..{b:+d}" for k, (a, b) in windows.items())
+        + f". Types without enough events use {tuple(ED.settings(cfg)['chunk_fallback'])}. Measured on this same "
+        "history, so this is a description; a pass/fail test must freeze the windows from earlier years first.",
+        md_table(chunk_stats, ["ticker", "pct_event_days", "event_chunks", "quiet_chunks", "median_quiet_chunk_days",
+                               "longest_quiet_chunk"]),
+        "",
+        "Split table with these chunks:",
+        md_table(chunk_rows, cols),
         "",
         "## Stacking: when events overlap, do the moves add up or multiply?",
         f"Company events whose Day 0s fall within {ED.settings(cfg)['stack_days']} trading days form a stack. actual = "

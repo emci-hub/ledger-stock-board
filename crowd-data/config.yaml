@@ -484,6 +484,7 @@ driver_lab:
       "7.01": COMPANY_NEWS
     late_filing_forms: ["NT 10-Q", "NT 10-K", "NT 10-Q/A", "NT 10-K/A"]
     macro_types: [CPI, JOBS, FOMC]
+    chunk_fallback: [0, 3]        # chunk view: window for event types with too few events to measure their decay
     stack_days: 3                 # stacking (emci 2026-12-10): company events whose Day 0s are within this many
     stack_move_days: 3            #   trading days form one stack; its move = sum of moves vs SPY from the first
                                   #   Day 0 to the last Day 0 + stack_move_days - 1, in "x normal" units

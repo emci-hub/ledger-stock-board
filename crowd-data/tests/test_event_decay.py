@@ -81,3 +81,16 @@ def test_stacking_adds_vs_multiplies_by_hand():
     assert s["median_ratio"] == pytest.approx(14 / 6, abs=0.01) and s["share_more_than_sum"] == 100
     assert s["second_event_vs_alone"] == 3.0                         # 12x vs 4x for a leader change alone
     assert st.loc["single event", "n"] == 6
+
+
+def test_measured_windows_and_chunks():
+    summ = pd.DataFrame({"type": ["EARNINGS", "CPI", "LEADER_CHANGE"], "days_to_normal_move": [4.0, 0.0, np.nan]})
+    curve = pd.DataFrame({"type": ["EARNINGS", "EARNINGS", "CPI"], "k": [-1, 0, -1], "abs_ratio": [0.9, 3.2, 1.5]})
+    w = ED.measured_windows(summ, curve, CFG)
+    assert w == {"EARNINGS": (0, 4), "CPI": (-1, 0), "LEADER_CHANGE": tuple(CFG["driver_lab"]["decay"]["chunk_fallback"])}
+    d = pd.bdate_range("2023-01-02", periods=30)
+    ev = pd.DataFrame({"i": [10], "type": ["EARNINGS"], "date": [d[10]], "detail": [""]})
+    tags = ED.chunk_tags(d, ev, w, CFG)
+    assert list(tags.index[tags["regime"] == "EVENT"]) == [10, 11, 12, 13, 14]
+    ch = ED.chunks(tags)
+    assert list(ch["regime"]) == ["QUIET", "EVENT", "QUIET"] and list(ch["days"]) == [10, 5, 15]

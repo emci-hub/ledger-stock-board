@@ -224,3 +224,45 @@ def stacking(moves: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         out.append({"kind": "single event ON a macro day" if flag else "single event, no macro day",
                     "n": int(len(g)), "avg_actual_x_normal": round(float(g["actual"].mean()), 2)})
     return pd.DataFrame(out)
+
+
+# ---- chunk view: windows sized by each event type's own measured decay ----
+
+def measured_windows(summary: pd.DataFrame, curve: pd.DataFrame, cfg: dict) -> dict[str, tuple[int, int]]:
+    """Per event type: (start, end) in trading days around Day 0. end = measured days back to normal (0 = the day
+    itself); start = -1 when the day before already moves more than normal_ratio, else 0. Types with too few events
+    get chunk_fallback. NOTE: measured on the same history it describes, so fine for a description; any pass/fail
+    test must freeze these windows from earlier years first (pre-registration)."""
+    D = settings(cfg)
+    out = {}
+    for r in summary.itertuples(index=False):
+        c = curve[curve["type"] == r.type].set_index("k")["abs_ratio"]
+        if np.isfinite(r.days_to_normal_move):
+            pre = -1 if c.get(-1, 0) > D["normal_ratio"] else 0
+            out[r.type] = (pre, int(r.days_to_normal_move))
+        else:
+            out[r.type] = tuple(D["chunk_fallback"])
+    return out
+
+
+def chunk_tags(days, ev: pd.DataFrame, windows: dict[str, tuple[int, int]], cfg: dict) -> pd.DataFrame:
+    """EVENT/QUIET per trading day from the events' own windows. Columns date, regime, reasons."""
+    days = pd.DatetimeIndex(sorted(pd.to_datetime(pd.Series(days)).unique()))
+    reasons: list[list[str]] = [[] for _ in days]
+    fb = tuple(settings(cfg)["chunk_fallback"])
+    for e in ev.itertuples(index=False):
+        a, b = windows.get(e.type, fb)
+        for j in range(max(e.i + a, 0), min(e.i + b, len(days) - 1) + 1):
+            reasons[j].append(f"{e.type} {pd.Timestamp(e.date).date()} d{j - e.i:+d}")
+    return pd.DataFrame({"date": days, "regime": ["EVENT" if r else "QUIET" for r in reasons],
+                         "reasons": ["; ".join(r) for r in reasons]})
+
+
+def chunks(tags: pd.DataFrame) -> pd.DataFrame:
+    """Runs of consecutive same-regime days: regime, start, end, days."""
+    r = tags["regime"].to_numpy()
+    if not len(r):
+        return pd.DataFrame(columns=["regime", "start", "end", "days"])
+    brk = np.r_[0, np.flatnonzero(r[1:] != r[:-1]) + 1, len(r)]
+    return pd.DataFrame([{"regime": r[a], "start": tags["date"].iloc[a], "end": tags["date"].iloc[b - 1], "days": b - a}
+                         for a, b in zip(brk[:-1], brk[1:])])

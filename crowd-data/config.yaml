@@ -190,7 +190,10 @@ strategies:
   trial: []
   freeze:                       # dial (default off; edge-reset chunk A). On = train.py and signal_run.py stop when
     enabled: false              #   `enabled` + `trial` name a setup not in `list`: a new setup is a deliberate
-    list: []                    #   change to this list, never a quiet one (every new setup spends the luck budget).
+    list: [cp_near_52w_high, cp_capitulation, cp_post_earnings_drift, cp_pre_earnings_runup, cp_iv_spread,
+           cp_put_call_extreme, cp_near_52w_low, cp_trend_break, cp_news_shock, em_trend_continuation,
+           cp_earnings_vol]     #   change to this list, never a quiet one (every new setup spends the luck budget).
+                                #   Frozen 2026-12-10 = round 6's setups (enabled + the 5 trial setups).
   cp_near_52w_low: {lookback_days: 252, within_pct: 2.0, reset_days: 10}                  # bear mirror of b
   cp_trend_break: {trend_days: 200, held_days: 20, calls: false}                           # bear: lost the long trend
   cp_news_shock: {vol_days: 20, shock_sd: 2.5, min_move_pct: 4.0, require_filing: true, filing_window_days: 3,

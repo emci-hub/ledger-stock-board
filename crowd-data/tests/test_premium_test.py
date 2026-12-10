@@ -99,3 +99,23 @@ def test_summary_rows_bar_and_cheap_rich_split():
     md = pt.to_markdown(rows, trades, cfg)
     assert "rule 8" in md and "clears bar" in md
     assert pt.summarize(pd.DataFrame(), cfg) == []
+
+
+def test_other_expiries_and_repeated_rows_on_a_day_do_not_break_the_close():
+    """emci's round 6 run: a day's chain has the same strike+type on several expiries (and repeats), which made
+    the close lookup return many rows and crash. Only the trade's own expiry counts."""
+    cfg = on(structures=["put_spread"], short_otm_pct=5, wing_width_pct=5, entry_every_days=1)
+    s = _stock(n=10)
+    exp, other = s["date"].iloc[0] + pd.Timedelta(days=38), s["date"].iloc[0] + pd.Timedelta(days=70)
+    rows = []
+    for i, d in enumerate(s["date"]):
+        q = dict(ENTRY) if i == 0 else {(95, "P"): (0.10, 0.15), (90, "P"): (0.05, 0.10)}
+        rows += _chain(d, exp, q, dte=38 - i)
+        rows += _chain(d, exp, q, dte=38 - i)                                      # repeated rows
+        rows += _chain(d, other, {(95, "P"): (9.0, 9.5), (90, "P"): (8.0, 8.5)}, dte=70 - i)   # another expiry
+    trades = pt.ticker_trades("AAA", s, pd.DataFrame(rows), cfg)
+    fee = _fee(cfg)
+    credit = 1.00 - 0.50 - 2 * fee
+    t0 = trades.iloc[0]
+    assert t0["outcome"] == "target" and t0["credit"] == pytest.approx(credit)
+    assert t0["return_on_risk_pct"] == pytest.approx((credit - (0.15 - 0.05 + 2 * fee)) / (5 - credit) * 100)

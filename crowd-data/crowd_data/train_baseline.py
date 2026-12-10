@@ -19,10 +19,15 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .features import OPTION_FEATURES, STOCK_FEATURES
+from .features import OPTION_FEATURES, STOCK_FEATURES, feature_list
 from .split import time_split
 
-FEATURES = STOCK_FEATURES + OPTION_FEATURES
+FEATURES = STOCK_FEATURES + OPTION_FEATURES   # base set; models read feature_list(cfg)
+
+
+def X_of(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Model inputs for these rows. A feature the labels don't carry (older labels file) is all-missing."""
+    return df.reindex(columns=feature_list(cfg)).astype("float64")
 
 
 class DropEmptyColumns(BaseEstimator, TransformerMixin):
@@ -50,17 +55,44 @@ def models(seed: int) -> dict:
     }
 
 
-def metrics(returns: pd.Series) -> dict:
+def overlap_block_days(cfg: dict) -> int | None:
+    """Dial data_check.strict.overlap: block length in days when on, else None (plain t)."""
+    o = (cfg.get("data_check", {}).get("strict") or {}).get("overlap") or {}
+    return int(o["block_days"]) if o.get("enabled") else None
+
+
+def block_t(returns: pd.Series, dates: pd.Series, block_days: int) -> tuple[float | None, int]:
+    """Overlap-honest t: trades whose signal dates fall in the same block_days window share one market move,
+    so they count as one cluster. t = mean / cluster-robust standard error (CR1). Returns (t, blocks)."""
+    r = returns.dropna()
+    if len(r) < 2:
+        return None, int(len(r))
+    d = pd.to_datetime(dates.loc[r.index])
+    block = ((d - d.min()).dt.days // block_days).to_numpy()
+    sums = pd.Series(r.to_numpy() - r.mean()).groupby(block).sum()
+    g = len(sums)
+    if g < 2:
+        return None, g
+    se = float(np.sqrt((sums ** 2).sum() * g / (g - 1)) / len(r))
+    return (round(float(r.mean() / se), 2) if se > 0 else None), g
+
+
+def metrics(returns: pd.Series, dates: pd.Series | None = None, block_days: int | None = None) -> dict:
     r = returns.dropna()
     if r.empty:
-        return {"n": 0, "win_rate": None, "avg_win_pct": None, "avg_loss_pct": None, "expectancy_pct": None,
-                "std_pct": None}
+        out = {"n": 0, "win_rate": None, "avg_win_pct": None, "avg_loss_pct": None, "expectancy_pct": None,
+               "std_pct": None}
+        return {**out, "n_blocks": 0, "t_block": None} if block_days and dates is not None else out
     wins, losses = r[r > 0], r[r <= 0]
-    return {"n": int(len(r)), "win_rate": round(float((r > 0).mean()), 3),
-            "avg_win_pct": round(float(wins.mean()), 2) if len(wins) else None,
-            "avg_loss_pct": round(float(losses.mean()), 2) if len(losses) else None,
-            "expectancy_pct": round(float(r.mean()), 2),
-            "std_pct": round(float(r.std(ddof=1)), 2) if len(r) > 1 else None}
+    out = {"n": int(len(r)), "win_rate": round(float((r > 0).mean()), 3),
+           "avg_win_pct": round(float(wins.mean()), 2) if len(wins) else None,
+           "avg_loss_pct": round(float(losses.mean()), 2) if len(losses) else None,
+           "expectancy_pct": round(float(r.mean()), 2),
+           "std_pct": round(float(r.std(ddof=1)), 2) if len(r) > 1 else None}
+    if block_days and dates is not None:
+        t, g = block_t(r, dates, block_days)
+        out.update({"n_blocks": g, "t_block": t})
+    return out
 
 
 def win_loss(returns: pd.Series) -> tuple[float, float] | None:
@@ -108,25 +140,26 @@ def evaluate(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> pd.DataFra
     m = cfg["model"]
     rw = m.get("recency_weighting") or {}
     variants = [("", False)] + ([("+recency", True)] if rw.get("enabled") else [])
+    bd = overlap_block_days(cfg)
     rows = []
     for (strategy, bucket), _ in df.groupby(["strategy", "bucket"]):
         sel = lambda d: d[(d["strategy"] == strategy) & (d["bucket"] == bucket)]
         tr, te, pt = sel(full_train), sel(full_test), sel(partial_test)
         base = {"strategy": strategy, "bucket": bucket}
         for name, part in (("train_FULL", tr), ("test_FULL", te), ("test_PARTIAL", pt)):
-            rows.append({**base, "model": "all_rule_signals", "set": name, **metrics(part["return_pct"])})
+            rows.append({**base, "model": "all_rule_signals", "set": name, **metrics(part["return_pct"], part["signal_date"], bd)})
         if len(tr) < m["min_rows"] or tr["win"].nunique() < 2:
             rows.append({**base, "model": "too_thin_to_train", "set": "train_FULL", "n": len(tr)})
             continue
         for suffix, weighted in variants:
             w = recency_weights(tr["signal_date"], rw["half_life_years"]) if weighted else None
             for mname, model in models(m["random_seed"]).items():
-                _fit(model, tr[FEATURES], tr["win"], w)
+                _fit(model, X_of(tr, cfg), tr["win"], w)
                 for name, part in (("train_FULL", tr), ("test_FULL", te), ("test_PARTIAL", pt)):
                     if part.empty:
                         continue
-                    take = take_mask(model.predict_proba(part[FEATURES])[:, 1], cfg, win_loss(tr["return_pct"]))
-                    rows.append({**base, "model": mname + suffix, "set": name, **metrics(part.loc[take, "return_pct"])})
+                    take = take_mask(model.predict_proba(X_of(part, cfg))[:, 1], cfg, win_loss(tr["return_pct"]))
+                    rows.append({**base, "model": mname + suffix, "set": name, **metrics(part.loc[take, "return_pct"], part["signal_date"], bd)})
     return pd.DataFrame(rows)
 
 

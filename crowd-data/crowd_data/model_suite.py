@@ -26,7 +26,7 @@ from sklearn.model_selection import TimeSeriesSplit
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .train_baseline import FEATURES, boosting, metrics, take_mask, win_loss
+from .train_baseline import X_of, boosting, metrics, take_mask, win_loss
 
 COUNTED = ("counted", "counted_shrunk")
 
@@ -56,8 +56,8 @@ def folds(df: pd.DataFrame, cfg: dict):
         start = end
 
 
-def design(df: pd.DataFrame, strategies: list[str]) -> pd.DataFrame:
-    X = df[FEATURES].astype("float64").copy()
+def design(df: pd.DataFrame, strategies: list[str], cfg: dict) -> pd.DataFrame:
+    X = X_of(df, cfg).copy()
     for s in strategies:
         X[f"is_{s}"] = (df["strategy"] == s).astype("float64")
     X["is_call"] = (df["direction"] == "C").astype("float64")
@@ -104,7 +104,7 @@ def _model(name: str, cfg: dict):
 def _fit_predict(name: str, tr: pd.DataFrame, te: pd.DataFrame, strategies: list[str], cfg: dict) -> np.ndarray:
     s = cfg["model"]["suite"]
     m = _model(name, cfg)
-    Xtr, Xte = design(tr, strategies), design(te, strategies)
+    Xtr, Xte = design(tr, strategies, cfg), design(te, strategies, cfg)
     if s["calibrate"] and len(tr) >= s["calibration_min_rows"]:
         cal = CalibratedClassifierCV(m, method="sigmoid", cv=TimeSeriesSplit(s["calibration_splits"]), ensemble=True)
         try:

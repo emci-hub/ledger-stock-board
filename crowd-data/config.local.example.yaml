@@ -21,3 +21,11 @@ model:
 signals:
   tiers:
     enabled: true                 # High / Medium / Low risk paper bets + tier backtest
+# New dials, OFF in config.yaml until emci flips them (options-trader review, 2026-12-10):
+# features:
+#   vol_set:
+#     enabled: true               # models also learn from IV vs realized vol, IV percentile, term slope, skew, earnings
+# data_check:
+#   strict:
+#     overlap:
+#       enabled: true             # luck bar counts same-window trades as one bet (honest t)

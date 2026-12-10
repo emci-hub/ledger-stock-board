@@ -6,7 +6,7 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from .split import time_split
-from .train_baseline import FEATURES, boosting
+from .train_baseline import X_of, boosting
 
 
 def learning_curve(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> list[dict]:
@@ -24,9 +24,9 @@ def learning_curve(labels: pd.DataFrame, tiers: pd.DataFrame, cfg: dict) -> list
         if part["win"].nunique() < 2:
             continue
         m = boosting(random_state=cfg["model"]["random_seed"], max_depth=3, max_iter=200)
-        m.fit(part[FEATURES], part["win"])
+        m.fit(X_of(part, cfg), part["win"])
         out.append({"fraction": frac, "train_rows": len(part),
-                    "test_auc": round(float(roc_auc_score(te["win"], m.predict_proba(te[FEATURES])[:, 1])), 4)})
+                    "test_auc": round(float(roc_auc_score(te["win"], m.predict_proba(X_of(te, cfg))[:, 1])), 4)})
     return out
 
 
@@ -122,9 +122,15 @@ def _multiple_testing(pos: pd.DataFrame, tested: pd.DataFrame, min_n: int, alpha
     std = pos["std_pct"] if "std_pct" in pos else pd.Series(np.nan, index=pos.index)
     tstat = pos["expectancy_pct"] / (std / np.sqrt(pos["n"]))
     info.append(f"luck bar: {m} test rows tried, so an edge needs t >= {z_bonf:.2f} (plain bar {z_plain:.2f})")
+    if "t_block" in pos:            # dial data_check.strict.overlap: same-window trades count as one bet
+        tstat = pd.to_numeric(pos["t_block"], errors="coerce")
+        info.append("overlap check on: t counts trades from the same time block as one bet "
+                    "(blocks per row shown as n_blocks)")
     for (_, r), tv in zip(pos.iterrows(), tstat):
         parts = " / ".join(str(r[k]) for k in ("strategy", "bucket", "model") if k in r)
-        info.append(f"t-check: {parts}: t = {tv:.2f}" if pd.notna(tv) else f"t-check: {parts}: no spread recorded")
+        blocks = f", {int(r['n_blocks'])} independent blocks of {int(r['n'])} trades" \
+            if "n_blocks" in r and pd.notna(r.get("n_blocks")) else ""
+        info.append(f"t-check: {parts}: t = {tv:.2f}{blocks}" if pd.notna(tv) else f"t-check: {parts}: no spread recorded")
     return pos[tstat >= z_bonf], pos[(tstat >= z_plain) & ~(tstat >= z_bonf) | tstat.isna()]
 
 

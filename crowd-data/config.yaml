@@ -905,9 +905,15 @@ driver_lab:
   reader_feed:                    # python crowd-data/driver_lab.py reader-feed (app build piece 1, emci 2026-12-11)
     enabled: false                # dial: stored filing-reader labels -> store/driver_lab/events/filing_reader_feed.parquet (no AI)
     include_watch: true           # WATCH rows ride along, always labelled "soft list, not graded"
-  backfill:                       # read every cached 8-K once (emci 2026-12-11 18:05Z): own cap, separate from daily
-    total_cap_usd: 114.0          # hard cap over ALL backfill runs (reason must start 'backfill'); ~4,540 filings x $25.09/1k
-    expect_prompt_id: null        # set on the PC to the exam 10 reader version
+  event_objects:                  # unified app (emci 2026-12-11): reader labels joined to Day 0 price; counted odds. NO AI, no spend.
+    enabled: false                # dial (flipped on once the first PC run checks out)
+    min_n_odds: 30                # a cell shows up/down odds only with at least this many events that have a closed 5-day outcome
+    pool_other: OTHER
+    pools:                        # FROZEN before any result: coarse pools of the reader's `category` (8-K classes)
+      RESULTS_OUTLOOK: [GUIDANCE_CUT, EARNINGS_MISS, EARNINGS, CAPITAL_RETURN]
+      DISTRESS_AND_FUNDING: [BANKRUPTCY, FINANCING, LAYOFFS, DEAL_BROKEN]
+      ACCOUNTING_LEGAL_RISK: [ACCOUNTING_RESTATEMENT, LATE_FILING, AUDITOR_CHANGE, REGULATOR_OR_LEGAL_ACTION, LAWSUIT_SETTLEMENT, CYBER_INCIDENT, PRODUCT_RECALL, POLICY_HIT]
+      LEADERSHIP: [CEO_EXIT_SURPRISE, CEO_EXIT_PLANNED, CFO_EXIT_SURPRISE, CFO_EXIT_PLANNED, OTHER_EXEC_EXIT, DIRECTOR_CHANGE]
   daily:                          # app build piece 2: daily-list (free) and daily-ai (capped, one run per UTC day)
     enabled: false                # dial; nothing here is scheduled until emci says so
     lookback_days: 5              # 8-Ks filed this recently and not yet labelled under the current reader version

@@ -28,7 +28,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from crowd_data import filing_ai as FA  # noqa: E402
-from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT, reader_feed as RF, daily as DY, backfill as BF  # noqa: E402
+from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT, reader_feed as RF, daily as DY  # noqa: E402
 from crowd_data import dip_test as DT, news_ai as NA, policy as PO, relations as RL  # noqa: E402
 from crowd_data import mini_regime as MR  # noqa: E402
 from crowd_data.clean_options import read_options  # noqa: E402
@@ -490,10 +490,10 @@ def cmd_daily_ai(cfg, a):
     plan = FA.plan_run(cfg, data_root(cfg), names, start=start)
     critic = FA.make_critic_call(cfg) if FA.critic_on(cfg) else None
     try:
-        with BF.run_lock(data_root(cfg)):
+        with DY.run_lock(data_root(cfg)):
             out = FA.label(cfg, data_root(cfg), FA.make_call(cfg), names, None, start=start,
                            critic=critic, budget_usd=float(plan["cap_usd"]))
-    except BF.Busy as e:
+    except DY.Busy as e:
         print(f"SKIPPED: {e}; the next daily run catches up (lookback covers it).")
         return
     spent = sum(v.get("spent_usd", 0) for v in out.values())
@@ -501,24 +501,11 @@ def cmd_daily_ai(cfg, a):
     print(f"API credit spent (list price): ${spent:.2f} of daily cap ${plan['cap_usd']}")
 
 
-def cmd_backfill(cfg, a):
-    need(cfg, "driver_lab.filing_ai.enabled")
-    names = a.tickers or BF.all_tickers(data_root(cfg))
-    ok, lines, plan = BF.gate(cfg, data_root(cfg), names, a.reason, a.confirm, a.limit)
-    print("\n".join(lines))
-    if not ok:
-        sys.exit(0 if "DRY RUN" in lines[-1] else 2)
-    c = BF.ai_cfg(cfg, data_root(cfg))
-    critic = FA.make_critic_call(c) if FA.critic_on(c) else None
-    try:
-        with BF.run_lock(data_root(cfg)):
-            out = FA.label(c, data_root(cfg), FA.make_call(c), names, a.limit, critic=critic, budget_usd=float(plan["cap_usd"]))
-    except BF.Busy as e:
-        sys.exit(f"REFUSED: {e}")
-    spent = sum(v.get("spent_usd", 0) for v in out.values())
-    FA.record_run(c, data_root(cfg), a.reason, plan, spent)
-    n = sum(v["labelled"] for v in out.values())
-    print(f"backfill labelled {n} filings; API credit spent this run ${spent:.2f}; total backfill spend ${BF.spent_so_far(data_root(cfg))} of ${BF.settings(cfg)['total_cap_usd']}")
+def cmd_inventory(cfg, a):
+    """Free, read-only: what is cached, what is labelled (by version / tier / category), and why the rest is not."""
+    import json
+    from crowd_data import inventory as INV
+    print(json.dumps(INV.run(cfg, data_root(cfg)), indent=1, default=str))
 
 
 def cmd_relations(cfg, a):
@@ -963,11 +950,7 @@ if __name__ == "__main__":
     p.add_argument("--bench", default="SPY")
     sub.add_parser("tables")
     sub.add_parser("reader-feed")
-    p = sub.add_parser("backfill")
-    p.add_argument("--tickers", nargs="*")
-    p.add_argument("--limit", type=int, help="at most this many filings per ticker (pilot)")
-    p.add_argument("--reason")
-    p.add_argument("--confirm", action="store_true")
+    sub.add_parser("inventory")
     p = sub.add_parser("daily-list")
     p.add_argument("--tickers", nargs="*")
     p = sub.add_parser("daily-ai")
@@ -990,6 +973,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "daily-list": cmd_daily_list, "backfill": cmd_backfill, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "inventory": cmd_inventory, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

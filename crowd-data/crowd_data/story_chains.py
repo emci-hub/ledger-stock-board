@@ -95,8 +95,10 @@ def transitions(hits: pd.DataFrame, cfg: dict) -> dict:
         seq = g.drop_duplicates(subset=["day0", "step"])[["day0", "step"]].to_records(index=False).tolist()
         for i, (d, s) in enumerate(seq):
             for d2, s2 in seq[i + 1:]:
+                gap = (pd.Timestamp(d2) - pd.Timestamp(d)).days
+                if gap < S.get("transition_min_days", 1):
+                    continue                                   # same filing day: not a step forward in time
                 if s2 != s:
-                    gap = (pd.Timestamp(d2) - pd.Timestamp(d)).days
                     if gap <= S["transition_max_days"]:
                         pairs.append((s, s2, gap))
                     break
@@ -138,9 +140,10 @@ def summarize(objs: pd.DataFrame, keys: list[str], cfg: dict) -> list[dict]:
     return out
 
 
-def analogs(event: pd.Series, objs: pd.DataFrame, top: int = 5) -> list[dict]:
+def analogs(event: pd.Series, objs: pd.DataFrame, top: int = 5, same_era: bool = True) -> list[dict]:
     """Same role and kind at OTHER companies, earlier than this event with its 5-day outcome closed (no look-ahead)."""
     d = objs[(objs["role"] == event["role"]) & (objs["kind"] == event["kind"]) & (objs["ticker"] != event["ticker"])
+             & ((objs["era"] == event["era"]) if same_era else True)
              & objs["fwd_1_5"].notna() & (pd.to_datetime(objs["day0"]) + pd.Timedelta(days=10) < pd.Timestamp(event["day0"]))]
     d = d.sort_values("day0", ascending=False).head(top)
     return [{"ticker": r.ticker, "day0": str(pd.Timestamp(r.day0).date()), "x0": None if pd.isna(r.x0) else round(float(r.x0), 2),

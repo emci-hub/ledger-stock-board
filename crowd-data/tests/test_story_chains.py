@@ -50,3 +50,21 @@ def test_summary_honest_odds_and_analogs_no_future():
     ev = o.iloc[20]
     assert all(pd.Timestamp(a["day0"]) < pd.Timestamp(ev["day0"]) for a in SC.analogs(ev, o))
     assert all(a["ticker"] != ev["ticker"] for a in SC.analogs(ev, o))
+
+
+def test_same_day_steps_are_not_a_transition_and_settle_alone_is_not_a_verdict():
+    h = pd.DataFrame({"ticker": ["A", "A"], "accession": ["a", "b"], "day0": pd.to_datetime(["2025-01-01", "2025-01-01"]),
+                      "step": ["2_SUBPOENA", "4_CHARGES_OR_FILING"]})
+    assert SC.transitions(h, CFG)["pairs"] == 0
+    assert "5_VERDICT_OR_SETTLEMENT" not in SC.legal_steps("amounts payable to settle trade accounts and a referral to our vendors", CFG)
+    assert "5_VERDICT_OR_SETTLEMENT" in SC.legal_steps("the company entered a consent decree with the sec", CFG)
+    assert "3_REFERRAL" not in SC.legal_steps("see the referral to section 4", CFG)
+
+
+def test_analogs_stay_in_the_same_era():
+    o = pd.DataFrame({"ticker": ["A", "B", "C"], "day0": pd.to_datetime(["2025-06-02", "2023-02-01", "2020-03-02"]), "role": "CEO", "kind": "PLANNED",
+                      "era": ["ai_race", "ai_race", "pre_race"], "x0": 0.1, "fwd_1_5": 1.0})
+    ev = o.iloc[0].copy()
+    ev["day0"] = pd.Timestamp("2025-09-01")
+    got = SC.analogs(ev, o)
+    assert [a["ticker"] for a in got] == ["B"]

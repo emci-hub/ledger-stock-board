@@ -55,6 +55,16 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     monkeypatch.setattr(FT, "_read_cache", lambda r, t, acc: [("", "the chief executive officer resigned effective immediately." if acc == "x1" else "we received a subpoena.")])
     dl["story_chains"]["enabled"] = True
     dl["case_paths"]["enabled"] = True
+    dl["magnitude"]["enabled"] = True
+    dl["universe"].update({"enabled": True, "core": ["AAA", "BBB"], "show_layer_map": False})
+    dl["graph"]["enabled"] = True
+    dl["timeline_model"]["cells"]["enabled"] = True
+    dl["graph"]["min_abs_x0"] = 0.5
+    dl["graph"]["edges"] = dl["graph"]["edges"] + [{"src": "AAA", "dst": "BBB", "type": "customer", "status": "verified", "note": "t"}]
+    dl["magnitude"]["min_group"] = 3
+    (tmp_path / "store" / "shares").mkdir(parents=True)
+    for t_ in ("AAA", "BBB"):
+        (tmp_path / "store" / "shares" / f"{t_}.json").write_text('{"ticker": "%s", "facts": [{"end": "2022-03-31", "filed": "2022-05-01", "val": 5000000000}]}' % t_)
     dl["case_paths"]["sample_ticker"] = "AAA"
     dl["case_paths"]["sample_window"] = ["2022-06-01", "2026-12-31"]
     dl["good_events"]["enabled"] = False
@@ -73,3 +83,16 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     assert cp["categories"] and cp["events_with_paths"] > 0 and cp["sample"]["ticker"] == "AAA"
     assert {"12a", "12b", "12c", "12d"} <= {m["section"] for m in doc["map"]}
     assert any(e["found"] for e in cp["sample"]["events"]) or cp["sample"]["events"]
+    mg = doc["magnitude"]
+    assert mg["events"] > 0 and mg["coverage"]["size"] > 0 and "good" in mg["conditioning"]["sides"]
+    assert {"13a", "13b", "13c", "13d", "13e", "13f", "13g", "13h", "13i", "13j", "13k"} <= {m["section"] for m in doc["map"]}
+    gr = doc["graph"]
+    assert gr["version"] >= 1 and any(e["src"] == "AAA" and e["dst"] == "BBB" for e in gr["edges"])
+    assert any(e["src"] == "AAA" and e.get("lags") for e in gr["edges"])
+    assert {"14a", "14b", "14c", "14d", "14e", "14f", "14g"} <= {m["section"] for m in doc["map"]}
+    assert doc["universe"]["corrections"] and doc["hidden_tickers"] == []
+    assert len(doc["integration"]) >= 20 and any(r["linked"] for r in doc["integration"])
+    assert "quick4" in doc["timeline_model"] and {"15a", "15b", "15c"} <= {m["section"] for m in doc["map"]}
+    by = {r["factor"]: r for r in doc["integration"]}
+    assert by["Valuation (P/S, P/E)"]["rating"] == "red" and not by["Signal vs options"]["linked"]
+    assert by["Company size (market cap)"]["linked"] and by["Jumpiness (pre-event volatility)"]["linked"]

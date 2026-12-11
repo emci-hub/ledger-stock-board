@@ -956,6 +956,18 @@ driver_lab:
       filing_burst_days: 5
       novelty_days: 5
       interactions: [bad_x_fear, good_x_calm, net_x_fear, bad_x_storm, net_x_sector]
+    cells:                        # trial 4 (emci 2026-12-11 "no silos"): ONE ticker-day cell table, every factor joins into it, the model reads only from it. Frozen before any result
+      enabled: false              # dial
+      beta_days: 120
+      momentum_days: 20
+      prevol_days: 20
+      chain_horizon_sessions: 60  # a legal-ladder or leader-exit step stays 'recent' this many sessions
+      cone_hold_sessions: 5       # an event's cone median (similar CLOSED cases, same pool/tier/era, other companies) is carried this many sessions
+      features: [log_mcap, size_missing, prevol20, momentum20, beta_smh, founder_led, spill, chain_step, chain_recent, cone_p50_d5, cone_missing]
+      small_usd_b: 10             # size flag for bad_x_small = market cap under $10B (same cut as the magnitude layer)
+      layer_dummies: true         # one 0/1 column per AI Complex Map layer (unmapped = all zero)
+      interactions: [net_x_prevol, bad_x_small, spill_x_fear]   # dose x jumpiness, poison x small-cap, spillover x fear percentile
+      parked_inputs: {valuation: "needs trailing-12-month XBRL", positioning: "no free source", crowd_analyst_sentiment: "Finnhub key / forward-only collectors", signal_vs_options: "an OUTPUT of the cell odds and implied move; feeding it back would double count"}
     embargo_sessions: 20          # purge at train/test boundary and before every walk-forward quarter
     novelty_weight: 0.2           # repeat event, same ticker and pool within novelty_days
     novelty_days: 5
@@ -1050,6 +1062,85 @@ driver_lab:
       bad_min_grade: 9
       same_sign_share: 0.8        # SAME pattern only if >= this share of cases have the same sign of the day-5 move ...
       max_iqr_over_median: 1.5    # ... AND the day-5 interquartile range is at most this x |median|
+  magnitude:                      # direction + size spread conditioned on company group (emci 2026-12-11). FROZEN before any result; descriptive, paper only
+    enabled: false                # dial
+    train_end: "2024-12-31"       # buckets and group medians come from events up to here; scored on 2025+ events only
+    test_start: "2025-01-01"
+    min_test_n: 60                # fewer test events than this = YELLOW "too few", never green
+    outcome: day5_pct             # signed % vs market, day 0..5 (day20_pct shown beside it)
+    sides: {good: [good], bad: [confirmed, watch]}
+    size_buckets_usd_b: [10, 100] # small < 10B, mid 10-100B, large > 100B (market cap = SEC cover-page shares x close before Day 0)
+    prevol_days: 20               # realized vol of the market-adjusted daily move over the 20 sessions before Day 0
+    prevol_cuts: terciles_of_train   # low/mid/high; cut points taken from events up to train_end only
+    momentum_days: 20             # run-up into the event = sum of the market-adjusted move over 20 sessions before Day 0
+    beta_days: 120                # beta of the stock to SMH over 120 sessions before Day 0 (min 60)
+    group_order: [[layer, size, prevol], [layer, size], [layer], []]   # a group needs >= min_group train events, else fall back one level
+    min_group: 8
+    gate: {green_iqr_ratio: 0.75, yellow_iqr_ratio: 0.95}   # residual IQR / raw IQR on the test events: <= .75 GREEN, <= .95 YELLOW, else RED
+    related:                      # similar cases weighted by how related the companies are (frozen weights)
+      corr_days: 120
+      min_corr_days: 60
+      linked_corr: 0.6
+      w_same_layer: 1.0
+      w_linked: 0.6
+      w_graph: 0.9              # Amendment 1: a verified or SEC graph edge between the two companies (frozen before any magnitude result was read)
+      w_other: 0.25
+    spillover: {min_abs_x0: 2.0, top_links: 5, min_events: 8}   # capture = median(linked name's Day 0 x-normal move / this name's), events with |x0| >= 2
+    key_person:                   # founder-led flag, hand-mapped by Claude from general knowledge (emci may edit). Unlisted = "no"; unknown not claimed
+      founder_led: [NVDA, TSLA, META, SMCI, PLTR, DELL, APP, CRWV]
+    shares:                       # SEC companyconcept dei/EntityCommonStockSharesOutstanding, one small file per ticker, cached
+      max_per_second: 5           # under SEC's 10/s, shared declared User-Agent (SEC_USER_AGENT env)
+    exit_split: {role: CEO, kind: SURPRISE, era: ai_race}
+    parked: {valuation: "P/S and P/E need trailing-12-month revenue/earnings from XBRL (3 more concepts, quarter stitching): next round", positioning: "no free short-interest source", analyst_and_headline: "wait for the Finnhub key"}
+  universe:                       # the app shows only the AI tech complex (emci 2026-12-11). Hide only: data, pools and exam anchors stay untouched
+    enabled: false                # dial
+    core: [NVDA, TSM, AVGO, MRVL, AMD, MU, MSFT, META, GOOGL, AMZN, ORCL, ANT, CBRS]   # emci's list + names the live audit added (Anthropic and Cerebras are public)
+    show_layer_map: true          # every name in filing_ai.layers.map (tickers + tickers_ext) is shown too
+    anchors_file: calendars/universe_anchors.csv
+    corrections_file: calendars/universe_corrections.csv
+    audit_report: reports/universe_audit.json
+    sec_exchange_url: https://www.sec.gov/files/company_tickers_exchange.json   # one call: ticker, exchange, CIK, name for every SEC-listed ticker
+    audit_new_names: [ANT, CBRS, CRWV, NBIS, SPCX, SWKS, HPE]   # submissions checked for the first filing dates (IPO anchors), ~5 calls
+    rule: "every background fact carries a live source and a date, or is marked unverified; unverified facts feed nothing"
+  graph:                          # relationship graph (emci 2026-12-11). Version frozen before any measurement; a change = a new version number
+    enabled: false                # dial
+    version: 1
+    lags: [-1, 0, 1, 2, 3]        # sessions after the source event's Day 0 (-1 = the day before, anticipation)
+    min_abs_x0: 2.0               # source events: |Day 0 move| >= 2x that name's normal
+    min_events: 8                 # an edge needs 8+ source events to show numbers; 30+ for GREEN
+    green_events: 30
+    sec_edges: true               # add the 10-K links the relations step stored (customer / supplier / competitor / partner), dated by filing
+    sec_top: 60                   # at most this many SEC edges (most mentions first) among shown names
+    w_edge: 0.9                   # similar-case weight when two companies share a verified / SEC edge (between same-layer 1.0 and linked 0.6)
+    non_traded: [OPENAI, NSCALE]  # nodes with no price series (OpenAI private; Nscale filed 2026-09-18, not listed): edges kept, never measured
+    proof_pairs: [[NVDA, MU], [NVDA, ORCL], [NVDA, AVGO], [NVDA, ANT]]
+    sector_benchmark: SMH         # Amendment 2: follower moves are measured vs SPY (primary) AND vs SMH (sector-adjusted) so ordinary co-movement is not counted as spillover
+    splits: [direction, regime]   # Amendment 2: per edge, source DOWN vs UP events, and events inside vs outside a regime block (COVID, rate shock, tariff war)
+    sharp_drop_x: -3.0            # a 'sharp drop' = source Day 0 move <= -3x normal (the NVDA-crash sample)
+    move_days: {enabled: true, min_abs_x: 2.0, start: "2022-11-30"}   # Amendment 4: second source set = ANY day the source moved >= 2x its own normal vs the market (reader event or not); the reader-event set stays as the strict one
+    thin_sessions: 60             # a follower with fewer than 60 listed sessions (e.g. ANT, listed 2026-11-19) is marked thin
+    spill:                        # Amendment 2: spillover dose per follower-day = source dose x edge capture x decay (display layer on the heatmap, NOT a model input)
+      enabled: true
+      dose: {good: 1.0, bad: -1.0, scale_by_grade: true}   # dose = +-(grade/10); events without a grade count 0.5
+      decay_days: {positive: 2, negative: 5}               # priors from the timeline pre-registration (poison lingers longer than antidote)
+      horizon_days: 10
+      cap: 1.5                    # |spill| on a follower-day never exceeds this (stacking is sub-additive)
+      min_events: 8               # only edges with 8+ measured source events contribute; only sourced edges (verified, reported, 10-K), never unverified
+    edges:                        # hand-mapped. status verified/reported = sourced (used for weights); unverified = a hypothesis to measure, NOT used for weights
+      - {src: NVDA, dst: ANT, type: investor, status: verified, note: "up to $10B (2025-11-18)", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}
+      - {src: NVDA, dst: ANT, type: supplier, status: verified, note: "up to 1 GW of Grace Blackwell / Vera Rubin compute", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}
+      - {src: MSFT, dst: ANT, type: investor, status: verified, note: "up to $5B", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}
+      - {src: ANT, dst: MSFT, type: customer, status: verified, note: "$30B Azure compute commitment", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}
+      - {src: AMZN, dst: ANT, type: investor, status: reported, note: "tens of billions; cloud partner", source: "https://www.khaleejtimes.com/business/anthropic-ipo-prospectus-lays-bare-deep-dependence-on-big-tech-partners"}
+      - {src: GOOGL, dst: ANT, type: investor, status: reported, note: "tens of billions; cloud partner", source: "https://www.khaleejtimes.com/business/anthropic-ipo-prospectus-lays-bare-deep-dependence-on-big-tech-partners"}
+      - {src: NVDA, dst: NSCALE, type: investor, status: reported, note: "over $2B invested, $860M lease guarantee", source: "https://www.computing.co.uk/news/2026/datacentre/nscale-files-for-us-listing-at-35bn-dollars"}
+      - {src: NVDA, dst: MU, type: supplier, status: unverified, note: "memory for accelerators (hypothesis; the 10-K links decide)"}
+      - {src: NVDA, dst: ORCL, type: customer, status: unverified, note: "cloud buyer of GPUs (hypothesis)"}
+      - {src: NVDA, dst: AVGO, type: competitor, status: unverified, note: "custom accelerators (hypothesis)"}
+      - {src: NVDA, dst: TSM, type: supplier, status: unverified, note: "foundry (hypothesis)"}
+      - {src: NVDA, dst: AMD, type: competitor, status: unverified, note: "(hypothesis)"}
+      - {src: NVDA, dst: MSFT, type: customer, status: unverified, note: "(hypothesis)"}
+      - {src: ORCL, dst: ANT, type: customer, status: unverified, note: "the brief's circular loop: NO source links Oracle to Anthropic; excluded from weights"}
   chart_view:                     # per-ticker price chart + extra inputs already in our store (emci 2026-12-11; frozen before results)
     enabled: false                # dial (flipped on with the first PC run)
     show_days: 250                # sessions drawn per ticker

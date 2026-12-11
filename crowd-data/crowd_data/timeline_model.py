@@ -162,9 +162,10 @@ def _design(df, pool_cols, scale_pool, mu=None, sd=None, extra=()):
     return X, cols, mu, sd
 
 
-def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFrame, names: list[str] | None = None,
-        blocks: pd.DataFrame | None = None, mood: bool = False, talk: bool = False) -> dict:
-    from sklearn.linear_model import LogisticRegression, Ridge
+def build_table(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFrame, names: list[str] | None = None,
+                blocks: pd.DataFrame | None = None, cellx: dict | None = None):
+    """The ticker-day cell table: every factor is a column here and the model reads only from it. cellx[t] = per-ticker frame (date + extra
+    factor columns from day_cells) merged by date. Returns (df, block column names)."""
     S = settings(cfg)
     ds = []
     for t, (day, base) in frames.items():
@@ -175,9 +176,11 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
         d = dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg, cfg, aux[t][1],
                     {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3] if len(aux[t]) > 3 else None, "filed": aux[t][4] if len(aux[t]) > 4 else None})
         if len(d):
+            if cellx and t in cellx:
+                d = d.merge(cellx[t], on="date", how="left")
             ds.append(d)
     if not ds:
-        return {"rating": "red", "why": "no rows to model", "n_train": 0, "n_test": 0}
+        return pd.DataFrame(), []
     df = pd.concat(ds, ignore_index=True)
     df = df[df["date"] >= pd.Timestamp(S["train_start"])].reset_index(drop=True)
     blk_cols = []
@@ -190,6 +193,44 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
     df["_fear"] = np.where(df["iv_missing"] == 0, df["iv_pct"], 0.5)
     for k, f in INTER.items():
         df[k] = f(df)
+    return df, blk_cols
+
+
+def prepare_cells(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Fill the cell-table factor columns for the model: raw values stay NaN in the table; here missing = 0 with its flag, layer dummies, frozen interactions."""
+    C4 = settings(cfg)["cells"]
+    d = df.copy()
+    for c in ("log_mcap", "prevol20", "momentum20", "beta_smh", "spill", "chain_step", "chain_recent", "cone_p50_d5"):
+        if c not in d:
+            d[c] = np.nan
+    d["size_missing"] = d["log_mcap"].isna().astype(float)
+    d["cone_missing"] = d["cone_p50_d5"].isna().astype(float)
+    for c, lo, hi in (("log_mcap", 0, 10), ("prevol20", 0, 20), ("momentum20", -60, 60), ("beta_smh", -3, 5), ("spill", -3, 3), ("cone_p50_d5", -30, 30)):
+        d[c] = d[c].fillna(0.0).clip(lo, hi)
+    d["chain_step"] = d["chain_step"].fillna(0.0)
+    d["chain_recent"] = d["chain_recent"].fillna(float(C4["chain_horizon_sessions"])).clip(0, C4["chain_horizon_sessions"])
+    d["founder_led"] = d["founder_led"].fillna(0.0) if "founder_led" in d else 0.0
+    if C4.get("layer_dummies") and "layer" in d:
+        for L in sorted(x for x in d["layer"].dropna().unique() if x != "unavailable"):
+            d[f"layer_{L}"] = (d["layer"] == L).astype(float)
+    d["net_x_prevol"] = d["net_dose"] * d["prevol20"]
+    d["bad_x_small"] = d["bad_p"] * ((d["size_missing"] == 0) & (d["log_mcap"] < np.log10(settings(cfg)["cells"].get("small_usd_b", 10)))).astype(float)
+    d["spill_x_fear"] = d["spill"] * d["_fear"]
+    return d
+
+
+def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFrame, names: list[str] | None = None,
+        blocks: pd.DataFrame | None = None, mood: bool = False, talk: bool = False, use_cells: bool = False, cellx: dict | None = None) -> dict:
+    from sklearn.linear_model import LogisticRegression, Ridge
+    S = settings(cfg)
+    df, blk_cols = build_table(cfg, frames, aux, objs, reg, names, blocks, cellx)
+    if df.empty:
+        return {"rating": "red", "why": "no rows to model", "n_train": 0, "n_test": 0}
+    cell_cols = []
+    if use_cells and "log_mcap" in df:
+        C4 = S["cells"]
+        df = prepare_cells(df, cfg)
+        cell_cols = [c for c in C4["features"] if c in df] + [c for c in df.columns if c.startswith("layer_")] + [k for k in C4["interactions"] if k in df]
     cover = {"fear_iv_percentile": float((df["iv_missing"] == 0).mean()), "put_call_ratio": float((df["pcr_missing"] == 0).mean()),
              "iv_runup_into_anchor": float((df["iv_runup_missing"] == 0).mean()), "abnormal_volume": float(df["vol_have"].mean()),
              "filing_bursts": float(df["fil_have"].mean()), "sector_mood": float(df["semis_up"].ne(0.5).mean()),
@@ -216,6 +257,8 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
         used_cov.update(extra)
         if mood:
             extra = extra + (TALK if talk else []) + MOOD + [k for k in settings(cfg)["mood"]["interactions"]] + (["storm"] if tr["storm"].sum() >= RB_min else [])
+        if use_cells:
+            extra = extra + (TALK if talk else []) + MOOD + [k for k in settings(cfg)["mood"]["interactions"]] + (["storm"] if tr["storm"].sum() >= RB_min else []) + cell_cols
         Xtr, cols, mu, sd = _design(tr, pool_cols, scale_pool, extra=extra)
         ytr = (tr["y"] > 0).astype(int).to_numpy()
         clf = LogisticRegression(C=S["C"], max_iter=500).fit(Xtr, ytr)
@@ -297,5 +340,5 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
             "tickers": int(df["ticker"].nunique()), "log_loss": {k: round(v, 4) for k, v in ll.items()}, "brier": {k: round(v, 4) for k, v in br.items()},
             "confident_days": n_conf, "confident_hit_rate": None if not n_conf else round(hits / n_conf, 3),
             "confident_band": None if not n_conf or not np.isfinite(lo) else [round(float(lo), 3), round(float(hi), 3)],
-            "vs_counted_odds_ci": [round(d_lo, 4), round(d_hi, 4)], "trial": 3 if talk else (2 if mood else 1), "mood_coverage": {k: round(v, 3) for k, v in cover.items()}, "regime_views": views, "block_covariates_used": sorted(used_cov),
+            "vs_counted_odds_ci": [round(d_lo, 4), round(d_hi, 4)], "trial": 4 if use_cells else (3 if talk else (2 if mood else 1)), "mood_coverage": {k: round(v, 3) for k, v in cover.items()}, "regime_views": views, "block_covariates_used": sorted(used_cov),
             "size_mae_x": {k: round(v, 3) for k, v in mae.items()}, "latest": lat}

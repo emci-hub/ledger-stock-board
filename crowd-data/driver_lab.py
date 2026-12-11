@@ -657,7 +657,7 @@ def cmd_event_objects(cfg, a):
                 print(f"REGIME VIEWS {k}: " + "; ".join(f"{n} {w.get('days')} days {w.get('log_loss', w.get('note'))}" for n, w in v["regime_views"].items()))
             print(f"TIMELINE MODEL {k} {v['rating'].upper()}: {v['why']} | n_train {v['n_train']} n_test {v['n_test']} | log loss {v.get('log_loss')}")
     story = {}
-    exo, ex = pd.DataFrame(), None
+    exo, ex, lh = pd.DataFrame(), None, pd.DataFrame()
     if aux and (cfg["driver_lab"].get("story_chains") or {}).get("enabled"):
         from crowd_data import story_chains as SC, filing_text as FT
         SS = SC.settings(cfg)
@@ -740,6 +740,103 @@ def cmd_event_objects(cfg, a):
                 sample["paper_call"] = {"call": call_, "reasons": why_, "event_day0": str(pd.Timestamp(e_["day0"]).date()), "note": "display only, not logged to the ticket ledger"}
         case = {"categories": cats, "sample": sample, "proof": CP.proof(paths, exit_paths, cfg), "events_with_paths": int(len(paths)), "cones": cones}
         print(f"CASE PATHS {len(paths)} event paths, {len(cats)} category cells, {cones} cones, proof: {case['proof'].get('verdict', case['proof'].get('status'))}")
+    uni, gr, hidden = {}, {}, []
+    spill_ = {}
+    if (cfg["driver_lab"].get("universe") or {}).get("enabled"):
+        from crowd_data import universe as UNI
+        uni = UNI.table(cfg, root, sorted(UNI.shown(cfg)))
+        an_ = UNI.anchors(cfg)
+        last_ = pd.Timestamp(calgary()[:10])
+        for t_, ch_ in charts.items():
+            if not ch_:
+                continue
+            first_ = pd.Timestamp(ch_["dates"][0])
+            for r_ in an_[an_["ticker"] == t_].itertuples():
+                if first_ <= r_.date <= last_ + pd.Timedelta(days=60):
+                    ch_.setdefault("anchors", []).append({"date": str(r_.date.date()), "kind": "listing", "upcoming": bool(r_.date > last_), "name": f"{r_.kind}: {r_.detail}", "status": r_.status})
+    edge_pairs_ = None
+    if aux and (cfg["driver_lab"].get("graph") or {}).get("enabled"):
+        from crowd_data import graph as GR, relations as RL2
+        keep_ = UNI.shown(cfg) if uni else set(frames)
+        edges_ = GR.all_edges(cfg, RL2.read_relations(root), keep_)
+        snap_ = GR.snapshot(root, cfg, edges_)
+        gframes_ = dict(frames)
+        for e_ in edges_:                                  # followers with a price file but no labelled events (e.g. ANT, CBRS) still get measured
+            for t_ in (e_["src"], e_["dst"]):
+                sp_ = store / "stocks" / f"{t_}.parquet"
+                if t_ not in gframes_ and sp_.exists():
+                    d_ = MR.daily_frame(pd.read_parquet(sp_), cfg)
+                    d_["abn"] = d_["ret"] - d_["date"].map(bench)
+                    gframes_[t_] = (d_, float(d_["abn"].abs().mean()))
+        smh_g = _rets(store, cfg["driver_lab"]["graph"]["sector_benchmark"])
+        block_days_ = set(pd.to_datetime(blocks_df.loc[blocks_df.drop(columns="date").gt(0).any(axis=1), "date"])) if blocks_df is not None and len(blocks_df) else None
+        measured_ = [GR.measure_edge(e_, objs, gframes_, cfg, smh_g, block_days_) for e_ in edges_]
+        spill_ = GR.spill_series(objs, gframes_, measured_, cfg)
+        for t_, ch_ in charts.items():
+            if ch_ and t_ in spill_:
+                ss_ = spill_[t_].reindex(pd.to_datetime(ch_["dates"]))
+                ch_["spill"] = [None if pd.isna(x) else round(float(x), 3) for x in ss_]
+        edge_pairs_ = GR.edge_pairs(edges_)
+        gr = {"version": snap_["version"], "hash": snap_["hash"], "edges": measured_, "non_traded": cfg["driver_lab"]["graph"]["non_traded"],
+              "proof": list({(m_["src"], m_["dst"]): m_ for m_ in reversed(measured_) if [m_["src"], m_["dst"]] in cfg["driver_lab"]["graph"]["proof_pairs"]}.values()),
+              "spill_followers": sorted(spill_),
+              "propagation": GR.propagation_latest(objs, gframes_, [e_ for e_ in edges_ if e_["status"] != "unverified" or True], cfg),
+              "counts": {st_: sum(1 for e_ in edges_ if e_["status"] == st_) for st_ in ("verified", "reported", "sec_10k", "unverified")}}
+        print(f"GRAPH v{gr['version']} {len(edges_)} edges {gr['counts']}, measured {sum(1 for m_ in measured_ if m_.get('lags'))}")
+    mag = {}
+    if case and (cfg["driver_lab"].get("magnitude") or {}).get("enabled"):
+        from crowd_data import magnitude as MG
+        smh_m = _rets(store, "SMH")
+        feat = MG.features(paths, frames, smh_m, root, cfg)
+        efeat = MG.features(exit_paths, frames, smh_m, root, cfg) if len(exit_paths) else pd.DataFrame()
+        wide = MG.wide_abn_frame(frames)
+        cond = MG.conditioning_test(feat, cfg)
+        rel = 0
+        for t_, ch_ in charts.items():
+            cn_ = (ch_ or {}).get("cone")
+            if not cn_ or not cn_.get("event"):
+                continue
+            ev_ = objs[(objs["ticker"] == t_) & (objs["day0"] == pd.Timestamp(cn_["event"]["day0"])) & (objs["category"] == cn_["event"]["category"])]
+            if ev_.empty:
+                continue
+            rc_ = MG.related_cone(paths, feat, ev_.iloc[0].to_dict(), wide, cfg, edge_pairs_)
+            if rc_:
+                cn_["related"] = rc_
+                rel += 1
+        mag = {"conditioning": cond, "groups": MG.group_table(feat, cfg), "capture": MG.capture_table(objs, frames, wide, cfg),
+               "exit_split": MG.exit_split(efeat, cfg) if len(efeat) else {"n": 0, "status": "too few exits"},
+               "coverage": {k: round(float(feat[c].notna().mean()), 3) for k, c in (("size", "mcap_usd_b"), ("pre_vol", "pre_vol20"), ("momentum", "momentum20"), ("beta", "beta_smh"))} | {"layer": round(float((feat["layer"] != "unavailable").mean()), 3)},
+               "related_cones": rel, "parked": cfg["driver_lab"]["magnitude"]["parked"], "events": int(len(feat))}
+        print("MAGNITUDE " + "; ".join(f"{k} {v.get('rating', '?').upper()} {v.get('why', '')}" for k, v in cond["sides"].items()) + f" | coverage {mag['coverage']} | related cones {rel}")
+    integration = []
+    if aux and tmodel and case and ((cfg["driver_lab"].get("timeline_model") or {}).get("cells") or {}).get("enabled"):
+        from crowd_data import day_cells as DC, timeline_model as TM4
+        T4 = TM4.settings(cfg)
+        smh_c = _rets(store, "SMH")
+        chain_ = DC.chain_table(lh, ex)
+        cone_ = DC.cone_medians(paths, cfg)
+        cellx = {t_: DC.extras(t_, frames[t_][0], cfg, root, smh_c, spill_.get(t_), chain_, cone_) for t_ in frames if t_ in aux}
+        blk_ = blocks_df if len(blocks_df) else None
+        q4 = TM4.run(cfg, frames, aux, objs, reg_df, names=T4["names"], blocks=blk_, mood=True, talk=True, use_cells=True, cellx=cellx)
+        base2_ = tmodel.get("quick2")
+        if base2_ and q4["rating"] != "red" and q4["log_loss"]["model"] >= base2_["log_loss"]["model"]:
+            q4["rating"], q4["why"] = "red", "does not beat trial 2 on the same rows (" + q4["why"] + ")"
+        tmodel["quick4"] = q4
+        if q4["rating"] != "red":
+            f4 = TM4.run(cfg, frames, aux, objs, reg_df, blocks=blk_, mood=True, talk=True, use_cells=True, cellx=cellx)
+            if f4["rating"] != "red" and tmodel.get("full2") and f4["log_loss"]["model"] >= tmodel["full2"]["log_loss"]["model"]:
+                f4["rating"], f4["why"] = "red", "does not beat trial 2 on the same rows (" + f4["why"] + ")"
+            tmodel["full4"] = f4
+        else:
+            tmodel["full4"] = {"rating": "red", "why": "quick test RED, full run parked (pre-registered)", "n_train": 0, "n_test": 0, "parked": True}
+        raw_, _bc = TM4.build_table(cfg, frames, aux, objs, reg_df, None, blk_, cellx)
+        if uni:
+            raw_ = raw_[raw_["ticker"].isin(UNI.shown(cfg))]
+        prep_ = TM4.prepare_cells(raw_, cfg)
+        inputs_ = set(TM4.OTHER) | set(TM4.MOOD) | set(TM4.TALK) | set(T4["mood"]["interactions"]) | {"good_p", "bad_p", "net_dose", "storm"} | \
+            set(c for c in prep_.columns if c in T4["cells"]["features"] or c.startswith("layer_") or c in T4["cells"]["interactions"])
+        integration = DC.audit(raw_, inputs_, cfg)
+        print("INTEGRATION " + "; ".join(f"{r_['factor']} {'linked' if r_['linked'] else 'NOT linked'} {r_['coverage']:.0%} {r_['rating'].upper()}" for r_ in integration))
     patterns = CH.pattern_table(objs, frames, cfg, EO.settings(cfg)["min_n_odds"]) if aux else []
     section_map = []
     if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
@@ -751,11 +848,12 @@ def cmd_event_objects(cfg, a):
         if tmodel:
             for k, name in (("quick", "Timeline model, quick test on NVDA/AMD/SMCI"), ("full", "Timeline model, all AI-race tickers"),
                             ("quick2", "Trial 2 (emotion layer), quick test on NVDA/AMD/SMCI"), ("full2", "Trial 2 (emotion layer), all AI-race tickers"),
-                            ("quick3", "Trial 3 (talk + analyst layer), quick test on NVDA/AMD/SMCI")):
+                            ("quick3", "Trial 3 (talk + analyst layer), quick test on NVDA/AMD/SMCI"),
+                            ("quick4", "Trial 4 (one unified cell table: every factor), quick test on NVDA/AMD/SMCI"), ("full4", "Trial 4 (one unified cell table), all AI-race tickers")):
                 if k not in tmodel:
                     continue
                 v = tmodel[k]
-                section_map.append({"section": {"quick": "8a", "full": "8b", "quick2": "9a", "full2": "9b", "quick3": "10g"}[k], "name": name + " (paper only, never default)", "rating": v["rating"],
+                section_map.append({"section": {"quick": "8a", "full": "8b", "quick2": "9a", "full2": "9b", "quick3": "10g", "quick4": "15a", "full4": "15b"}[k], "name": name + " (paper only, never default)", "rating": v["rating"],
                                     "why": f"{v['why']}. Test log loss {v.get('log_loss')}, confident-day hit rate {v.get('confident_hit_rate')} on {v.get('confident_days')} days",
                                     "numbers": {"n_train": v["n_train"], "n_test": v["n_test"]}})
         if tmodel and (cfg["driver_lab"].get("regime_blocks") or {}).get("enabled"):
@@ -867,6 +965,69 @@ def cmd_event_objects(cfg, a):
             section_map.append({"section": "12d", "name": "Small-sample proof: CEO surprise exits + one good + one bad event, same pattern or wide spread?",
                                 "rating": "yellow" if pr_.get("status") == "ok" and pr_.get("exit_cases", 0) >= 3 else "red",
                                 "why": pr_.get("verdict", pr_.get("status", "no cases")) + f" ({pr_.get('exit_cases', 0)} exit cases; never more than yellow at this sample size)", "numbers": {"exit_cases": pr_.get("exit_cases", 0)}})
+        if mag:
+            cv_ = mag["coverage"]
+            rg = lambda c, g=0.8, y=0.3: "green" if c >= g else ("yellow" if c >= y else "red")
+            section_map += [
+                {"section": "13a", "name": "Company layer (AI Complex Map) on each event", "rating": rg(cv_["layer"]), "why": f"{cv_['layer']:.0%} of events have a layer; layers are hand-mapped", "numbers": {"coverage": cv_["layer"]}},
+                {"section": "13b", "name": "Company size: market cap (SEC cover-page shares x close)", "rating": "yellow" if cv_["size"] >= 0.3 else "red",
+                 "why": f"{cv_['size']:.0%} of events have a size; shares are the filed cover-page count and prices are adjusted, so size is a close estimate (never green)" if cv_["size"] else "no share counts stored yet: run `shares-fetch` (SEC, 5/s)", "numbers": {"coverage": cv_["size"]}},
+                {"section": "13c", "name": "Pre-event volatility, run-up and beta to SMH", "rating": rg(min(cv_["pre_vol"], cv_["momentum"], cv_["beta"])), "why": f"pre-vol {cv_['pre_vol']:.0%}, run-up {cv_['momentum']:.0%}, beta {cv_['beta']:.0%} of events (stored prices)", "numbers": cv_},
+                {"section": "13d", "name": "Founder-led flag (hand-mapped, editable in config)", "rating": "yellow", "why": "hand-mapped by Claude for 8 names, unlisted = no; not verified against a source", "numbers": {}}]
+            for side, k in (("good", "13e"), ("bad", "13f")):
+                v = mag["conditioning"]["sides"].get(side, {})
+                section_map.append({"section": k, "name": f"Magnitude spread after conditioning on layer x size x pre-vol ({side} side, test 2025+)", "rating": v.get("rating", "red"),
+                                    "why": f"{v.get('why', 'no result')}; direction hit {v.get('direction_hit')} band {v.get('direction_band')}; raw IQR {v.get('iqr_raw')} vs after {v.get('iqr_after')} on {v.get('n_test')} test events (train {v.get('n_train')})",
+                                    "numbers": {k_: v.get(k_) for k_ in ("n_train", "n_test", "ratio")}})
+            es = mag["exit_split"]
+            section_map.append({"section": "13g", "name": "CEO surprise exits: spread before vs after conditioning (descriptive)", "rating": "yellow" if es.get("status") == "ok" else "red",
+                                "why": (f"{es['n']} exits, day-5 IQR {es['iqr_raw']} before vs {es['iqr_after']} after (ratio {es['ratio']}); too few for a train/test split" if es.get("status") == "ok" else "too few exits"), "numbers": {"n": es.get("n")}})
+            section_map.append({"section": "13h", "name": "Relatedness-weighted similar cases (cone) and spillover capture per linked name", "rating": "yellow" if mag["related_cones"] or mag["capture"] else "red",
+                                "why": f"{mag['related_cones']} cones weighted by relatedness; capture rates for {len(mag['capture'])} tickers (pairs with 8+ events)", "numbers": {"cones": mag["related_cones"], "capture_tickers": len(mag["capture"])}})
+            section_map += [{"section": "13i", "name": "Valuation (P/S, P/E)", "rating": "red", "why": mag["parked"]["valuation"], "numbers": {}},
+                            {"section": "13j", "name": "Positioning (short interest)", "rating": "red", "why": mag["parked"]["positioning"], "numbers": {}},
+                            {"section": "13k", "name": "Analyst and headline emotion", "rating": "red", "why": mag["parked"]["analyst_and_headline"], "numbers": {}}]
+        if uni:
+            cor_ = uni["corrections"]
+            nver_ = sum(1 for c_ in cor_ if c_["status"] == "verified")
+            section_map.append({"section": "14a", "name": "Live-source audit of the universe (corrections table: old belief, verified fact, source, date)",
+                                "rating": "green" if uni.get("audit") and not uni["audit_issues"] and nver_ else "yellow",
+                                "why": f"{len(cor_)} corrections ({nver_} verified, {sum(1 for c_ in cor_ if c_['status'] == 'reported')} reported, {uni['unverified']} unverified and unused); SEC ticker/exchange check " +
+                                       (f"ran {uni['audit']['made'][:10]}: {len(uni['audit_issues'])} names not in the SEC list" if uni.get("audit") else "has not run on this machine (`universe-audit`)"),
+                                "numbers": {"corrections": len(cor_), "unverified": uni["unverified"]}})
+            an2_ = uni["anchors"]
+            section_map.append({"section": "14b", "name": "Listing, lock-up and index anchors drawn on the charts (each with a source and date)", "rating": "yellow" if an2_ else "red",
+                                "why": f"{len(an2_)} anchors ({sum(1 for a_ in an2_ if a_['status'] == 'verified')} verified, {sum(1 for a_ in an2_ if a_['status'] == 'reported')} reported); lock-up dates come from a site citing the prospectus until EDGAR confirms",
+                                "numbers": {"anchors": len(an2_)}})
+            section_map.append({"section": "14c", "name": "Universe cut: only the AI tech complex is shown", "rating": "green",
+                                "why": f"{len(UNI.shown(cfg))} names shown; hidden from the page: {', '.join(hidden) if hidden else 'none'} (data and exam anchors kept)", "numbers": {"hidden": len(hidden)}})
+        if gr:
+            has_ = lambda m_: bool(m_.get("lags")) or bool((m_.get("by_move_days") or {}).get("lags"))
+            ms_ = [m_ for m_ in gr["edges"] if has_(m_)]
+            gr_n = sum(1 for m_ in ms_ if m_.get("rating") == "green" or (m_.get("by_move_days") or {}).get("rating") == "green")
+            gr_b = sum(1 for m_ in ms_ if (m_.get("rating") == "green" and m_.get("beyond_sector")) or ((m_.get("by_move_days") or {}).get("rating") == "green" and (m_.get("by_move_days") or {}).get("beyond_sector")))
+            section_map.append({"section": "14d", "name": f"Relationship graph v{gr['version']} (money, customer, supplier, investor, competitor edges)", "rating": "yellow",
+                                "why": f"{len(gr['edges'])} edges: {gr['counts']}; Oracle-Anthropic has no source and is unverified; Anthropic is a traded node (ANT, listed 2026-11-19), OpenAI and Nscale are non-traded", "numbers": gr["counts"]})
+            section_map.append({"section": "14e", "name": "Edge spillover measured from price history (direction, size, lag; reader-event days and any big-move day)", "rating": "green" if gr_b else ("yellow" if ms_ else "red"),
+                                "why": f"{len(ms_)} of {len(gr['edges'])} edges have 8+ source days; {gr_n} are green against the market, but only {gr_b} still move WITH the source after removing the chip sector (SMH): the rest is shared sector movement, not an edge-specific link",
+                                "numbers": {"measured": len(ms_), "green_vs_market": gr_n, "green_beyond_sector": gr_b}})
+            pf_ = gr["proof"]
+            def _pf(m_):
+                mv_ = m_.get("by_move_days") or {}
+                sd_ = (mv_.get("splits") or {}).get("source_sharp_drop") or {}
+                l0_ = next((l for l in (mv_.get("lags") or []) if l["lag"] == 0), {})
+                return (f"{m_['dst']}: " + (f"{mv_['n']} big-move days, lag 0 {l0_.get('median_pct_with_source')}% with the source, same direction {l0_.get('same_dir_share')} band {l0_.get('band')}, sign {mv_.get('sign')}; "
+                                            f"sharp drops n={sd_.get('n', 0)}" if mv_.get("lags") else (mv_.get("why") or m_.get("why") or "n/a")) + (" [thin history]" if m_.get("thin_history") else ""))
+            section_map.append({"section": "14f", "name": "NVDA event spillover to MU, ORCL, AVGO, ANT (direction, %, lag, counts, bands)", "rating": "yellow" if any(has_(m_) for m_ in pf_) else "red",
+                                "why": "; ".join(_pf(m_) for m_ in pf_), "numbers": {"edges": len(pf_)}})
+            section_map.append({"section": "14g", "name": "Event propagation along the edges (latest big events)", "rating": "yellow" if gr["propagation"] else "red",
+                                "why": f"{len(gr['propagation'])} recent source events with linked-name moves shown on /events", "numbers": {"events": len(gr["propagation"])}})
+        if integration:
+            cnt_ = {c_: sum(1 for r_ in integration if r_["rating"] == c_) for c_ in ("green", "yellow", "red")}
+            section_map.append({"section": "15c", "name": "Integration audit: every factor in ONE ticker-day cell table, model reads only from it",
+                                "rating": "green" if cnt_["red"] == 0 else ("yellow" if cnt_["green"] + cnt_["yellow"] >= cnt_["red"] else "red"),
+                                "why": f"{len(integration)} factors: {cnt_['green']} green, {cnt_['yellow']} yellow, {cnt_['red']} red; {sum(1 for r_ in integration if r_['linked'])} linked into the cell model; reds are parked inputs or empty sources (table below)",
+                                "numbers": cnt_})
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
         section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
                             "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
@@ -876,10 +1037,13 @@ def cmd_event_objects(cfg, a):
             print(f"MAP {s['section']} {s['rating'].upper():6} {s['name']}: {s['why']}")
     rep = root / "reports"
     rep.mkdir(exist_ok=True)
-    (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
+    doc_out = ({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "story": story, "case_paths": case, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
+                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "story": story, "case_paths": case, "magnitude": mag, "integration": integration, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards, "universe": uni, "graph": gr})
+    hidden = UNI.hide_doc(doc_out, cfg) if uni else []
+    doc_out["hidden_tickers"] = hidden
+    (rep / "event_cards.json").write_text(json.dumps(doc_out, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",
@@ -954,6 +1118,34 @@ def cmd_talk_daily(cfg, a):
     A = cfg["driver_lab"]["talk_sources"]["apewisdom"]
     n = TS.apewisdom_snapshot(data_root(cfg), set(CORPUS.ai_race_tickers(cfg)), _talk_get(A["base"]), TS.Limiter(A["per_minute"]), calgary()[:10], A["pages"])
     print(f"apewisdom: {n} rows saved" if n else "apewisdom: today's snapshot already saved")
+
+
+def cmd_universe_audit(cfg, a):
+    """SEC check of every shown ticker (exchange, name, CIK from one file) plus the first filing dates of the new names (IPO anchors). ~6 SEC calls."""
+    from crowd_data import universe as UNI
+    need(cfg, "driver_lab.universe.enabled")
+    get_json, _ = sec_filings.http_pair(cfg)
+    out = UNI.audit_sec(cfg, get_json, sorted(UNI.shown(cfg)), calgary())
+    root = data_root(cfg)
+    (root / "reports").mkdir(exist_ok=True)
+    import json
+    (root / UNI.settings(cfg)["audit_report"]).write_text(json.dumps(out, default=str))
+    miss = [t for t, v in out["tickers"].items() if not v["in_sec_list"]]
+    print(f"audited {len(out['tickers'])} tickers; not in the SEC list: {', '.join(miss) or 'none'}")
+    for t, v in out["new_names"].items():
+        print(f"  {t}: {v}")
+
+
+def cmd_shares_fetch(cfg, a):
+    """SEC cover-page share counts (one small file per ticker, cached, 5 calls a second) for company size."""
+    from crowd_data import magnitude as MG, corpus as CORPUS
+    need(cfg, "driver_lab.magnitude.enabled")
+    get_json, _ = sec_filings.http_pair(cfg)
+    base = "https://data.sec.gov"
+    ciks = sec_filings.cik_map(get_json(cfg["filings"]["tickers_url"]))
+    tickers = a.tickers or CORPUS.ai_race_tickers(cfg)
+    got, miss = MG.fetch_shares(data_root(cfg), tickers, ciks, get_json, base)
+    print(f"{got} share-count files fetched, {len(miss)} missing" + ("".join(f"\n  {m}" for m in miss)))
 
 
 def cmd_relations(cfg, a):
@@ -1400,6 +1592,9 @@ if __name__ == "__main__":
     sub.add_parser("reader-feed")
     sub.add_parser("talk-probe")
     sub.add_parser("talk-daily")
+    sub.add_parser("universe-audit")
+    p = sub.add_parser("shares-fetch")
+    p.add_argument("--tickers", nargs="*")
     p = sub.add_parser("talk-fetch")
     p.add_argument("--tickers", nargs="*")
     sub.add_parser("inventory")
@@ -1426,6 +1621,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "talk-probe": cmd_talk_probe, "talk-fetch": cmd_talk_fetch, "talk-daily": cmd_talk_daily, "inventory": cmd_inventory, "event-objects": cmd_event_objects, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "talk-probe": cmd_talk_probe, "talk-fetch": cmd_talk_fetch, "talk-daily": cmd_talk_daily, "shares-fetch": cmd_shares_fetch, "universe-audit": cmd_universe_audit, "inventory": cmd_inventory, "event-objects": cmd_event_objects, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

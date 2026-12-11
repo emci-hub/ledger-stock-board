@@ -602,7 +602,8 @@ def candidates(cfg: dict, root: Path, ticker: str) -> pd.DataFrame:
 
 
 def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = None, log=print,
-          gold: pd.DataFrame | None = None, start: str | None = None, end: str | None = None, critic=None) -> dict:
+          gold: pd.DataFrame | None = None, start: str | None = None, end: str | None = None, critic=None,
+          budget: dict | None = None) -> dict:
     """Label not-yet-labelled candidate 8-Ks from CACHED text only (no SEC calls). Saved every save_every filings.
     gold = only filings matching these (ticker, filed, items) rows: the hand-check exam, run first."""
     S = settings(cfg)
@@ -680,6 +681,15 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
                          "in_tokens": (lab.get("_in") or 0) + cin, "out_tokens": (lab.get("_out") or 0) + cout,
                          "model": S["model"],
                          "prompt_id": pid, "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            if budget is not None:                                        # hard USD cap (exam budget gate)
+                S_ = settings(cfg)
+                pin_, pout_ = (S_["price_in_per_mtok"] or {}).get(S_["model"]), (S_["price_out_per_mtok"] or {}).get(S_["model"])
+                budget["spent"] = budget.get("spent", 0.0) + ((rows[-1]["in_tokens"] or 0) * pin_ + (rows[-1]["out_tokens"] or 0) * pout_) / 1e6
+                if budget["spent"] >= budget["cap"]:
+                    budget["stopped"] = True
+                    log(f"BUDGET CAP ${budget['cap']:.2f} reached (${budget['spent']:.2f} measured): stopping")
+                    save()
+                    break
             if len(rows) % every == 0:
                 save()
         allr = save()
@@ -688,6 +698,8 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
                   "in_tokens": int(sum(r["in_tokens"] or 0 for r in rows)),
                   "out_tokens": int(sum(r["out_tokens"] or 0 for r in rows))}
         log(f"{t}: {len(rows)} labelled ({failed} failed, {nocache} not cached), {len(allr)} total")
+        if budget is not None and budget.get("stopped"):
+            break
     return res
 
 
@@ -1109,3 +1121,134 @@ def anchor_report(cfg: dict, labels: pd.DataFrame, gold: pd.DataFrame) -> tuple[
         out.append(f"| {x.ticker} | {x.filed} | {getattr(x, 'anchor_type', '')} | {getattr(x, 'grade', '')} | "
                    f"{x.ai_grade} | {x.ctier} |")
     return out, res
+
+
+# ---- exam gates (assessment 2026-12-11, emci 16:10Z): no silent re-reads, stated budget, leak scan. No API calls. ----
+def prompt_parts(cfg: dict) -> dict:
+    """Hash of each component that makes up the prompt id, so a change can be NAMED (what changed) before any re-read."""
+    S = settings(cfg)
+    h = lambda o: hashlib.sha1(json.dumps(o, sort_keys=True, default=str).encode()).hexdigest()[:8]     # noqa: E731
+    parts = {"system": h(system_prompt(cfg)), "schema": h(schema(cfg)), "model": S["model"], "max_chars": S["max_chars"]}
+    if layers_on(cfg):
+        parts["layers"] = h(_layer_map_for_id(cfg))
+    if critic_on(cfg):
+        C = S["critic"]
+        parts["critic_prompt"] = h([critic_prompt(cfg), critic_schema(cfg), C.get("model") or S["model"]])
+        parts["critic_rule"] = h({k: C[k] for k in ("conf_hi", "conf_lo", "min_quote_chars", "exit_items", "successor_regex")})
+        parts["quote"] = h([C.get("quote_match", "exact"), C.get("quote_max_span", 1.6)])
+        if cascade_on(cfg):
+            parts["cascade"] = h(C["cascade"])
+    if redact_on(cfg):
+        parts["redact"] = h(S["redact"])
+    return parts
+
+
+def _versions_path(root: Path) -> Path:
+    return root / "store" / "filings_ai" / "_versions.json"
+
+
+def read_versions(root: Path) -> dict:
+    p = _versions_path(root)
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def record_version(cfg: dict, root: Path) -> None:
+    v = read_versions(root)
+    v[prompt_id(cfg)] = {"parts": prompt_parts(cfg), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    _versions_path(root).parent.mkdir(parents=True, exist_ok=True)
+    _versions_path(root).write_text(json.dumps(v, indent=1, sort_keys=True), encoding="utf-8")
+
+
+def _gold_days(gold, t):
+    return set(pd.to_datetime(gold.loc[gold["ticker"] == t, "filed"]).dt.date.astype(str))
+
+
+def leak_scan(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame | None = None) -> dict:
+    """Free local scan of the REDACTED text that would be sent: ticker (any case, as a token), registrant name words and
+    joined-up name (>= 6 letters), YYYYMMDD dates, 4-digit years, CIKs, emails, URLs. Counts filings with any leak."""
+    S = settings(cfg)
+    R = S.get("redact") or {}
+    out = {"filings": 0, "leaky": 0, "by_kind": {}, "examples": []}
+    for t in tickers:
+        cand = candidates(cfg, root, t)
+        if gold is not None:
+            days = _gold_days(gold, t)
+            cand = cand[[str(pd.Timestamp(f).date()) in days for f in cand["filed"]]]
+        fil = read_filings(root, t)
+        prim = dict(zip(fil["accession"].astype(str), fil["primary_doc"])) if fil is not None and "primary_doc" in fil else {}
+        for r in cand.itertuples(index=False):
+            docs = FT._read_cache(root, t, str(r.accession))
+            if docs is None:
+                continue
+            raw = filing_text_for(order_docs(docs, prim.get(str(r.accession)), cfg), r.items, int(S["max_chars"]))
+            names = []
+            found = company_names(raw)
+            if found:
+                names = list(found[0]) + ([found[1]] if found[1] else [])
+            names += list((R.get("extra_names") or {}).get(t) or [])
+            red = redact(raw, t, cfg)
+            kinds = []
+            if re.search(r"(?i)(?<![A-Za-z])" + re.escape(t) + r"(?![A-Za-z])", red):
+                kinds.append("ticker")
+            for n in names:
+                j = re.sub(r"[^A-Za-z]", "", n)
+                if (len(n) >= 3 and re.search(r"(?i)(?<![A-Za-z])" + re.escape(n) + r"(?![A-Za-z])", red)) or \
+                        (len(j) >= 6 and re.search(re.escape(j), red, re.I)):
+                    kinds.append("name")
+                    break
+            if _COMPACT_DATE_RX.search(red):
+                kinds.append("compact_date")
+            if R.get("years", True) and _YEAR_RX.search(red):
+                kinds.append("year")
+            if _CIK_RX.search(red):
+                kinds.append("cik")
+            if _EMAIL_RX.search(red) or re.search(r"https?://|www\.", red):
+                kinds.append("email_url")
+            out["filings"] += 1
+            if kinds:
+                out["leaky"] += 1
+                for k in kinds:
+                    out["by_kind"][k] = out["by_kind"].get(k, 0) + 1
+                if len(out["examples"]) < 10:
+                    out["examples"].append(f"{t} {pd.Timestamp(r.filed).date()}: {','.join(kinds)}")
+    return out
+
+
+def preflight(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame | None = None, start: str | None = None,
+              end: str | None = None, limit: int | None = None) -> dict:
+    """What a run WOULD do, with no API call: filings to read, already cached under this prompt id, re-reads of filings
+    labelled under another version (and which components changed), estimated USD at the measured rate."""
+    S = settings(cfg)
+    pid = prompt_id(cfg)
+    versions = read_versions(root)
+    parts = prompt_parts(cfg)
+    res = {"prompt_id": pid, "to_read": 0, "cached_current": 0, "rereads": 0, "no_text": 0, "prior_versions": len(versions)}
+    for t in tickers:
+        cand = candidates(cfg, root, t)
+        if gold is not None:
+            days = _gold_days(gold, t)
+            cand = cand[[str(pd.Timestamp(f).date()) in days for f in cand["filed"]]]
+        if start or end:
+            f = pd.to_datetime(cand["filed"])
+            cand = cand[(f >= pd.Timestamp(start or "1900-01-01")) & (f <= pd.Timestamp(end or "2100-01-01"))]
+        old = read_labels(root, t)
+        have_cur = set(old.loc[old["prompt_id"] == pid, "accession"]) if old is not None and len(old) else set()
+        have_any = set(old["accession"]) if old is not None and len(old) else set()
+        todo = cand[~cand["accession"].isin(have_cur)]
+        if limit is not None:
+            todo = todo.head(limit)
+        for r in todo.itertuples(index=False):
+            if FT._read_cache(root, t, str(r.accession)) is None:
+                res["no_text"] += 1
+                continue
+            res["to_read"] += 1
+            if str(r.accession) in have_any:
+                res["rereads"] += 1
+        res["cached_current"] += len(cand) - len(todo) if limit is None else 0
+    last = max(((v["at"], k, v["parts"]) for k, v in versions.items() if k != pid), default=None)
+    res["changed"] = sorted(k for k in set(parts) | set(last[2]) if parts.get(k) != last[2].get(k)) if last else []
+    res["vs_version"] = last[1] if last else None
+    per_1k = float(S.get("est_usd_per_1k") or 25.0)
+    res["est_usd"] = round(res["to_read"] * per_1k / 1000, 2)
+    res["est_usd_per_1k"] = per_1k
+    return res

@@ -675,6 +675,7 @@ driver_lab:
     enabled: false                # dial
     use_as_severity: false        # dial: E2 / tags use these labels instead of keyword severity (only after the gold check)
     model: claude-sonnet-5-5      # exam 2 (2026-12-10): Sonnet 91% / 3 false alarms vs Haiku 84% / 9; `--model` to compare
+    est_usd_per_1k: 25.0          # measured Sonnet cost per 1,000 filings (exam 8: $25.09); preflight estimate only
     price_in_per_mtok: {claude-haiku-5-5: 0.10, claude-sonnet-5-5: 2.0}    # USD list price per 1M tokens (cost line only;
     price_out_per_mtok: {claude-haiku-5-5: 0.50, claude-sonnet-5-5: 10.0}  #   Haiku's rate is for prompts <= 100k tokens)
     negatives_list:               # prompt v4 (exam 3: 9 of 11 misses = bad news seen, then called 'mixed')

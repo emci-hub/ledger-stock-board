@@ -113,15 +113,38 @@ def cmd_filing_ai(cfg, a):
     g = _gold(cfg, a.gold_file) if (a.gold or a.gold_file) else None
     if g is not None:
         names = sorted(set(g["ticker"]))
+    pf = FA.preflight(cfg, root, names, g, a.start, a.end, a.limit)
+    print(f"PREFLIGHT prompt {pf['prompt_id']}: {pf['to_read']} filings to read, {pf['cached_current']} already cached under "
+          f"this version, {pf['rereads']} re-reads of filings labelled under another version, {pf['no_text']} without cached text. "
+          f"Changed vs {pf['vs_version']}: {', '.join(pf['changed']) or 'nothing named'}. Estimated ${pf['est_usd']} "
+          f"(at ${pf['est_usd_per_1k']}/1k).")
+    if FA.redact_on(cfg):
+        lk = FA.leak_scan(cfg, root, names, g)
+        print(f"LEAK SCAN: {lk['leaky']} of {lk['filings']} redacted filings leak {lk['by_kind'] or 'nothing'}; {lk['examples'][:5]}")
+        if lk["leaky"] and not a.allow_leaks:
+            sys.exit("STOP: redacted text still leaks. Fix the redaction or pass --allow-leaks (then say so in the report).")
+    if a.dry_run:
+        sys.exit("dry run: nothing sent")
+    if a.budget_usd is None:
+        sys.exit("STOP: state the budget first: --budget-usd N (hard cap, USD). Estimate above.")
+    if pf["est_usd"] > a.budget_usd:
+        sys.exit(f"STOP: estimate ${pf['est_usd']} is over the cap ${a.budget_usd}. Raise the cap on purpose or shrink the run.")
+    if pf["rereads"] and not a.allow_reread:
+        sys.exit(f"STOP: {pf['rereads']} filings already labelled under another version would be read again "
+                 f"(changed: {', '.join(pf['changed']) or 'unknown'}). Say why in the report and pass --allow-reread.")
+    FA.record_version(cfg, root)
+    budget = {"cap": float(a.budget_usd), "spent": 0.0}
     t0 = time.monotonic()
     critic = FA.make_critic_call(cfg) if FA.critic_on(cfg) else None
-    out = FA.label(cfg, root, call, names, a.limit, gold=g, start=a.start, end=a.end, critic=critic)
+    out = FA.label(cfg, root, call, names, a.limit, gold=g, start=a.start, end=a.end, critic=critic, budget=budget)
     n = sum(v["labelled"] for v in out.values())
     chars = sum(v["chars"] for v in out.values())
     tin = sum(v.get("in_tokens", 0) for v in out.values())
     tout = sum(v.get("out_tokens", 0) for v in out.values())
     c = FA.cost_per_1000(cfg, tin, tout, n)
     usd = f"${c['usd_per_1000']} per 1,000 filings" if c["usd_per_1000"] is not None else "price unknown (config)"
+    print(f"BUDGET: cap ${budget['cap']:.2f}, measured spend ${budget['spent']:.2f} (estimate was ${pf['est_usd']})"
+          f"{' - CAP HIT, run incomplete' if budget.get('stopped') else ''}")
     print(f"done in {time.monotonic() - t0:.0f}s: {n} filings labelled ({chars} chars sent); measured "
           f"{tin} input + {tout} output tokens = {usd} at {FA.settings(cfg)['model']} list price (no batch discount)")
 
@@ -858,6 +881,10 @@ if __name__ == "__main__":
     p.add_argument("--model", help="override driver_lab.filing_ai.model for a side-by-side exam")
     p.add_argument("--start", help="only filings on/after this date (YYYY-MM-DD)")
     p.add_argument("--end", help="only filings on/before this date")
+    p.add_argument("--budget-usd", type=float, help="REQUIRED hard USD cap for an AI run (state it before the run)")
+    p.add_argument("--dry-run", action="store_true", help="preflight + leak scan only, no API call")
+    p.add_argument("--allow-reread", action="store_true", help="allow re-reading filings labelled under another version")
+    p.add_argument("--allow-leaks", action="store_true", help="run even though the redacted text still leaks (say so)")
     p = sub.add_parser("pilot")
     p = sub.add_parser("filing-ai-check")
     p.add_argument("--gold-file", help="another exam CSV (e.g. reports/fresh_gold.csv)")

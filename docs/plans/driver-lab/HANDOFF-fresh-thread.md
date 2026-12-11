@@ -15,6 +15,13 @@ rule (stop after the second identical error). Keep messages few and short. Reply
   `docs/plans/driver-lab/EXAM10-design.md`. **Paused before any AI call.** No spend.
 - Redaction: three leaks found; fix 832dcfc untested. Assessment recommends replacing it with a body-only text strip.
 
+**Already written, pushed, existing tests pass, but NO new tests and never run on real data (do first):**
+`crowd_data/filing_ai.py`: `prompt_parts`, `read_versions`/`record_version` (store/filings_ai/_versions.json), `preflight`,
+`leak_scan`, and a `budget` hard cap inside `label()`. `driver_lab.py filing-ai` now prints PREFLIGHT + LEAK SCAN,
+needs `--budget-usd N`, refuses re-reads without `--allow-reread` and leaks without `--allow-leaks`, supports `--dry-run`.
+Config `filing_ai.est_usd_per_1k: 25`. Still to do: tests for each gate, `--dry-run` on the PC to check the leak scan
+against 832dcfc on the 686 filings, and (optional) cache the flagger stage on its own so a critic-only change skips it.
+
 **Do next (in order):**
 1. Read `docs/plans/ASSESSMENT-exam-loop.md`. Wait for emci's yes on the exam 10 shape.
 2. Build the free gates: no-rescan (cache key per stage), budget cap printed before any run. Body-only strip. Tests.

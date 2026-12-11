@@ -691,6 +691,9 @@ driver_lab:
       conf_hi: 0.8                # critic upholds at >= this = event; [conf_lo, conf_hi) = abstain (watch tier, no event)
       conf_lo: 0.6
       min_quote_chars: 20         # evidence quote must appear word for word in the text sent, at least this long
+      quote_match: exact          # dial: exact | ordered. Exam 8 (2026-12-10): 4 of 12 misses were 7+ grades whose quote
+      quote_max_span: 1.6         #   dropped "(1)" markers, bullets, an "Inc. ('X')" aside or table cells. ordered = same words +
+                                  #   numbers, same order, within max_span x the quote length (never a missing word or number)
       exit_items: ["5.02", "9.01", "7.01"]   # pre-filter: exit-only filings ...
       successor_regex: "(?:appointed|named|elected|promoted)[^.]{0,120}(?:successor|to succeed|as (?:the )?(?:new )?(?:chief|president|cfo|ceo))|will succeed|has been appointed"   # ... that name a successor = watch
       cascade:                    # exam 8 arm B (EXAM8-design.md, 18:31Z) + emci 19:10Z amendment: 0-10 anchored grade

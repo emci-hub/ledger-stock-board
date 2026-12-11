@@ -93,3 +93,12 @@
 - Later:
   - `filing-ai --tickers` is ignored when `--gold-file` is given.
   - The sampler keeps only the first filing of each day.
+
+## Exam 8 result + quote fix (2026-12-11)
+- **Exam 8 AI-race:** 720 days, 20 real bad, NOT YET (89 / 90 / 42%). $18.52 spent.
+- **Quote fix:** dial `critic.quote_match` (exact | ordered).
+- **Post-hoc command:** `filing-ai-requote`.
+- **Next exam:** exam 9 design in EXAM9-design.md.
+- **Later:**
+  - Layer discovery: roadmap "Layer discovery and Parking Lot"; Step 0 plan only on emci's go.
+  - The text fetcher misses Ex-99.1 on some earnings days (IBM 2020-10-19, NTAP 2025-11-25, TSLA 2022-10-19 = chart headings).

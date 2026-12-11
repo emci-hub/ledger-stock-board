@@ -240,6 +240,33 @@ def cmd_filing_ai_sheet(cfg, a):
     print(f"wrote reports/{a.out}.csv + {a.out}.md ({len(df)} filings, {len(excl)} earlier exam days skipped)")
 
 
+def cmd_filing_ai_requote(cfg, a):
+    """POST-HOC: re-check stored critic quotes with the `ordered` matcher and score the exam again from the stored
+    answers (no API calls, nothing written to the label store) -> reports/<sheet>_requote_POSTHOC.md."""
+    root = data_root(cfg)
+    g = FA.gold_with_grades(cfg, _gold(cfg, a.gold_file))
+    g = g.dropna(subset=["real_bad"]).astype({"real_bad": int})
+    labs = [FA.read_labels(root, t) for t in sorted(set(g["ticker"]))]
+    lab = pd.concat([x for x in labs if x is not None and len(x)], ignore_index=True)
+    lab = lab[lab["prompt_id"] == (a.prompt_id or FA.prompt_id(cfg))]
+    if not len(lab):
+        sys.exit("no labels for that prompt id")
+    new = FA.requote(cfg, root, lab, mode=a.mode)
+    changed = int((new["evidence_ok"] != lab["evidence_ok"]).sum())
+    rep = Path(__file__).resolve().parent / "reports"
+    before, rb = FA.cascade_report(cfg, lab, g)
+    after, ra = FA.cascade_report(cfg, new, g)
+    lines = [f"# POST-HOC quote re-check ({calgary()} Calgary): NOT A PASS/FAIL", "",
+             f"Exam already seen. Stored critic answers re-checked with quote_match = {a.mode}; {changed} quote(s) now "
+             "match. No API call, label store untouched. A fresh exam is the only test.", "", "## Before", ""] + before + [
+             "", "## After (post-hoc)", ""] + after
+    (rep / (Path(a.gold_file).stem + "_requote_POSTHOC.md")).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"{changed} quotes now match; CONFIRMED precision {rb.get('confirmed_precision', float('nan')):.0%} -> "
+          f"{ra.get('confirmed_precision', float('nan')):.0%}, C+W recall {rb.get('cw_recall', float('nan')):.0%} -> "
+          f"{ra.get('cw_recall', float('nan')):.0%}, watch share {rb.get('watch_share', float('nan')):.0%} -> "
+          f"{ra.get('watch_share', float('nan')):.0%} (POST-HOC)")
+
+
 def cmd_corpus_check(cfg, a):
     """Corpus manifest + clean-up of corrupt / empty pulls and exact duplicate rows only (report only without --fix)."""
     from crowd_data import corpus as CO
@@ -838,6 +865,10 @@ if __name__ == "__main__":
     p.add_argument("--out", default="fresh_gold", help="sheet name under reports/ (never overwritten)")
     p.add_argument("--holdout", action="store_true", help="draw ONLY from the locked AI-race holdout (final test)")
     p.add_argument("--ai-race", action="store_true", help="tickers = driver_lab.ai_race.tickers")
+    p = sub.add_parser("filing-ai-requote")
+    p.add_argument("--gold-file", required=True)
+    p.add_argument("--prompt-id", help="label version to re-check (default: the current config's)")
+    p.add_argument("--mode", default="ordered")
     p = sub.add_parser("corpus-check")
     p.add_argument("--fix", action="store_true", help="remove corrupt / empty cache files + exact duplicate rows only")
     p = sub.add_parser("corpus-labels")
@@ -866,6 +897,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

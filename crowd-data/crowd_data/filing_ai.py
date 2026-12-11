@@ -156,6 +156,8 @@ def prompt_id(cfg: dict) -> str:
         C = S["critic"]
         b["critic"] = {"p": critic_prompt(cfg), "s": critic_schema(cfg), "m": C.get("model") or S["model"],
                        "rule": {k: C[k] for k in ("conf_hi", "conf_lo", "min_quote_chars", "exit_items", "successor_regex")}}
+        if C.get("quote_match", "exact") != "exact":    # the matcher is part of the label version when not the default
+            b["critic"]["quote"] = [C["quote_match"], C.get("quote_max_span", 1.6)]
         if cascade_on(cfg):
             b["critic"]["cascade"] = C["cascade"]
     blob = json.dumps(b, sort_keys=True)
@@ -348,10 +350,42 @@ def _norm(x: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[\u2018\u2019\u201c\u201d]", "'", str(x))).strip().lower()
 
 
-def quote_in_text(quote: str, text: str, min_chars: int = 20) -> bool:
-    """The evidence quote must appear word for word (whitespace / curly quotes normalised) in the text SENT."""
+def quote_in_text(quote: str, text: str, min_chars: int = 20, mode: str = "exact", max_span: float = 1.6) -> bool:
+    """The evidence quote must appear in the text SENT.
+    exact: word for word (whitespace / curly quotes normalised).
+    ordered (exam 8 finding, dial critic.quote_match): every word and number of the quote appears in the SAME ORDER
+    inside one stretch of the text no longer than max_span x the quote's length. This forgives what the model drops
+    when it copies (footnote markers "(1)", bullets, "Inc. ('X')" asides, flattened table cells), never a word or
+    number that is not there or out of order."""
     q = _norm(quote).strip(" .\"'")
-    return len(q) >= min_chars and q in _norm(text)
+    if len(q) < min_chars:
+        return False
+    t = _norm(text)
+    if q in t:
+        return True
+    if mode != "ordered":
+        return False
+    qt, tt = _tokens(q), _tokens(t)
+    if not qt:
+        return False
+    span = max(len(qt) + 3, int(len(qt) * max_span))
+    first = qt[0]
+    for i, w in enumerate(tt):
+        if w != first:
+            continue
+        j, k = i + 1, 1
+        while k < len(qt) and j < len(tt) and j - i < span:
+            if tt[j] == qt[k]:
+                k += 1
+            j += 1
+        if k == len(qt):
+            return True
+    return False
+
+
+def _tokens(x: str) -> list[str]:
+    """Words and numbers only (punctuation, bullets and footnote brackets dropped): '$4.25' -> '4.25', '(5.5)%' -> '5.5'."""
+    return re.findall(r"[a-z]+|\d+(?:[.,]\d+)*", x)
 
 
 def prefilter(items: str, stage1: dict, text: str, cfg: dict) -> str | None:
@@ -411,7 +445,8 @@ def _final_exam7(stage1_sev: float, items: str, stage1: dict, text: str, crit: d
         return {**out, "prefilter": pf, "tier": "watch", "severity": np.nan}
     if not crit:
         return {**out, "tier": "unreviewed", "severity": np.nan}       # no critic answer = no event
-    ok = quote_in_text(crit.get("evidence_quote", ""), text, int(C["min_quote_chars"]))
+    ok = quote_in_text(crit.get("evidence_quote", ""), text, int(C["min_quote_chars"]),
+                       mode=C.get("quote_match", "exact"), max_span=float(C.get("quote_max_span", 1.6)))
     conf = float(crit.get("confidence") or 0)
     out.update(critic_verdict=crit.get("verdict"), veto_reason=crit.get("veto_reason"),
                evidence_quote=str(crit.get("evidence_quote", ""))[:400], evidence_ok=ok, critic_conf=conf)
@@ -824,3 +859,33 @@ def cascade_report(cfg: dict, labels: pd.DataFrame, gold: pd.DataFrame) -> tuple
                        f"{res['confirmed_precision_weighted']:.0%} (approximate: pools differ slightly per sheet).")
     res["pass"] = bool(ok)
     return out, res
+
+
+def requote(cfg: dict, root: Path, labels: pd.DataFrame, mode: str = "ordered") -> pd.DataFrame:
+    """POST-HOC look (exam 8 card, emci 23:44Z): re-check the stored critic quotes with another matcher and recompute
+    the tiers from the STORED critic answers (no API call). Only upheld rows whose quote failed can change. The result is
+    a diagnostic on an exam already seen: never a pass, never written to the label store."""
+    c = json.loads(json.dumps(cfg))
+    c["driver_lab"]["filing_ai"]["critic"]["quote_match"] = mode
+    out = labels.copy()
+    fixable = out["critic_verdict"].eq("uphold") & out["evidence_ok"].eq(False)
+    prim = {}
+    for i in out.index[fixable]:
+        r = out.loc[i]
+        t = r["ticker"]
+        if t not in prim:
+            fil = read_filings(root, t)
+            prim[t] = dict(zip(fil["accession"].astype(str), fil["primary_doc"])) if fil is not None and "primary_doc" in fil else {}
+        docs = FT._read_cache(root, t, str(r["accession"]))
+        if docs is None:
+            continue
+        text = filing_text_for(order_docs(docs, prim[t].get(str(r["accession"])), cfg), r["items"], int(settings(cfg)["max_chars"]))
+        crit = {"verdict": r["critic_verdict"], "veto_reason": r["veto_reason"], "evidence_quote": r["evidence_quote"],
+                "confidence": r["critic_conf"], "grade": r.get("grade")}
+        stage1 = {"category": r["category"]}
+        new = final_severity(float(r["stage1_severity"]), r["items"], stage1, text, crit, c)
+        for k in ("evidence_ok", "tier", "cascade_tier", "grade"):
+            if k in new:
+                out.at[i, k] = new[k]
+        out.at[i, "severity"] = new["severity"]
+    return out

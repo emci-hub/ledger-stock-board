@@ -390,3 +390,21 @@ def test_layers_feed_reader_context_version_and_report():
     assert f"layer: {name}" in txt and "layer: landlords" in txt
     lines, _ = FA.cascade_report(c, lab, gold)
     assert "Arm B by layer:" in "\n".join(lines) and "| landlords | 2 | 1 | 0 | 0 | n/a | 100% |" in "\n".join(lines)
+
+
+def test_ordered_quote_forgives_dropped_markers_never_missing_words():
+    text = ("Item 7.01. Synopsys, Inc. (' Synopsys ') has suspended its financial guidance for fiscal 2025. "
+            "• Q4 Guidance: • Revenue: (1)% to (5.5)% decline year over year. Operating loss (1) of $4 million.")
+    q1 = "Synopsys has suspended its financial guidance for fiscal 2025."
+    q2 = "Q4 Guidance: Revenue: (1)% to (5.5)% decline year over year"
+    assert not FA.quote_in_text(q1, text, 20) and FA.quote_in_text(q1, text, 20, "ordered")
+    assert not FA.quote_in_text(q2, text, 20) and FA.quote_in_text(q2, text, 20, "ordered")
+    assert not FA.quote_in_text(q1.replace("suspended", "raised"), text, 20, "ordered")      # a word not there
+    assert not FA.quote_in_text(q2.replace("5.5", "7.5"), text, 20, "ordered")              # a number not there
+    assert not FA.quote_in_text("year over year decline Q4 Guidance: Revenue", text, 20, "ordered")   # out of order
+    far = "Synopsys " + "filler words here " * 30 + "has suspended its financial guidance for fiscal 2025."
+    assert not FA.quote_in_text(q1, far, 20, "ordered")                                      # too spread out
+    c = _crit_cfg()
+    pid = FA.prompt_id(c)
+    c["driver_lab"]["filing_ai"]["critic"]["quote_match"] = "ordered"
+    assert FA.prompt_id(c) != pid                                                            # matcher = label version

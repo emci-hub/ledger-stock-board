@@ -524,7 +524,7 @@ def cmd_event_objects(cfg, a):
         feed = pd.concat([feed, good], ignore_index=True)
     macro, R, M, C = load_macro(cfg), reg_settings(cfg), MR.settings(cfg), DR.settings(cfg)
     bench = _rets(store, C["benchmark"])
-    objs, gaps, frames = [], [], {}
+    objs, gaps, frames, aux = [], [], {}, {}
     for t, rows in feed.groupby("ticker"):
         sp = store / "stocks" / f"{t}.parquet"
         if not sp.exists():
@@ -544,6 +544,10 @@ def cmd_event_objects(cfg, a):
         q = q[q["regime"] == "QUIET"]
         base = float(q["abn"].abs().mean()) if len(q) else np.nan
         frames[t] = (day, base)
+        if (cfg["driver_lab"].get("chart_view") or {}).get("enabled"):
+            from crowd_data import chart_data as CH
+            CV = CH.settings(cfg)
+            aux[t] = (CH.volume_x(stock, CV["volume_window"]), CH.iv_percentile(day.set_index("date")["iv_atm"], CV["iv_min_prior"]), earn)
         objs.append(EO.build(rows, day, base, fil, cfg, t))
     objs = pd.concat(objs, ignore_index=True) if objs else pd.DataFrame(columns=EO.COLS)
     cells = EO.cells(objs, cfg)
@@ -554,12 +558,21 @@ def cmd_event_objects(cfg, a):
     dtypes = EO.day_types(objs, cfg)
     dtypes.to_parquet(out / "event_day_types.parquet", index=False)
     from crowd_data import timelines as TL, event_tickets as ETK, explainer as EX
+    reg_df = pd.DataFrame(columns=["date", "semis_up", "market_up", "rel20"])
+    if aux:
+        from crowd_data import chart_data as CH
+        _p = lambda k: (pd.read_parquet(store / "stocks" / f"{k}.parquet") if (store / "stocks" / f"{k}.parquet").exists() else None)
+        reg_df = CH.regime_series(_p("SMH"), _p("SPY"), cfg)
     cards = []
     for _, r in objs.sort_values("day0", ascending=False).iterrows():
         cd = EO.card(r, objs, cells, cfg)
         ex = EX.explain(cd)
         bad = EX.validate(ex, cd)
         cd["explain"] = None if bad else ex                # a text that fails its own check is never shown
+        if cd["ticker"] in aux:
+            from crowd_data import chart_data as CH
+            vx_, ivp_, earn_ = aux[cd["ticker"]]
+            cd["context"] = CH.context_at(cd["day0"], vx_, ivp_, reg_df, earn_)
         if bad:
             gaps.append(f"explainer refused {cd['ticker']} {cd['day0']}: {bad}")
         cards.append(cd)
@@ -573,10 +586,33 @@ def cmd_event_objects(cfg, a):
         led = ETK.update(cfg, root, objs, calgary())
         tickets = ETK.score(led)
         tickets["recent"] = json.loads(led.sort_values("day0", ascending=False).head(30)[["ticker", "day0", "call", "reasons", "status", "realized_5d_pct", "implied_5d_pct", "min_expiry_days", "exit_rule"]].to_json(orient="records", date_format="iso"))
+    charts = {}
+    if aux and timelines:
+        from crowd_data import chart_data as CH
+        idx = {(c["ticker"], c["day0"], c["category"]): i for i, c in enumerate(cards)}
+        calls = {}
+        if (cfg["driver_lab"].get("event_tickets") or {}).get("enabled"):
+            calls = {(r.ticker, str(pd.Timestamp(r.day0).date())): r.call for r in led.itertuples()}
+        by_t = {}
+        for c in cards:
+            by_t.setdefault(c["ticker"], []).append(c)
+        for t, (day, base) in frames.items():
+            if t in aux and t in timelines:
+                tl = TL.build(day, objs[objs["ticker"] == t], base, cfg)
+                charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg)
+    patterns = CH.pattern_table(objs, frames, cfg, EO.settings(cfg)["min_n_odds"]) if aux else []
     section_map = []
     if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
         from crowd_data import section_tests as ST
         section_map = ST.run(cfg, objs, cells, timelines, tickets, cards)
+        if charts:
+            from crowd_data import chart_data as CH
+            section_map += CH.tests(cfg, charts, cards)
+        ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
+        section_map.append({"section": "7g", "name": "Pattern table: per-category decay (stacking and spillover parked)",
+                            "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
+                            "why": f"{len(ok)} AI-race categories have 30+ cases for a decay curve; stacking uses the step-0 measured 0.56 (not re-measured here); spillover tags from step 1 are not joined per event yet, parked",
+                            "numbers": {"curves": len(ok)}})
         for s in section_map:
             print(f"MAP {s['section']} {s['rating'].upper():6} {s['name']}: {s['why']}")
     rep = root / "reports"
@@ -584,7 +620,7 @@ def cmd_event_objects(cfg, a):
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
+                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",

@@ -155,7 +155,9 @@ app.use(cors({ origin: siteGate.config.allowedOrigins }));
 // 2mb matches the paper-run snapshot ceiling in services/paperRun.js — a full
 // 10-day Practice Run document (curves, trades, picks, scorecards) outgrows the
 // 100kb express default.
-app.use(express.json({ limit: "2mb" }));
+const jsonSmall = express.json({ limit: "2mb" });
+const jsonEvents = express.json({ limit: "8mb" });   // the Event Desk snapshot carries the per-ticker charts
+app.use((req, res, next) => (req.path === "/api/events/sync" ? jsonEvents : jsonSmall)(req, res, next));
 
 app.get("/login", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "login.html"));

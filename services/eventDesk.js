@@ -9,7 +9,7 @@ const { dbExecute } = require("../db/schema");
 
 const SCHEMA = "event-desk/1";
 const MAX_CARDS = 2000;
-const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_BYTES = 7 * 1024 * 1024;
 const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
 class EventDeskError extends Error {
@@ -34,7 +34,7 @@ function validate(doc) {
     if (typeof c.tier !== "string") errors.push(`cards[${i}].tier is required`);
     if (c.odds != null && !isObj(c.odds)) errors.push(`cards[${i}].odds must be an object or null`);
   });
-  if (JSON.stringify(doc).length > MAX_BYTES) errors.push("snapshot over 2 MB");
+  if (JSON.stringify(doc).length > MAX_BYTES) errors.push("snapshot over 7 MB");
   if (errors.length) throw new EventDeskError(errors);
 }
 

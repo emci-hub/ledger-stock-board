@@ -120,6 +120,104 @@
     });
   }
 
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function sv(tag, attrs, parent) {
+    var n = document.createElementNS(SVGNS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  var CODE = { q: "quiet", b: "band", g: "good", r: "bad", m: "mixed" };
+  var TIERCOL = { confirmed: "#e0645c", watch: "#d6a84a", good: "#5fbf8f" };
+  function renderCharts(charts, cards) {
+    var box = $("charts");
+    box.textContent = "";
+    var names = Object.keys(charts || {}).filter(function (t) { return charts[t] && charts[t].close; }).sort();
+    if (!names.length) return;
+    box.appendChild(el("h2", null, "Chart view"));
+    box.appendChild(el("p", "ev-thin", "Price line with the timeline along the bottom (green good news fading, red bad news fading, amber both, blue-grey tail of an event, dark quiet; a white dot = a big move on a quiet day nothing explains). Circles are reader events: green good (rule-based), red confirmed bad, amber soft watch; bigger = higher grade; several on one day stack upward. Dashed lines are earnings and macro dates, brighter when still ahead. Small ticks under the line = volume at least 2x normal. Click a circle for the details."));
+    var sel = el("select", "ev-sel");
+    names.forEach(function (t) { var o = el("option", null, t); o.value = t; sel.appendChild(o); });
+    box.appendChild(sel);
+    var host = el("div", "ev-chart"); box.appendChild(host);
+    var detail = el("div", "ev-detail"); box.appendChild(detail);
+    function draw(t) {
+      var c = charts[t], n = c.close.length, W = 900, H = 330, L = 44, R = 10, T = 10, PB = 250, TB = 262;
+      host.textContent = ""; detail.textContent = "";
+      var svg = sv("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", role: "img", "aria-label": t + " price chart with reader events" }, host);
+      var vals = c.close.filter(function (x) { return x != null; });
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.08 || 1;
+      lo -= pad; hi += pad;
+      var dx = (W - L - R) / Math.max(1, n + 20);                      // room on the right for upcoming dates
+      var X = function (i) { return L + i * dx; }, Y = function (v) { return T + (hi - v) / (hi - lo) * (PB - T); };
+      var idx = {}; c.dates.forEach(function (d, i) { idx[d] = i; });
+      if (c.state) for (var i = 0; i < n; i++) {
+        var st = CODE[c.state[i]] || "quiet", p = Math.max(c.good_p ? c.good_p[i] : 0, c.bad_p ? c.bad_p[i] : 0);
+        if (st !== "quiet") sv("rect", { x: X(i), y: T, width: dx + 0.5, height: PB - T, fill: SHADE[st], opacity: st === "band" ? 0.12 : Math.min(0.5, 0.12 + p * 0.4) }, svg);
+        sv("rect", { x: X(i), y: TB, width: dx + 0.5, height: 14, fill: SHADE[st] }, svg);
+      }
+      (c.unexplained || []).forEach(function (i) { sv("circle", { cx: X(i) + dx / 2, cy: TB + 7, r: 2.5, fill: "#fff" }, svg); });
+      var pts = c.close.map(function (v, i) { return v == null ? null : X(i) + "," + Y(v); }).filter(Boolean).join(" ");
+      sv("polyline", { points: pts, fill: "none", stroke: "#cfd8ea", "stroke-width": 1.6 }, svg);
+      [lo + pad, (lo + hi) / 2, hi - pad].forEach(function (v) {
+        var tx = sv("text", { x: 2, y: Y(v) + 3, fill: "#8a96b0", "font-size": 10 }, svg); tx.textContent = v.toFixed(0);
+      });
+      (c.volume_flags || []).forEach(function (i) { sv("line", { x1: X(i) + dx / 2, x2: X(i) + dx / 2, y1: PB - 8, y2: PB, stroke: "#9ab", "stroke-width": 2 }, svg); });
+      var lastDate = new Date(c.dates[n - 1]);
+      (c.anchors || []).forEach(function (a) {
+        var x = a.date in idx ? X(idx[a.date]) : (a.upcoming ? X(n - 1 + Math.min(20, Math.round((new Date(a.date) - lastDate) / 86400000 * 5 / 7))) : null);
+        if (x == null) return;
+        var ln = sv("line", { x1: x, x2: x, y1: T, y2: PB, stroke: a.kind === "earnings" ? "#b9a6ff" : "#6f7d99", "stroke-dasharray": "3 3", opacity: a.upcoming ? 1 : 0.45 }, svg);
+        sv("title", {}, ln).textContent = (a.kind === "earnings" ? "Earnings " : "Macro " + (a.name || "") + " ") + a.date + (a.upcoming ? " (upcoming)" : "") + (a.surprise_pct != null ? ", surprise " + a.surprise_pct + "%" : "");
+      });
+      var stack = {};
+      (c.events || []).forEach(function (e) {
+        var i = idx[e.day0]; if (i == null) return;
+        var k = stack[i] = (stack[i] || 0) + 1;
+        var r = 4 + (e.grade == null ? 2 : e.grade) * 0.9;
+        var cy = Y(c.close[i]) - 12 - (k - 1) * 18;
+        var dot = sv("circle", { cx: X(i), cy: cy, r: r, fill: TIERCOL[e.tier] || "#999", opacity: 0.85, stroke: "#0b1020", "stroke-width": 1, style: "cursor:pointer" }, svg);
+        sv("title", {}, dot).textContent = e.category + " " + e.day0 + ", grade " + (e.grade == null ? "?" : e.grade) + ", Day 0 move " + (e.x == null ? "unavailable" : e.x + "x");
+        dot.addEventListener("click", function () { showEvent(e); });
+      });
+      var m = el("p", "ev-thin", t + " · " + c.dates[0] + " to " + c.dates[n - 1] + " · " + (c.events || []).length + " reader events in view");
+      detail.appendChild(m);
+    }
+    function showEvent(e) {
+      detail.textContent = "";
+      var cd = e.ci != null ? cards[e.ci] : null;
+      if (cd) detail.appendChild(card(cd));
+      var ctx = e.context || {};
+      detail.appendChild(el("p", "ev-thin", "Extra inputs on Day 0: volume " + (ctx.volume_x == null ? "unavailable" : ctx.volume_x + "x normal") +
+        " · IV percentile " + (ctx.iv_percentile == null ? "unavailable" : Math.round(ctx.iv_percentile * 100) + "%") +
+        " · semis trend " + (ctx.semis_up == null ? "unavailable" : ctx.semis_up ? "up" : "down") +
+        " · market trend " + (ctx.market_up == null ? "unavailable" : ctx.market_up ? "up" : "down") +
+        " · last earnings surprise " + (ctx.last_earnings_surprise_pct == null ? "unavailable" : ctx.last_earnings_surprise_pct + "%") +
+        " · paper signal " + (e.signal || "none (before the ticket start or watch tier)")));
+    }
+    sel.addEventListener("change", function () { draw(sel.value); });
+    draw(names[0]);
+  }
+
+  function renderPatterns(rows) {
+    var box = $("patterns");
+    box.textContent = "";
+    if (!rows || !rows.length) return;
+    box.appendChild(el("h2", null, "How fast each kind of news fades"));
+    box.appendChild(el("p", "ev-thin", "Middle absolute move on Day 0 to Day 5 in multiples of that stock's quiet-day move (25th to 75th percentile in brackets). Needs 30+ cases; thinner groups say so. Stacking uses the measured sub-additive 0.56 from step 0; spillover is parked."));
+    var t = el("table", "ev-cells");
+    var hr = el("tr"); ["Group", "Era", "Cases", "Day 0", "+1", "+2", "+3", "+4", "+5"].forEach(function (h) { hr.appendChild(el("th", null, h)); }); t.appendChild(hr);
+    rows.forEach(function (p) {
+      var r = el("tr");
+      r.appendChild(el("td", null, pool(p.pool))); r.appendChild(el("td", null, p.era === "ai_race" ? "AI-race era" : "Before the AI race"));
+      r.appendChild(el("td", "n", String(p.n)));
+      if (p.median_x) p.median_x.forEach(function (m, k) { r.appendChild(el("td", "n", m + " (" + p.p25_x[k] + "–" + p.p75_x[k] + ")")); });
+      else { var td = el("td", "ev-thin", p.note); td.colSpan = 6; r.appendChild(td); }
+      t.appendChild(r);
+    });
+    box.appendChild(t);
+  }
+
   function renderTickets(t) {
     var box = $("tickets");
     box.textContent = "";
@@ -181,6 +279,8 @@
       renderDayTypes(doc.day_types || []);
       renderTimelines(doc.timelines || {});
       renderTickets(doc.tickets);
+      renderCharts(doc.charts || {}, doc.cards || []);
+      renderPatterns(doc.patterns || []);
       var box = $("cards");
       box.appendChild(el("h2", null, "Events (newest first)"));
       (doc.cards || []).slice(0, 200).forEach(function (c) { box.appendChild(card(c)); });

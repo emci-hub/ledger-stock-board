@@ -935,6 +935,24 @@ driver_lab:
     alarm_min_hits: 3
     alarm_x: 2.0
     show_days: 120
+  chart_view:                     # per-ticker price chart + extra inputs already in our store (emci 2026-12-11; frozen before results)
+    enabled: false                # dial (flipped on with the first PC run)
+    show_days: 250                # sessions drawn per ticker
+    upcoming_days: 45             # anchors (earnings, macro dates) shown this far ahead
+    volume_window: 20             # abnormal volume = today / trailing median of the prior 20 sessions
+    volume_flag_x: 2.0
+    trend_days: 50                # regime: SMH / SPY above their own 50-session average
+    iv_min_prior: 60              # IV percentile only with 60+ prior sessions of IV
+    tests:                        # fast test on NVDA AMD SMCI, AI-race era, written before the first run
+      chart:   {green_min_tickers: 3, green_min_marked_events: 10}
+      volume:  {green_min_coverage: 0.8, green_min_event_over_normal: 1.3}   # median volume x on event Day 0 vs on all other days
+      regime:  {green_min_coverage: 0.9}
+      iv_pct:  {green_min_coverage: 0.6, yellow_min_coverage: 0.2}
+      surprise: {green_min_coverage: 0.6, yellow_min_coverage: 0.2}          # earnings anchors that carry a surprise number
+    parked_inputs:
+      - "YELLOW: insider Form 4 filings are not cached; would need a new SEC pull, parked until emci says yes"
+      - "RED: analyst revisions have no free source, parked"
+      - "RED: positioning / short interest is not cached, parked"
   event_tickets:                  # PAPER ONLY. NO TRADE scored. Ledger is append-only, no look-ahead.
     enabled: false
     ticket_start: "2026-12-12"    # tickets only for events from this Day 0 on; earlier events build the cells

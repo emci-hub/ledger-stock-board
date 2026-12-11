@@ -425,3 +425,36 @@ def test_ordered_quote_forgives_dropped_markers_never_missing_words():
     pid = FA.prompt_id(c)
     c["driver_lab"]["filing_ai"]["critic"]["quote_match"] = "ordered"
     assert FA.prompt_id(c) != pid                                                            # matcher = label version
+
+
+def test_redaction_blanks_name_ticker_dates_only_with_dial_and_versions_prompt():
+    c = _casc_cfg()
+    text = ("Date of Report (Date of earliest event reported): October 11, 2024\nTHE BOEING COMPANY\n"
+            "(Exact name of registrant as specified in its charter)\nBoeing (NYSE: BA) expects a $5.0 billion charge "
+            "in fiscal 2024; on 10/11/2024 the Boeing Company said general and administrative costs rose.")
+    assert FA.redact(text, "BA", c) == text                                                # dial off
+    pid = FA.prompt_id(c)
+    c["driver_lab"]["filing_ai"]["redact"]["enabled"] = True
+    r = FA.redact(text, "BA", c)
+    assert "Boeing" not in r and "BOEING" not in r and "BA)" not in r and "2024" not in r and "October" not in r
+    assert "[COMPANY]" in r and "[TICKER]" in r and "[DATE]" in r and "$5.0 billion charge" in r
+    assert "general and administrative" in r                                             # common words survive
+    assert FA.prompt_id(c) != pid
+
+
+def test_anchor_report_scores_anchors_and_blind_days_apart():
+    c = _casc_cfg()
+    K = c["driver_lab"]["filing_ai"]["critic"]["cascade"]
+    days = pd.date_range("2022-01-03", periods=6).astype(str)
+    gold = pd.DataFrame({"ticker": ["X", "Y", "Z", "A", "A", "A"], "filed": days,
+                         "grade": [9, 9, 9, 8, 0, K["watch_min_grade"] - 1], "anchor": [1, 1, 1, 0, 0, 0],
+                         "seen": [0, 0, 1, 0, 0, 0], "anchor_type": ["headline", "buried", "distress", "", "", ""]})
+    lab = pd.DataFrame({"ticker": ["X", "Y", "Z", "A", "A", "A"], "filed": days,
+                        "cascade_tier": ["confirmed", "watch", "clean", "confirmed", "clean", "watch"],
+                        "grade": [9, 6, 2, 8, 0, 5]})
+    lines, r = FA.anchor_report(c, lab, gold)
+    assert r["anchors"] == 2 and r["anchor_confirmed"] == 0.5 and r["anchor_cw"] == 1.0   # seen anchor not scored
+    assert r["blind_false_confirmed"] == 0 and r["watch_junk_share"] == 1.0 and r["blind_recall"] == 1.0
+    assert r["pass"] is False and "Seen anchors" in "\n".join(lines) and "Memory check" in "\n".join(lines)
+    lo, hi = FA.wilson(9, 10)
+    assert 0.5 < lo < 0.9 < hi <= 1.0

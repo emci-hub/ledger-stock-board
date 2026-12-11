@@ -155,6 +155,13 @@ def cmd_filing_ai_check(cfg, a):
              f"(reported only).{bur} {'PASS' if gt['pass'] else 'NOT YET'}", "",
              "| ticker | filed | items | hand | AI tone | new? | category | quote |", "|---|---|---|---|---|---|---|---|"]
     lines[3:3] = FA.exam_extras(lab, g, r, cfg) + [""]
+    if "anchor" in g and FA.cascade_on(cfg) and "cascade_tier" in lab:      # EXAM10 anchor calibration
+        al, ar = FA.anchor_report(cfg, lab, g)
+        lines[3:3] = al + [""]
+        print(f"anchors CONFIRMED {ar['anchor_confirmed']:.0%} of {ar['anchors']}, blind false CONFIRMED "
+              f"{ar['blind_false_confirmed']:.1%}, junk in WATCH {ar['watch_junk_share']:.0%} -> "
+              f"{'PASS' if ar['pass'] else 'NOT YET'}")
+        g = g[pd.to_numeric(g["anchor"], errors="coerce").fillna(0).astype(int) == 0]
     if FA.cascade_on(cfg) and "cascade_tier" in lab and lab["cascade_tier"].notna().any():
         cl, cr = FA.cascade_report(cfg, lab, g)
         lines[3:3] = cl + [""]

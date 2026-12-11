@@ -46,6 +46,69 @@ def layers_on(cfg: dict) -> bool:
     return bool((settings(cfg).get("layers") or {}).get("enabled"))
 
 
+def redact_on(cfg: dict) -> bool:
+    """Anchor calibration (emci 15:17Z 2026-12-11): blank company name, ticker and dates so the reader judges the text,
+    not a remembered outcome. Applied to EVERY filing in the run (anchors and blind days alike)."""
+    return bool((settings(cfg).get("redact") or {}).get("enabled"))
+
+
+_NAME_RX = re.compile(r"\(?\s*exact name of (?:the )?registrant", re.I)
+_SUFFIX = {"inc", "inc.", "incorporated", "corp", "corp.", "corporation", "co", "co.", "company", "ltd", "ltd.",
+           "limited", "plc", "holdings", "holding", "group", "the", "n.v.", "s.a.", "llc", "l.p.", "lp", "&"}
+_MONTHS = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|" \
+          r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+_DATE_RXS = [re.compile(_MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?,?\s+(?:19|20)\d{2}", re.I),
+             re.compile(_MONTHS + r"\s+(?:19|20)\d{2}", re.I),
+             re.compile(r"\b\d{1,2}/\d{1,2}/(?:19|20)?\d{2}\b"),
+             re.compile(r"\b(?:19|20)\d{2}-\d{2}-\d{2}\b")]
+_YEAR_RX = re.compile(r"\b(?:19|20)\d{2}\b")
+
+
+def company_names(text: str) -> tuple[list[str], str | None] | list:
+    """Registrant name from the 8-K cover (the capitalised words just before 'Exact name of registrant'), its core
+    without legal suffixes, and the core's first word (how filings usually shorten it). Longest first."""
+    m = _NAME_RX.search(text or "")
+    if not m:
+        return []
+    toks = text[max(0, m.start() - 160):m.start()].split()
+    name = []
+    for w in reversed(toks):
+        c = w.strip(",.;:")
+        if not c or any(ch.isdigit() for ch in c) or not any(ch.isalpha() for ch in c) or len(name) >= 8:
+            break
+        if not (c[0].isupper() or c.lower() in _SUFFIX):
+            break
+        name.insert(0, c)
+    if not name:
+        return []
+    full = " ".join(name)
+    words = [w for w in name if w.lower() not in _SUFFIX]
+    out = {full}
+    if words:
+        out.add(" ".join(words))
+    return sorted((x for x in out if len(x) >= 3), key=len, reverse=True), (words[0] if words and len(words[0]) >= 4 else None)
+
+
+def redact(text: str, ticker: str, cfg: dict) -> str:
+    if not redact_on(cfg) or not text:
+        return text
+    R = settings(cfg)["redact"]
+    found = company_names(text)
+    names, first = found if found else ([], None)
+    for n in names:                                                   # full name / core: any case
+        text = re.sub(r"(?<![A-Za-z])" + re.escape(n) + r"(?![A-Za-z])", "[COMPANY]", text, flags=re.I)
+    if first:                                                         # short form: Title or CAPS only
+        for v in {first.title(), first.upper(), first}:
+            text = re.sub(r"(?<![A-Za-z])" + re.escape(v) + r"(?![A-Za-z])", "[COMPANY]", text)
+    if ticker:
+        text = re.sub(r"(?<![A-Za-z])" + re.escape(ticker) + r"(?![A-Za-z])", "[TICKER]", text)
+    for rx in _DATE_RXS:
+        text = rx.sub("[DATE]", text)
+    if R.get("years", True):
+        text = _YEAR_RX.sub("[YEAR]", text)
+    return text
+
+
 def layer_of(cfg: dict, ticker: str) -> str | None:
     """The ticker's AI-Complex layer (config filing_ai.layers.map); None = not mapped."""
     ext = bool(((cfg.get("driver_lab") or {}).get("ai_race") or {}).get("use_ext"))
@@ -169,6 +232,8 @@ def prompt_id(cfg: dict) -> str:
             b["critic"]["quote"] = [C["quote_match"], C.get("quote_max_span", 1.6)]
         if cascade_on(cfg):
             b["critic"]["cascade"] = C["cascade"]
+    if redact_on(cfg):                                  # redaction is part of the label version
+        b["redact"] = S["redact"]
     blob = json.dumps(b, sort_keys=True)
     return hashlib.sha1(blob.encode()).hexdigest()[:10]
 
@@ -228,6 +293,14 @@ def filing_text_for(docs, items: str, max_chars: int) -> str:
     return f"8-K items: {items}\n\n{body[:max_chars]}"
 
 
+def _rt(cfg: dict, ticker: str) -> str:
+    return "[TICKER]" if redact_on(cfg) else ticker
+
+
+def _rf(cfg: dict, filed: str) -> str:
+    return "[DATE]" if redact_on(cfg) else filed
+
+
 def make_call(cfg: dict):
     """Real Claude call (anthropic SDK; key via env or `ant auth login`, never stored or printed).
     Returns call(ticker, filed, text) -> dict or None (refusal / not finished)."""
@@ -243,8 +316,8 @@ def make_call(cfg: dict):
             model=S["model"], max_tokens=S["max_tokens"],
             system=[{"type": "text", "text": sysp, "cache_control": {"type": "ephemeral"}}],
             output_config={"effort": S["effort"], "format": {"type": "json_schema", "schema": sch}},
-            messages=[{"role": "user", "content": f"Company ticker: {ticker}\n{layer_block(cfg, ticker)}"
-                                                  f"Filing date: {filed}\n\n{text}"}])
+            messages=[{"role": "user", "content": f"Company ticker: {_rt(cfg, ticker)}\n{layer_block(cfg, ticker)}"
+                                                  f"Filing date: {_rf(cfg, filed)}\n\n{text}"}])
         if r.stop_reason != "end_turn":
             return None
         out = next((b.text for b in r.content if b.type == "text"), None)
@@ -336,8 +409,8 @@ def make_critic_call(cfg: dict):
             model=C.get("model") or S["model"], max_tokens=S["max_tokens"],
             system=[{"type": "text", "text": sysp, "cache_control": {"type": "ephemeral"}}],
             output_config={"effort": S["effort"], "format": {"type": "json_schema", "schema": sch}},
-            messages=[{"role": "user", "content": f"Company ticker: {ticker}\n{layer_block(cfg, ticker)}"
-                                                  f"Filing date: {filed}\n"
+            messages=[{"role": "user", "content": f"Company ticker: {_rt(cfg, ticker)}\n{layer_block(cfg, ticker)}"
+                                                  f"Filing date: {_rf(cfg, filed)}\n"
                                                   f"Prosecution's flag: {json.dumps(s1)}\n\n{text}"}])
         if r.stop_reason != "end_turn":
             return None
@@ -529,6 +602,7 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
                 nocache += 1
                 continue
             text = filing_text_for(order_docs(docs, prim.get(str(r.accession)), cfg), r.items, int(S["max_chars"]))
+            text = redact(text, t, cfg)                                   # dial redact (anchor calibration)
             filed = str(pd.Timestamp(r.filed).date())
             try:
                 lab = call(t, filed, text)
@@ -911,3 +985,85 @@ def requote(cfg: dict, root: Path, labels: pd.DataFrame, mode: str = "ordered") 
                 out.at[i, k] = new[k]
         out.at[i, "severity"] = new["severity"]
     return out
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson interval for k of n (nan, nan when n = 0)."""
+    if not n:
+        return (np.nan, np.nan)
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return (max(0.0, c - h), min(1.0, c + h))
+
+
+def anchor_report(cfg: dict, labels: pd.DataFrame, gold: pd.DataFrame) -> tuple[list[str], dict]:
+    """Seeded anchor calibration (emci 15:17Z 2026-12-11, EXAM10-design.md). Gold rows with anchor = 1 are known
+    disasters (recall); anchor = 0 rows are the held blind days (precision / false alarms). seen = 1 anchors (ones that
+    shaped the prompt) are reported apart and never scored. Report only; bars from filing_ai.anchors.bars."""
+    A = settings(cfg)["anchors"]["bars"]
+    K = settings(cfg)["critic"]["cascade"]
+    lab = labels.copy()
+    lab["filed"] = pd.to_datetime(lab["filed"]).dt.date.astype(str)
+    rank = {"confirmed": 0, "watch": 1, "clean": 2}
+    lab["_r"] = lab["cascade_tier"].map(rank).fillna(3)
+    day = lab.sort_values("_r").groupby(["ticker", "filed"]).agg(ctier=("cascade_tier", "first"),
+                                                                ai_grade=("grade", "max")).reset_index()
+    g = gold.copy()
+    g["filed"] = pd.to_datetime(g["filed"]).dt.date.astype(str)
+    m = g.merge(day, on=["ticker", "filed"], how="left")
+    anc = pd.to_numeric(m.get("anchor"), errors="coerce").fillna(0).astype(int) == 1
+    seen = pd.to_numeric(m.get("seen", pd.Series(0, index=m.index)), errors="coerce").fillna(0).astype(int) == 1
+    hg = pd.to_numeric(m.get("grade"), errors="coerce")
+    conf = m["ctier"].eq("confirmed")
+    cw = m["ctier"].isin(["confirmed", "watch"])
+    f = lambda v: "n/a" if v != v else f"{v:.0%}"                                          # noqa: E731
+    ci = lambda k, n: "n/a" if not n else "{:.0%}-{:.0%}".format(*wilson(k, n))            # noqa: E731
+    sa = anc & ~seen
+    na, ka, kcw = int(sa.sum()), int((sa & conf).sum()), int((sa & cw).sum())
+    nolab = int((sa & m["ctier"].isna()).sum())
+    bl = ~anc
+    clean = bl & hg.notna() & (hg < float(K["watch_min_grade"]))
+    bad = bl & (hg >= float(K["gold_bad_min_grade"]))
+    fc = int((clean & conf).sum())
+    wd = bl & m["ctier"].eq("watch") & hg.notna()
+    junk = int((wd & (hg < float(K["watch_min_grade"]))).sum())
+    res = {"anchors": na, "anchor_confirmed": ka / na if na else np.nan, "anchor_cw": kcw / na if na else np.nan,
+           "anchors_unlabelled": nolab, "blind": int(bl.sum()), "blind_clean": int(clean.sum()),
+           "blind_false_confirmed": fc / int(clean.sum()) if int(clean.sum()) else np.nan,
+           "watch_junk_share": junk / int(wd.sum()) if int(wd.sum()) else np.nan,
+           "blind_bad": int(bad.sum()), "blind_recall": int((bad & conf).sum()) / int(bad.sum()) if int(bad.sum()) else np.nan,
+           "blind_precision": int((bl & conf & (hg >= float(K["gold_bad_min_grade"]))).sum()) / int((bl & conf).sum())
+           if int((bl & conf).sum()) else np.nan}
+    ok = (na > 0 and nolab == 0 and res["anchor_confirmed"] >= A["anchor_confirmed"]
+          and res["blind_false_confirmed"] <= A["blind_false_confirmed_max"]
+          and (res["watch_junk_share"] != res["watch_junk_share"] or res["watch_junk_share"] <= A["watch_junk_max_share"]))
+    res["pass"] = bool(ok)
+    gap = res["anchor_confirmed"] - res["blind_recall"] if na and res["blind_bad"] else np.nan
+    res["memory_gap"] = gap
+    out = ["## Anchor calibration (EXAM10-design.md)", "",
+           "| measure | result | 95% band | bar |", "|---|---|---|---|",
+           f"| anchors CONFIRMED (scored, n {na}) | {f(res['anchor_confirmed'])} | {ci(ka, na)} | >= {A['anchor_confirmed']:.0%} |",
+           f"| anchors CONFIRMED + WATCH | {f(res['anchor_cw'])} | {ci(kcw, na)} | reported |",
+           f"| blind false CONFIRMED on hand-clean days (n {int(clean.sum())}) | {f(res['blind_false_confirmed'])} | "
+           f"{ci(fc, int(clean.sum()))} | <= {A['blind_false_confirmed_max']:.0%} |",
+           f"| junk in WATCH (blind) | {f(res['watch_junk_share'])} | {ci(junk, int(wd.sum()))} | <= {A['watch_junk_max_share']:.0%} |",
+           f"| blind CONFIRMED precision | {f(res['blind_precision'])} | {ci(int((bl & conf & (hg >= float(K['gold_bad_min_grade']))).sum()), int((bl & conf).sum()))} | informs, not a gate |",
+           f"| blind recall on wild bad (n {res['blind_bad']}) | {f(res['blind_recall'])} | {ci(int((bad & conf).sum()), res['blind_bad'])} | informs |", "",
+           f"Memory check: anchor recall minus wild recall = {f(gap)} (a big gap = the reader may remember famous outcomes).",
+           f"Anchors with no AI label: {nolab} (must be 0).", "",
+           f"Anchor calibration: {'PASS' if ok else 'NOT YET'}", ""]
+    if "anchor_type" in m:
+        out += ["| anchor type | n | CONFIRMED | C+W |", "|---|---|---|---|"]
+        for t_, d in m[sa].groupby("anchor_type"):
+            out.append(f"| {t_} | {len(d)} | {int(d['ctier'].eq('confirmed').sum())} | {int(d['ctier'].isin(['confirmed', 'watch']).sum())} |")
+        out.append("")
+    if seen.any():
+        d = m[anc & seen]
+        out.append(f"Seen anchors (shaped the prompt, not scored): {int(d['ctier'].eq('confirmed').sum())} of {len(d)} CONFIRMED.")
+    out += ["", "| ticker | filed | type | hand | AI grade | tier |", "|---|---|---|---|---|---|"]
+    for x in m[anc].itertuples(index=False):
+        out.append(f"| {x.ticker} | {x.filed} | {getattr(x, 'anchor_type', '')} | {getattr(x, 'grade', '')} | "
+                   f"{x.ai_grade} | {x.ctier} |")
+    return out, res

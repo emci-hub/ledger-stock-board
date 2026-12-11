@@ -720,6 +720,11 @@ driver_lab:
           "5-6": "contained bad: an ordinary slump or margin squeeze in line with the outlook, guidance withheld for macro reasons, a soft quarter with no cut"
           "7-8": "event: guidance cut or withdrawn for company reasons, a clear miss vs the company's own guide, a large new charge or write-down not from a chosen exit"
           "9-10": "severe: going-concern doubt, missed debt payments, bankruptcy risk, material weakness or restatement, a massive charge that resets the business"
+    redact:                       # EXAM10 anchor calibration (emci 15:17Z 2026-12-11): judge the text, not a remembered outcome
+      enabled: false              # dial: blank company name, ticker, filing date and dates/years in every filing sent
+      years: true                 # also blank bare years (2019-2026 style) inside the text
+    anchors:                      # EXAM10-design.md: known disasters (recall) + held blind exam 9 days (false alarms)
+      bars: {anchor_confirmed: 0.90, blind_false_confirmed_max: 0.01, watch_junk_max_share: 0.20}   # frozen before any AI call
     layers:                       # emci 19:32Z: layer-aware reader (AI Complex Map). Frozen 19:4xZ before any exam 8 row was graded
       enabled: false              # dial: the reader + critic get the ticker's layer, its bad-news taxonomy and like-for-like
                                   #   0-10 anchors (same scale as critic.cascade.anchors); checks report precision/recall per layer

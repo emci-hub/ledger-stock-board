@@ -26,3 +26,13 @@ Question: does putting the reader's tagged timeline into a model beat the counte
 **Default?** Never. Stays a paper-only panel until GREEN on the full run and the luck bar holds on live paper days.
 
 **Known weak spots stated up front.** Bad events: 28 current-reader (too few to learn from); good side showed no edge in the counted odds; most days have no event. A RED or YELLOW result is the expected outcome and is reported plainly.
+
+## Amendment 1 (2026-12-11, same hour, still BEFORE any result): emci spec + coordinator rules
+- **Purge/embargo:** 20 trading days dropped at the train/test boundary and before every walk-forward quarter (labels look 5 and 20 sessions ahead).
+- **Error bands and the luck bar** use a block bootstrap by calendar week (2,000 resamples), not i.i.d. days. GREEN needs: model log loss beats coin, base rate and counted odds on the point estimate, AND the weekly-bootstrap 95% interval for (model minus counted odds) log loss lies below 0, AND the confident-day hit-rate bootstrap band (same weeks) excludes 50% with at least 30 confident days. YELLOW and RED as before (point estimates).
+- **Decay:** our measured per-pool decay (config `timelines.decay_days`, step-0 measurements) is primary. emci's priors (good news ~2 sessions, bad news ~5) are the fallback only for pools with no measured value.
+- **Repeat novelty:** a second event in the same ticker and pool within 5 sessions of the previous one counts at weight **0.2** (frozen here).
+- **Earnings surprise enters once:** the raw surprise feature is set to 0 (and flagged) when a good-results event (the tag that already uses the surprise) is within the last 10 sessions of that ticker.
+- **IV percentile** enters as a value plus a missing flag (0 when missing, never imputed); the flag carries the information.
+- **Paper-vs-talk slot:** column exists, empty, not in the model until the paper/talk tag is built.
+- Predictions also reported for the 20-session horizon (not gated).

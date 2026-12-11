@@ -544,7 +544,7 @@ def cmd_event_objects(cfg, a):
         q = q[q["regime"] == "QUIET"]
         base = float(q["abn"].abs().mean()) if len(q) else np.nan
         frames[t] = (day, base)
-        if (cfg["driver_lab"].get("chart_view") or {}).get("enabled"):
+        if (cfg["driver_lab"].get("chart_view") or {}).get("enabled") or (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
             from crowd_data import chart_data as CH
             CV = CH.settings(cfg)
             aux[t] = (CH.volume_x(stock, CV["volume_window"]), CH.iv_percentile(day.set_index("date")["iv_atm"], CV["iv_min_prior"]), earn)
@@ -600,6 +600,13 @@ def cmd_event_objects(cfg, a):
             if t in aux and t in timelines:
                 tl = TL.build(day, objs[objs["ticker"] == t], base, cfg)
                 charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg)
+    tmodel = {}
+    if aux and (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
+        from crowd_data import timeline_model as TM
+        TMS = TM.settings(cfg)
+        tmodel = {"quick": TM.run(cfg, frames, aux, objs, reg_df, names=TMS["names"]), "full": TM.run(cfg, frames, aux, objs, reg_df)}
+        for k, v in tmodel.items():
+            print(f"TIMELINE MODEL {k} {v['rating'].upper()}: {v['why']} | n_train {v['n_train']} n_test {v['n_test']} | log loss {v.get('log_loss')}")
     patterns = CH.pattern_table(objs, frames, cfg, EO.settings(cfg)["min_n_odds"]) if aux else []
     section_map = []
     if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
@@ -608,6 +615,12 @@ def cmd_event_objects(cfg, a):
         if charts:
             from crowd_data import chart_data as CH
             section_map += CH.tests(cfg, charts, cards)
+        if tmodel:
+            for k, name in (("quick", "Timeline model, quick test on NVDA/AMD/SMCI"), ("full", "Timeline model, all AI-race tickers")):
+                v = tmodel[k]
+                section_map.append({"section": "8" + ("a" if k == "quick" else "b"), "name": name + " (paper only, never default)", "rating": v["rating"],
+                                    "why": f"{v['why']}. Test log loss {v.get('log_loss')}, confident-day hit rate {v.get('confident_hit_rate')} on {v.get('confident_days')} days",
+                                    "numbers": {"n_train": v["n_train"], "n_test": v["n_test"]}})
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
         section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
                             "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
@@ -620,7 +633,7 @@ def cmd_event_objects(cfg, a):
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
+                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",

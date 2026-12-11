@@ -1,0 +1,180 @@
+"""Pooled timeline-state model (emci 2026-12-11; pre-registered in docs/plans/driver-lab/TIMELINE-MODEL-PREREG.md before any result).
+One row per ticker-day. Features = decaying news pressure per sign and per pool (partial pooling), anchors, quiet z, volume, surprise,
+SMH regime. Label = next-5-session abnormal return in x-normal units. Additive (logistic + ridge) so each prediction splits into
+per-feature contributions. Scored on a time split against coin flip, base rate and counted odds. Paper only, $0, no AI."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from . import event_objects as EO
+from . import timelines as TL
+
+OTHER = ["since_last", "to_next_earn", "recent_move_x", "volume_x", "surprise", "surprise_missing", "semis_up", "rel20"]
+
+
+def settings(cfg: dict) -> dict:
+    return cfg["driver_lab"]["timeline_model"]
+
+
+def dataset(t: str, day: pd.DataFrame, base: float, objs_t: pd.DataFrame, vx: pd.Series, earn: pd.DataFrame | None,
+            reg: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    S, T = settings(cfg), TL.settings(cfg)
+    n = len(day)
+    if n < 60 or not base or base <= 0:
+        return pd.DataFrame()
+    dec, extra = T["decay_days"], T["stack_extra"]
+    abn = day["abn"].to_numpy(dtype="float64")
+    items = [(int(r.i), float(r.grade) / 10.0, int(dec.get(r.pool, dec["default"])), r.pool, r.tier == "good", r.tier)
+             for r in objs_t.itertuples(index=False) if pd.notna(r.i) and pd.notna(r.grade)]
+    out = {"ticker": t, "date": day["date"].to_numpy()}
+    gp = TL._side_pressure(n, [(i, m, d) for i, m, d, _, g, _ in items if g], extra)
+    bp = TL._side_pressure(n, [(i, m, d) for i, m, d, _, g, _ in items if not g], extra)
+    out["good_p"], out["bad_p"] = gp, bp
+    for pool in sorted({p for _, _, _, p, _, _ in items}):
+        out[f"p_{pool}"] = TL._side_pressure(n, [(i, m, d) for i, m, d, p, _, _ in items if p == pool], extra)
+    last = np.full(n, 20.0)
+    lastkey = np.full(n, None, dtype=object)
+    ev_i = sorted(items, key=lambda x: x[0])
+    for i, _, _, pool, _, tier in ev_i:
+        for k in range(0, 5):
+            if i + k < n:
+                lastkey[i + k] = (pool, tier)
+        for k in range(0, 20):
+            if i + k < n:
+                last[i + k] = min(last[i + k], k)
+    out["since_last"], out["last_key"] = last, lastkey
+    dates = pd.DatetimeIndex(day["date"])
+    if earn is not None and len(earn):
+        ed = pd.to_datetime(earn["report_date"]).dropna().sort_values().to_numpy()
+        pos = np.searchsorted(ed, dates.to_numpy(), side="right")
+        nxt = np.where(pos < len(ed), (ed[np.minimum(pos, len(ed) - 1)] - dates.to_numpy()).astype("timedelta64[D]").astype(float), 99.0)
+        out["to_next_earn"] = np.minimum(nxt / 1.4, 30.0)
+        e = earn.assign(report_date=pd.to_datetime(earn["report_date"])).dropna(subset=["report_date"]).sort_values("report_date")
+        sp = pd.merge_asof(pd.DataFrame({"date": dates}), e[["report_date", "surprise_pct"]], left_on="date", right_on="report_date",
+                           direction="backward", tolerance=pd.Timedelta(days=100))["surprise_pct"]
+        out["surprise_missing"] = sp.isna().astype(float).to_numpy()
+        out["surprise"] = sp.fillna(0.0).clip(-50, 50).to_numpy()
+    else:
+        out["to_next_earn"], out["surprise"], out["surprise_missing"] = np.full(n, 30.0), np.zeros(n), np.ones(n)
+    out["recent_move_x"] = (pd.Series(np.abs(abn)).rolling(5, min_periods=3).mean() / base).to_numpy()
+    out["volume_x"] = (vx.reindex(dates.values).fillna(1.0).clip(0, 8).to_numpy() if len(vx) else np.ones(n))
+    h = S["horizon"]
+    fwd = np.full(n, np.nan)
+    for j in range(n - h):
+        w = abn[j + 1:j + h + 1]
+        if np.isfinite(w).all():
+            fwd[j] = w.sum() / base
+    out["y"] = fwd
+    df = pd.DataFrame(out)
+    if len(reg):
+        r = reg.rename(columns={"date": "date"})[["date", "semis_up", "rel20"]].copy()
+        r["semis_up"] = r["semis_up"].astype("float64")
+        df = df.merge(r, on="date", how="left")
+    for c in ("semis_up", "rel20"):
+        if c not in df:
+            df[c] = np.nan
+    df["semis_up"], df["rel20"] = df["semis_up"].fillna(0.5), df["rel20"].fillna(0.0).clip(-30, 30)
+    df["recent_move_x"] = df["recent_move_x"].fillna(1.0).clip(0, 10)
+    return df
+
+
+def _loss(p, y):
+    p = np.clip(p, 1e-4, 1 - 1e-4)
+    return float(-(y * np.log(p) + (1 - y) * np.log(1 - p)).mean())
+
+
+def _design(df, pool_cols, scale_pool, mu=None, sd=None):
+    cols = ["good_p", "bad_p"] + pool_cols + OTHER
+    X = df.reindex(columns=cols).fillna(0.0).to_numpy(dtype="float64")
+    k = 2 + len(pool_cols)
+    if mu is None:
+        mu, sd = X[:, k:].mean(0), X[:, k:].std(0)
+        sd[sd == 0] = 1.0
+    X[:, k:] = (X[:, k:] - mu) / sd
+    X[:, 2:k] *= scale_pool
+    return X, cols, mu, sd
+
+
+def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFrame, names: list[str] | None = None) -> dict:
+    from sklearn.linear_model import LogisticRegression, Ridge
+    S = settings(cfg)
+    ds = []
+    for t, (day, base) in frames.items():
+        if names is not None and t not in names:
+            continue
+        if t not in aux:
+            continue
+        d = dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg, cfg)
+        if len(d):
+            ds.append(d)
+    if not ds:
+        return {"rating": "red", "why": "no rows to model", "n_train": 0, "n_test": 0}
+    df = pd.concat(ds, ignore_index=True)
+    df = df[df["date"] >= pd.Timestamp(S["train_start"])].reset_index(drop=True)
+    pool_cols = sorted(c for c in df.columns if c.startswith("p_"))
+    scale_pool = 1.0 / np.sqrt(S["pool_penalty_x"])
+    test_start, gap = pd.Timestamp(S["test_start"]), pd.Timedelta(days=int(S["gap_days"] * 1.5))
+    test = df[(df["date"] >= test_start) & df["y"].notna()]
+    if test.empty or df[(df["date"] <= pd.Timestamp(S["train_end"])) & df["y"].notna()].empty:
+        return {"rating": "red", "why": "no train or no test rows", "n_train": 0, "n_test": int(len(test))}
+    quarters = sorted(set(test["date"].dt.to_period("Q")))
+    P, Pc, Pb, Pk, Y, SZ, SZhat, KEY = [], [], [], [], [], [], [], []
+    lat = {}
+    for q in quarters:
+        qs, qe = q.start_time, q.end_time
+        tr = df[(df["date"] <= qs - gap) & df["y"].notna()]
+        te = test[(test["date"] >= qs) & (test["date"] <= qe)]
+        if len(tr) < 200 or te.empty:
+            continue
+        Xtr, cols, mu, sd = _design(tr, pool_cols, scale_pool)
+        ytr = (tr["y"] > 0).astype(int).to_numpy()
+        clf = LogisticRegression(C=S["C"], max_iter=500).fit(Xtr, ytr)
+        reg_m = Ridge(alpha=S["ridge_alpha"]).fit(Xtr, tr["y"].clip(-8, 8).to_numpy())
+        Xte, _, _, _ = _design(te, pool_cols, scale_pool, mu, sd)
+        p = clf.predict_proba(Xte)[:, 1]
+        base_rate = float(ytr.mean())
+        prior = objs[(objs["era"] == "ai_race") & (pd.to_datetime(objs["day0"]) + pd.Timedelta(days=10) < qs)]
+        cells = EO.cells(prior, cfg) if len(prior) else pd.DataFrame(columns=["pool", "tier", "era", "earns_odds", "p_up"])
+        look = {(r.pool, r.tier): r.p_up for r in cells[(cells["era"] == "ai_race") & cells["earns_odds"]].itertuples()}
+        pc = np.array([look.get(k, base_rate) if k is not None else base_rate for k in te["last_key"]])
+        P.append(p); Pc.append(pc); Pb.append(np.full(len(te), base_rate)); Y.append((te["y"] > 0).astype(int).to_numpy())
+        SZ.append(te["y"].to_numpy()); SZhat.append(reg_m.predict(Xte)); KEY.append(te[["ticker", "date"]])
+        coef = clf.coef_[0]
+        for t, g in te.groupby("ticker"):
+            r = g.iloc[[-1]]
+            x = _design(r, pool_cols, scale_pool, mu, sd)[0][0]
+            contrib = coef * x
+            top = sorted(zip(cols, contrib), key=lambda z: -abs(z[1]))[:3]
+            lat[t] = {"date": str(pd.Timestamp(r["date"].iloc[0]).date()), "p_up": round(float(clf.predict_proba(x[None, :])[0, 1]), 3),
+                      "top_contributions": [{"feature": c, "log_odds": round(float(v), 3)} for c, v in top]}
+    if not P:
+        return {"rating": "red", "why": "no quarter had 200+ training rows", "n_train": 0, "n_test": int(len(test))}
+    p, pc, pb, y = np.concatenate(P), np.concatenate(Pc), np.concatenate(Pb), np.concatenate(Y)
+    sz, szh, key = np.concatenate(SZ), np.concatenate(SZhat), pd.concat(KEY, ignore_index=True)
+    ll = {"model": _loss(p, y), "coin": _loss(np.full(len(y), 0.5), y), "base_rate": _loss(pb, y), "counted_odds": _loss(pc, y)}
+    br = {"model": float(((p - y) ** 2).mean()), "coin": 0.25, "base_rate": float(((pb - y) ** 2).mean()), "counted_odds": float(((pc - y) ** 2).mean())}
+    lo_b, hi_b = S["confident_band"]
+    conf = (p < lo_b) | (p > hi_b)
+    key["pos"] = key.groupby("ticker").cumcount()
+    sel = conf & (key["pos"] % S["horizon"] == 0).to_numpy()          # non-overlapping 5-day labels
+    n_conf = int(sel.sum())
+    hits = int(((p[sel] > 0.5) == (y[sel] == 1)).sum())
+    lo, hi = EO.wilson(hits, n_conf) if n_conf else (np.nan, np.nan)
+    beats_all = ll["model"] < min(ll["coin"], ll["base_rate"], ll["counted_odds"])
+    beats_two = ll["model"] < min(ll["coin"], ll["base_rate"])
+    band_ok = n_conf >= S["min_confident_days"] and np.isfinite(lo) and (lo > 0.5 or hi < 0.5)
+    if ll["model"] >= ll["coin"]:
+        rating, why = "red", "does not beat a coin flip on the test days"
+    elif beats_all and band_ok:
+        rating, why = "green", "beats coin, base rate and counted odds on log loss and the confident-day hit rate excludes 50%"
+    else:
+        rating = "yellow"
+        why = ("beats coin and base rate" if beats_two else "beats the coin flip only") + ("" if beats_all else ", not the counted odds") + \
+              ("; confident days thin or band includes 50%" if not band_ok else "")
+    mae = {"model": float(np.abs(sz - szh).mean()), "zero": float(np.abs(sz).mean())}
+    return {"rating": rating, "why": why, "n_train": int(len(df[(df['date'] <= pd.Timestamp(S['train_end'])) & df['y'].notna()])), "n_test": int(len(y)),
+            "tickers": int(df["ticker"].nunique()), "log_loss": {k: round(v, 4) for k, v in ll.items()}, "brier": {k: round(v, 4) for k, v in br.items()},
+            "confident_days": n_conf, "confident_hit_rate": None if not n_conf else round(hits / n_conf, 3),
+            "confident_band": None if not n_conf else [round(float(lo), 3), round(float(hi), 3)],
+            "size_mae_x": {k: round(v, 3) for k, v in mae.items()}, "latest": lat}

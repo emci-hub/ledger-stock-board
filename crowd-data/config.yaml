@@ -940,7 +940,6 @@ driver_lab:
     train_start: "2022-11-30"
     train_end: "2024-12-31"
     test_start: "2025-01-01"
-    gap_days: 5                   # last training sessions dropped (label overlap)
     horizon: 5                    # sessions of abnormal return in the label
     pool_penalty_x: 4.0           # pool columns penalised this much harder than sign columns (partial pooling)
     C: 0.5
@@ -950,6 +949,13 @@ driver_lab:
     min_cell_n: 30                # counted-odds baseline needs a cell with this many closed outcomes
     names: [NVDA, AMD, SMCI]      # quick test sample
     refit: quarterly
+    embargo_sessions: 20          # purge at train/test boundary and before every walk-forward quarter
+    novelty_weight: 0.2           # repeat event, same ticker and pool within novelty_days
+    novelty_days: 5
+    surprise_residual_days: 10    # raw surprise zeroed when a good-results event is this recent (it already carries the surprise)
+    prior_decay: {good: 2, bad: 5}   # emci priors, only for pools without a measured decay
+    bootstrap_resamples: 2000
+    bootstrap_seed: 20261211
   chart_view:                     # per-ticker price chart + extra inputs already in our store (emci 2026-12-11; frozen before results)
     enabled: false                # dial (flipped on with the first PC run)
     show_days: 250                # sessions drawn per ticker

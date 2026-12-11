@@ -60,3 +60,14 @@ def test_missing_iv_is_flagged_not_imputed_and_surprise_enters_once():
     d = TM.dataset("AAA", day, base, ev, aux["AAA"][0], aux["AAA"][2], reg, CFG, aux["AAA"][1])
     assert (d["iv_missing"] == 1.0).all() and (d["iv_pct"] == 0.0).all()
     assert d.loc[62, "surprise"] == 0.0 and d.loc[100, "surprise"] != 0.0 and "paper_vs_talk" in d
+
+
+def test_regime_views_and_covariate_rule():
+    frames, aux, objs, reg = _world()
+    dates = frames["AAA"][0]["date"]
+    blocks = pd.DataFrame({"date": dates, "TARIFF_WAR": ((dates >= "2025-04-03") & (dates < "2025-07-01")).astype(float),
+                           "RATE_SHOCK": ((dates >= "2022-12-01") & (dates < "2022-12-20")).astype(float)})
+    r = TM.run(CFG, frames, aux, objs, reg, blocks=blocks)
+    v = r["regime_views"]
+    assert v["all_days"]["days"] == v["block_days"]["days"] + v["excluding_block_days"]["days"]
+    assert "RATE_SHOCK" not in r["block_covariates_used"]      # only 14 flagged sessions ever: reported, not modelled

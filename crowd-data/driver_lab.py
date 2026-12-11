@@ -601,11 +601,21 @@ def cmd_event_objects(cfg, a):
                 tl = TL.build(day, objs[objs["ticker"] == t], base, cfg)
                 charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg)
     tmodel = {}
+    regime_spans = []
     if aux and (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
         from crowd_data import timeline_model as TM
         TMS = TM.settings(cfg)
-        tmodel = {"quick": TM.run(cfg, frames, aux, objs, reg_df, names=TMS["names"]), "full": TM.run(cfg, frames, aux, objs, reg_df)}
+        blocks_df = pd.DataFrame()
+        if (cfg["driver_lab"].get("regime_blocks") or {}).get("enabled"):
+            from crowd_data import regime_blocks as RB
+            _sp = store / "stocks" / f"{RB.settings(cfg)['benchmark']}.parquet"
+            blocks_df = RB.build(pd.read_parquet(_sp) if _sp.exists() else None, cfg)
+            regime_spans = RB.spans(blocks_df, cfg) if len(blocks_df) else []
+        tmodel = {"quick": TM.run(cfg, frames, aux, objs, reg_df, names=TMS["names"], blocks=blocks_df if len(blocks_df) else None),
+                  "full": TM.run(cfg, frames, aux, objs, reg_df, blocks=blocks_df if len(blocks_df) else None)}
         for k, v in tmodel.items():
+            if v.get("regime_views"):
+                print(f"REGIME VIEWS {k}: " + "; ".join(f"{n} {w.get('days')} days {w.get('log_loss', w.get('note'))}" for n, w in v["regime_views"].items()))
             print(f"TIMELINE MODEL {k} {v['rating'].upper()}: {v['why']} | n_train {v['n_train']} n_test {v['n_test']} | log loss {v.get('log_loss')}")
     patterns = CH.pattern_table(objs, frames, cfg, EO.settings(cfg)["min_n_odds"]) if aux else []
     section_map = []
@@ -621,6 +631,26 @@ def cmd_event_objects(cfg, a):
                 section_map.append({"section": "8" + ("a" if k == "quick" else "b"), "name": name + " (paper only, never default)", "rating": v["rating"],
                                     "why": f"{v['why']}. Test log loss {v.get('log_loss')}, confident-day hit rate {v.get('confident_hit_rate')} on {v.get('confident_days')} days",
                                     "numbers": {"n_train": v["n_train"], "n_test": v["n_test"]}})
+        if tmodel and (cfg["driver_lab"].get("regime_blocks") or {}).get("enabled"):
+            RBS = cfg["driver_lab"]["regime_blocks"]
+            vs = (tmodel["full"].get("regime_views") or {})
+            def _beats(v):
+                if not v or "log_loss" not in v or v["days"] < RBS["min_view_days"]:
+                    return None
+                l = v["log_loss"]
+                return bool(l["model"] < min(l["coin"], l["counted_odds"]))
+            a, b_, c_ = _beats(vs.get("all_days")), _beats(vs.get("block_days")), _beats(vs.get("excluding_block_days"))
+            if not regime_spans:
+                r8, w8 = "red", "regime blocks could not be built (benchmark prices missing)"
+            elif a and c_:
+                r8, w8 = "green", "model beats coin and counted odds with and without block days"
+            elif a is False and c_ is False:
+                r8, w8 = "red", "model does not beat coin and counted odds with or without block days"
+            else:
+                r8, w8 = "yellow", f"mixed or thin: all days {a}, block days {b_}, excluding block days {c_} (None = under {RBS['min_view_days']} days)"
+            section_map.append({"section": "8c", "name": "Regime blocks (COVID, rate shock, tariff war) as parent state, AI race primary",
+                                "rating": r8, "why": w8 + ". Blocks: " + ", ".join(f"{x['label']} {x['start']}" + (f" to {x['end']}" if x['end'] else " (running)") for x in regime_spans) +
+                                "; block flags enter the model only with 60+ training sessions", "numbers": {"views": {k: v.get("days") for k, v in vs.items()}}})
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
         section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
                             "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
@@ -633,7 +663,7 @@ def cmd_event_objects(cfg, a):
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
+                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",

@@ -104,8 +104,8 @@ def _loss(p, y):
     return float(-(y * np.log(p) + (1 - y) * np.log(1 - p)).mean())
 
 
-def _design(df, pool_cols, scale_pool, mu=None, sd=None):
-    cols = ["good_p", "bad_p", "net_dose"] + pool_cols + OTHER
+def _design(df, pool_cols, scale_pool, mu=None, sd=None, extra=()):
+    cols = ["good_p", "bad_p", "net_dose"] + pool_cols + OTHER + list(extra)
     X = df.reindex(columns=cols).fillna(0.0).to_numpy(dtype="float64")
     k = 3 + len(pool_cols)
     if mu is None:
@@ -116,7 +116,8 @@ def _design(df, pool_cols, scale_pool, mu=None, sd=None):
     return X, cols, mu, sd
 
 
-def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFrame, names: list[str] | None = None) -> dict:
+def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFrame, names: list[str] | None = None,
+        blocks: pd.DataFrame | None = None) -> dict:
     from sklearn.linear_model import LogisticRegression, Ridge
     S = settings(cfg)
     ds = []
@@ -132,14 +133,22 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
         return {"rating": "red", "why": "no rows to model", "n_train": 0, "n_test": 0}
     df = pd.concat(ds, ignore_index=True)
     df = df[df["date"] >= pd.Timestamp(S["train_start"])].reset_index(drop=True)
+    blk_cols = []
+    if blocks is not None and len(blocks):
+        blk_cols = [c for c in blocks.columns if c != "date"]
+        df = df.merge(blocks, on="date", how="left")
+        for c in blk_cols:
+            df[c] = df[c].fillna(0.0)
     pool_cols = sorted(c for c in df.columns if c.startswith("p_"))
+    RB_min = cfg["driver_lab"].get("regime_blocks", {}).get("min_train_days_for_covariate", 60)
+    used_cov = set()
     scale_pool = 1.0 / np.sqrt(S["pool_penalty_x"])
     test_start, gap = pd.Timestamp(S["test_start"]), pd.Timedelta(days=int(S["embargo_sessions"] * 1.45))
     test = df[(df["date"] >= test_start) & df["y"].notna()]
     if test.empty or df[(df["date"] <= pd.Timestamp(S["train_end"]) - gap) & df["y"].notna()].empty:
         return {"rating": "red", "why": "no train or no test rows", "n_train": 0, "n_test": int(len(test))}
     quarters = sorted(set(test["date"].dt.to_period("Q")))
-    P, Pc, Pb, Pk, Y, SZ, SZhat, KEY = [], [], [], [], [], [], [], []
+    P, Pc, Pb, Pk, Y, SZ, SZhat, KEY, BL = [], [], [], [], [], [], [], [], []
     lat = {}
     for q in quarters:
         qs, qe = q.start_time, q.end_time
@@ -147,11 +156,13 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
         te = test[(test["date"] >= qs) & (test["date"] <= qe)]
         if len(tr) < 200 or te.empty:
             continue
-        Xtr, cols, mu, sd = _design(tr, pool_cols, scale_pool)
+        extra = [c for c in blk_cols if tr[c].sum() >= RB_min]       # a block flag enters only with 60+ training sessions
+        used_cov.update(extra)
+        Xtr, cols, mu, sd = _design(tr, pool_cols, scale_pool, extra=extra)
         ytr = (tr["y"] > 0).astype(int).to_numpy()
         clf = LogisticRegression(C=S["C"], max_iter=500).fit(Xtr, ytr)
         reg_m = Ridge(alpha=S["ridge_alpha"]).fit(Xtr, tr["y"].clip(-8, 8).to_numpy())
-        Xte, _, _, _ = _design(te, pool_cols, scale_pool, mu, sd)
+        Xte, _, _, _ = _design(te, pool_cols, scale_pool, mu, sd, extra)
         p = clf.predict_proba(Xte)[:, 1]
         base_rate = float(ytr.mean())
         prior = objs[(objs["era"] == "ai_race") & (pd.to_datetime(objs["day0"]) + pd.Timedelta(days=10) < qs)]
@@ -159,11 +170,11 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
         look = {(r.pool, r.tier): r.p_up for r in cells[(cells["era"] == "ai_race") & cells["earns_odds"]].itertuples()}
         pc = np.array([look.get(k, base_rate) if k is not None else base_rate for k in te["last_key"]])
         P.append(p); Pc.append(pc); Pb.append(np.full(len(te), base_rate)); Y.append((te["y"] > 0).astype(int).to_numpy())
-        SZ.append(te["y"].to_numpy()); SZhat.append(reg_m.predict(Xte)); KEY.append(te[["ticker", "date"]])
+        BL.append(te[blk_cols].sum(axis=1).to_numpy() > 0 if blk_cols else np.zeros(len(te), dtype=bool)); SZ.append(te["y"].to_numpy()); SZhat.append(reg_m.predict(Xte)); KEY.append(te[["ticker", "date"]])
         coef = clf.coef_[0]
         for t, g in te.groupby("ticker"):
             r = g.iloc[[-1]]
-            x = _design(r, pool_cols, scale_pool, mu, sd)[0][0]
+            x = _design(r, pool_cols, scale_pool, mu, sd, extra)[0][0]
             contrib = coef * x
             top = sorted(zip(cols, contrib), key=lambda z: -abs(z[1]))[:3]
             lat[t] = {"date": str(pd.Timestamp(r["date"].iloc[0]).date()), "p_up": round(float(clf.predict_proba(x[None, :])[0, 1]), 3),
@@ -207,10 +218,26 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
         why = ("beats coin and base rate" if beats_two else "beats the coin flip only") + ("" if beats_all else ", not the counted odds") + \
               ("" if d_hi < 0 or not beats_all else ", but not clearly beyond week-to-week noise") + ("; confident days thin or band includes 50%" if not band_ok else "")
     lo, hi = h_lo, h_hi
+    inblk = np.concatenate(BL)
+    def view(mask):
+        m = np.asarray(mask)
+        if int(m.sum()) < 20:
+            return {"days": int(m.sum()), "note": "too few days"}
+        ix0 = np.where(m)[0]
+        wk = {w: ix0[week[ix0] == w] for w in np.unique(week[ix0])}
+        ws = np.array(list(wk))
+        rg = np.random.default_rng(S["bootstrap_seed"] + 1)
+        dd = []
+        for _ in range(S["bootstrap_resamples"]):
+            ixx = np.concatenate([wk[w] for w in rg.choice(ws, size=len(ws), replace=True)])
+            dd.append((L["model"][ixx] - L["counted_odds"][ixx]).mean())
+        return {"days": int(m.sum()), "log_loss": {k: round(float(v[m].mean()), 4) for k, v in L.items()},
+                "model_minus_counted_ci": [round(float(np.percentile(dd, 2.5)), 4), round(float(np.percentile(dd, 97.5)), 4)]}
+    views = {"all_days": view(np.ones(len(y), dtype=bool)), "block_days": view(inblk), "excluding_block_days": view(~inblk)}
     mae = {"model": float(np.abs(sz - szh).mean()), "zero": float(np.abs(sz).mean())}
     return {"rating": rating, "why": why, "n_train": int(len(df[(df['date'] <= pd.Timestamp(S['train_end'])) & df['y'].notna()])), "n_test": int(len(y)),
             "tickers": int(df["ticker"].nunique()), "log_loss": {k: round(v, 4) for k, v in ll.items()}, "brier": {k: round(v, 4) for k, v in br.items()},
             "confident_days": n_conf, "confident_hit_rate": None if not n_conf else round(hits / n_conf, 3),
             "confident_band": None if not n_conf or not np.isfinite(lo) else [round(float(lo), 3), round(float(hi), 3)],
-            "vs_counted_odds_ci": [round(d_lo, 4), round(d_hi, 4)],
+            "vs_counted_odds_ci": [round(d_lo, 4), round(d_hi, 4)], "regime_views": views, "block_covariates_used": sorted(used_cov),
             "size_mae_x": {k: round(v, 3) for k, v in mae.items()}, "latest": lat}

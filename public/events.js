@@ -129,13 +129,13 @@
   }
   var CODE = { q: "quiet", b: "band", g: "good", r: "bad", m: "mixed" };
   var TIERCOL = { confirmed: "#e0645c", watch: "#d6a84a", good: "#5fbf8f" };
-  function renderCharts(charts, cards) {
+  function renderCharts(charts, cards, spans) {
     var box = $("charts");
     box.textContent = "";
     var names = Object.keys(charts || {}).filter(function (t) { return charts[t] && charts[t].close; }).sort();
     if (!names.length) return;
     box.appendChild(el("h2", null, "Chart view"));
-    box.appendChild(el("p", "ev-thin", "Price line with the timeline along the bottom (green good news fading, red bad news fading, amber both, blue-grey tail of an event, dark quiet; a white dot = a big move on a quiet day nothing explains). Circles are reader events: green good (rule-based), red confirmed bad, amber soft watch; bigger = higher grade; several on one day stack upward. Dashed lines are earnings and macro dates, brighter when still ahead. Small ticks under the line = volume at least 2x normal. Click a circle for the details."));
+    box.appendChild(el("p", "ev-thin", "Price line with the timeline along the bottom (green good news fading, red bad news fading, amber both, blue-grey tail of an event, dark quiet; a white dot = a big move on a quiet day nothing explains). Circles are reader events: green good (rule-based), red confirmed bad, amber soft watch; bigger = higher grade; several on one day stack upward. Coloured strips along the top are regime blocks (red COVID, amber rate shock, lilac tariff war, blue AI race, the primary era). Dashed lines are earnings and macro dates, brighter when still ahead. Small ticks under the line = volume at least 2x normal. Click a circle for the details."));
     var sel = el("select", "ev-sel");
     names.forEach(function (t) { var o = el("option", null, t); o.value = t; sel.appendChild(o); });
     box.appendChild(sel);
@@ -157,6 +157,14 @@
         sv("rect", { x: X(i), y: TB, width: dx + 0.5, height: 14, fill: SHADE[st] }, svg);
       }
       (c.unexplained || []).forEach(function (i) { sv("circle", { cx: X(i) + dx / 2, cy: TB + 7, r: 2.5, fill: "#fff" }, svg); });
+      var BLK = { COVID: "#e0645c", RATE_SHOCK: "#d6a84a", TARIFF_WAR: "#b9a6ff", AI_RACE: "#4aa3c9" };
+      (spans || []).forEach(function (b, k) {
+        var s0 = b.start, e0 = b.end || c.dates[n - 1], a = -1, z = -1;
+        c.dates.forEach(function (d, i) { if (d >= s0 && d <= e0) { if (a < 0) a = i; z = i; } });
+        if (a < 0) return;
+        var bar = sv("rect", { x: X(a), y: 1 + k * 3, width: Math.max(2, X(z) - X(a) + dx), height: 2.5, fill: BLK[b.name] || "#999" }, svg);
+        sv("title", {}, bar).textContent = b.label + " block from " + b.start + (b.end ? " to " + b.end : " (still running)");
+      });
       var pts = c.close.map(function (v, i) { return v == null ? null : X(i) + "," + Y(v); }).filter(Boolean).join(" ");
       sv("polyline", { points: pts, fill: "none", stroke: "#cfd8ea", "stroke-width": 1.6 }, svg);
       [lo + pad, (lo + hi) / 2, hi - pad].forEach(function (v) {
@@ -238,6 +246,11 @@
       t.appendChild(r);
       box.appendChild(t);
       box.appendChild(el("p", "ev-thin", p[1] + ": " + v.why));
+      var rv = v.regime_views;
+      if (rv) Object.keys(rv).forEach(function (k2) {
+        var w = rv[k2];
+        box.appendChild(el("p", "ev-thin", "  " + p[1] + ", " + k2.replace(/_/g, " ") + ": " + (w.log_loss ? w.days + " days, log loss model " + w.log_loss.model + " vs coin " + w.log_loss.coin + ", counted odds " + w.log_loss.counted_odds : w.days + " days, " + w.note)));
+      });
     });
     var lat = (m.full && m.full.latest) || {};
     var names = Object.keys(lat).sort();
@@ -312,7 +325,7 @@
       renderDayTypes(doc.day_types || []);
       renderTimelines(doc.timelines || {});
       renderTickets(doc.tickets);
-      renderCharts(doc.charts || {}, doc.cards || []);
+      renderCharts(doc.charts || {}, doc.cards || [], doc.regime_spans || []);
       renderPatterns(doc.patterns || []);
       renderModel(doc.timeline_model);
       var box = $("cards");

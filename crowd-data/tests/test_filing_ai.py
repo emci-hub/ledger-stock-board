@@ -451,6 +451,13 @@ def test_redaction_blanks_name_ticker_dates_only_with_dial_and_versions_prompt()
                            ("PFIZER INC.\n(Exact name of registrant)\nPfizer cut", "PFE", "Pfizer")]:
         out = FA.redact(cover, tk, c)
         assert bad.lower() not in out.lower(), out
+    j = ("BED BATH & BEYOND INC.\n(Exact name of registrant)\nSee bedbathandbeyond.com or email IR@BedBathandBeyond.com; "
+         "EX-99.1 2 pressreleaseofbedbath.htm https://investors.bedbath.com/x [X]:TheBedBathMember sales fell 30%.")
+    out = FA.redact(j, "BBBY", c)
+    for bad in ("bedbath", "BedBath", "pressrelease", "Member"):
+        assert bad.lower() not in out.lower(), out
+    assert "sales fell 30%" in out
+    assert "Supermicro" not in FA.redact("Supermicro said margins fell", "SMCI", c)
 
 
 def test_anchor_report_scores_anchors_and_blind_days_apart():

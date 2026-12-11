@@ -67,6 +67,10 @@ _DOC_LABEL_RX = re.compile(r"\[[^\]\n]{1,100}\.(?:htm|html|txt|xml|xsd|pdf)\]", 
 _FILE_RX = re.compile(r"\b[a-z][a-z0-9]{0,9}[-_](?:19|20)\d{6}[a-z0-9_.\-]*", re.I)     # mdb-20240530.htm, ex99-1
 _XBRL_RX = re.compile(r"(?<![\w\-])(?!us-gaap\b|dei\b|srt\b|xbrli\b|ifrs-full\b|country\b|iso4217\b)"
                       r"[a-z][a-z0-9\-]{1,9}(?=:[A-Z][A-Za-z]{2,})")                      # disca:SeniorNotes
+_EMAIL_RX = re.compile(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+")
+_URL_RX = re.compile(r"(?:https?://|www\.)\S+|\b[\w\-]+(?:\.[\w\-]+)*\.(?:com|net|org|io|ai|us|co|info|biz)\b(?:/\S*)?", re.I)
+_FILETOK_RX = re.compile(r"\S+\.(?:htm|html|txt|xml|xsd|jpg|jpeg|gif|png|pdf)\b", re.I)
+_MEMBER_RX = re.compile(r"(?:\[X\]:)?\b[A-Za-z0-9]+(?:Member|Axis|Domain)\b")
 _ACC_RX = re.compile(r"\b\d{10}-\d{2}-\d{6}\b")
 _CIK_RX = re.compile(r"(?<!\d)\d{10}(?!\d)")
 
@@ -112,17 +116,27 @@ def redact(text: str, ticker: str, cfg: dict) -> str:
     if not redact_on(cfg) or not text:
         return text
     R = settings(cfg)["redact"]
+    text = _EMAIL_RX.sub("[EMAIL]", text)                            # emails and web addresses: no bad-news value
+    text = _URL_RX.sub("[URL]", text)
+    text = _DOC_LABEL_RX.sub("[DOC]", text)                          # document file-name labels
+    text = _FILE_RX.sub("[DOC]", text)                               # ticker-YYYYMMDD file names, any ticker/case
+    text = _FILETOK_RX.sub("[DOC]", text)                            # any file name (exhibit header lines)
+    text = _XBRL_RX.sub("[X]", text)                                 # company XBRL prefixes (old tickers too)
+    text = _MEMBER_RX.sub("[X]", text)                               # XBRL members (TheHertzCorprationMember)
     found = company_names(text)
     names, first = found if found else ([], None)
     names = sorted(set(names) | set((R.get("extra_names") or {}).get(ticker) or []), key=len, reverse=True)
     for n in names:                                                   # full name / core: any case
         text = re.sub(r"(?<![A-Za-z])" + re.escape(n) + r"(?![A-Za-z])", "[COMPANY]", text, flags=re.I)
+    for n in names:                                                   # joined-up forms: bedbathandbeyond, corescientific
+        j = re.sub(r"[^A-Za-z]", "", n.replace("&", "and"))
+        j2 = re.sub(r"[^A-Za-z]", "", n)
+        for v in {j, j2}:
+            if len(v) >= 6:
+                text = re.sub(re.escape(v), "[COMPANY]", text, flags=re.I)
     if first:                                                         # short form: Title or CAPS only
         for v in {first.title(), first.upper(), first}:
             text = re.sub(r"(?<![A-Za-z])" + re.escape(v) + r"(?![A-Za-z])", "[COMPANY]", text)
-    text = _DOC_LABEL_RX.sub("[DOC]", text)                          # document file-name labels
-    text = _FILE_RX.sub("[DOC]", text)                               # ticker-YYYYMMDD file names, any ticker/case
-    text = _XBRL_RX.sub("[X]", text)                                 # company XBRL prefixes (old tickers too)
     text = _ACC_RX.sub("[ACC]", text)
     text = _CIK_RX.sub("[CIK]", text)
     if ticker:

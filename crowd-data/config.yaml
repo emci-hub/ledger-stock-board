@@ -728,6 +728,10 @@ driver_lab:
         PFE: ["Pfizer"]
         NXPI: ["NXP Semiconductors", "NXP"]
         RMBS: ["Rambus"]
+        HTZ: ["Hertz"]
+        SMCI: ["Super Micro", "Supermicro"]
+        UNH: ["UnitedHealthcare", "UnitedHealth", "United Health"]
+        NVT: ["nVent"]
     anchors:                      # EXAM10-design.md: known disasters (recall) + held blind exam 9 days (false alarms)
       bars: {anchor_confirmed: 0.90, blind_false_confirmed_max: 0.01, watch_junk_max_share: 0.20}   # frozen before any AI call
     layers:                       # emci 19:32Z: layer-aware reader (AI Complex Map). Frozen 19:4xZ before any exam 8 row was graded

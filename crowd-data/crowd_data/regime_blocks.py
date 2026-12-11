@@ -1,6 +1,6 @@
 """Regime blocks (COVID, rate shock, tariff war) as parent states. Start dated as it happened; end by a fixed rule written before results:
-first session the benchmark closes within `recover_within` of its highest close in the `pre_start_sessions` before the start, or the
-session cap. Blocks may overlap. The AI race is the primary era (a filter), not a covariate."""
+first session the benchmark closes back within `recover_within` of its highest close in the `pre_start_sessions` before the start, AFTER it
+has first closed more than `recover_within` below that peak (amendment 4), or the session cap. Blocks may overlap. The AI race is the primary era (a filter), not a covariate."""
 from __future__ import annotations
 
 import numpy as np
@@ -28,9 +28,12 @@ def build(bench: pd.DataFrame | None, cfg: dict) -> pd.DataFrame:
             continue
         peak = np.nanmax(close[max(0, i0 - S["pre_start_sessions"]):i0])
         end = min(len(b) - 1, i0 + int(blk["cap_sessions"]))
+        fell = False                                  # recovery only counts after the benchmark first closed more than recover_within below the peak
         for j in range(i0, end + 1):
             flag[j] = 1.0
-            if j > i0 and close[j] >= peak * (1 - S["recover_within"]):
+            if close[j] < peak * (1 - S["recover_within"]):
+                fell = True
+            elif fell:
                 break
         out[blk["name"]] = flag
     return out

@@ -48,10 +48,19 @@ def layers_on(cfg: dict) -> bool:
 
 def layer_of(cfg: dict, ticker: str) -> str | None:
     """The ticker's AI-Complex layer (config filing_ai.layers.map); None = not mapped."""
+    ext = bool(((cfg.get("driver_lab") or {}).get("ai_race") or {}).get("use_ext"))
     for name, L in ((settings(cfg).get("layers") or {}).get("map") or {}).items():
-        if ticker in (L.get("tickers") or []):
+        if ticker in (L.get("tickers") or []) or (ext and ticker in (L.get("tickers_ext") or [])):
             return name
     return None
+
+
+def _layer_map_for_id(cfg: dict) -> dict:
+    """Layer map as it enters the label version: tickers_ext only counts while ai_race.use_ext is on, so exam 8 prompt
+    ids stay valid with the dial off."""
+    ext = bool(((cfg.get("driver_lab") or {}).get("ai_race") or {}).get("use_ext"))
+    m = settings(cfg)["layers"]["map"]
+    return m if ext else {k: {kk: vv for kk, vv in v.items() if kk != "tickers_ext"} for k, v in m.items()}
 
 
 def layer_block(cfg: dict, ticker: str) -> str:
@@ -151,7 +160,7 @@ def prompt_id(cfg: dict) -> str:
     S = settings(cfg)
     b = {"p": system_prompt(cfg), "s": schema(cfg), "m": S["model"], "c": S["max_chars"]}
     if layers_on(cfg):                                  # the layer context is part of the label version
-        b["layers"] = S["layers"]["map"]
+        b["layers"] = _layer_map_for_id(cfg)
     if critic_on(cfg):                                  # the critic and its rule are part of the label version
         C = S["critic"]
         b["critic"] = {"p": critic_prompt(cfg), "s": critic_schema(cfg), "m": C.get("model") or S["model"],

@@ -80,6 +80,26 @@ def test_holdout_split_is_fixed_and_only_for_ai_race_names():
     assert not any(CO.is_holdout(t, d, c) for d in days[:200])
 
 
+def test_ai_race_ext_names_join_only_with_dial_and_reserved_names_never_do():
+    from crowd_data import filing_ai as FA
+    c = _cfg()
+    A = c["driver_lab"]["ai_race"]
+    ext = A["tickers_ext"]
+    assert ext and not set(ext) & set(A["tickers"]) and A["use_ext"] is False
+    assert CO.ai_race_tickers(c) == A["tickers"]
+    c["driver_lab"]["filing_ai"]["layers"]["enabled"] = True
+    pid = FA.prompt_id(c)
+    assert FA.layer_of(c, ext[0]) is None                                               # dial off: unmapped
+    A["use_ext"] = True
+    A["reserved_branch_out"] = [ext[1]]
+    names = CO.ai_race_tickers(c)
+    assert ext[0] in names and ext[1] not in names and len(names) == len(set(names))
+    assert FA.layer_of(c, ext[0]) is not None and FA.prompt_id(c) != pid
+    A["enabled"] = True
+    days = [str(d.date()) for d in pd.date_range("2021-01-01", periods=400)]
+    assert any(CO.is_holdout(ext[0], d, c) for d in days)
+    assert not any(CO.is_holdout(ext[1], d, c) for d in days)
+
 def test_burned_registry_reads_every_sheet_incl_void_folders(tmp_path):
     rep = tmp_path / "reports"
     (rep / "_void_x").mkdir(parents=True)

@@ -201,11 +201,24 @@ def ai_race(cfg: dict) -> dict:
     return (cfg.get("driver_lab") or {}).get("ai_race") or {}
 
 
+def ai_race_tickers(cfg: dict) -> list[str]:
+    """AI-race universe: tickers, plus tickers_ext when dial use_ext is on (exam 9 refill, EXAM9 Amendment 2), minus
+    any reserved branch-out name (those never enter a home-exam sheet)."""
+    A = ai_race(cfg)
+    names = list(A.get("tickers") or []) + (list(A.get("tickers_ext") or []) if A.get("use_ext") else [])
+    res = set(A.get("reserved_branch_out") or [])
+    out = []
+    for t in names:
+        if t not in res and t not in out:
+            out.append(t)
+    return out
+
+
 def is_holdout(ticker: str, day: str, cfg: dict) -> bool:
     """Locked AI-race holdout: a fixed share of AI-race filing DAYS, chosen by a seeded hash of (ticker, day) so the
     split never moves when new filings arrive. Holdout days never enter an exam sheet until the final pre-paper test."""
     A = ai_race(cfg)
-    if not A.get("enabled") or ticker not in set(A.get("tickers") or []):
+    if not A.get("enabled") or ticker not in set(ai_race_tickers(cfg)):
         return False
     h = hashlib.sha1(f"{A['holdout_seed']}|{ticker}|{day}".encode()).hexdigest()
     return int(h[:8], 16) / 0xFFFFFFFF < float(A["holdout_share"])

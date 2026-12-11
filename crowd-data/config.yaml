@@ -527,6 +527,12 @@ driver_lab:
     tickers: [NVDA, AMD, AVGO, MU, MRVL, INTC, QCOM, AMAT, LRCX, KLAC, TXN, ADI, MCHP, "ON", NXPI, MPWR, TER, ENTG, WDC, STX,
               SNPS, CDNS, ANET, CSCO, CIEN, COHR, LITE, CRDO, ALAB, DELL, HPE, SMCI, PSTG, NTAP, VRT, ETN, GEV, CEG, VST,
               TLN, MSFT, GOOGL, AMZN, META, ORCL, IBM, CRM, NOW, PLTR, ADBE, SNOW, APP, TSLA, CRWV, CORZ, IREN]
+    # Exam 9 refill (emci card 03:40Z 2026-12-11, EXAM9-design Amendment 2): frozen BEFORE any of their days were read.
+    # Rule: US-listed AI-race supply-chain names in the 12 layers, not already above, not AMD/MU/NVDA, not in the 25
+    # reserved branch-out names (overlap is dropped at run time and logged), no 8-Ks (foreign filers) = drop out.
+    use_ext: false                # dial: the AI-race universe (sheets, holdout, layers) also takes tickers_ext
+    reserved_branch_out: []       # the 25 Amendment-2 branch-out names (set on the PC); never in a home-exam sheet
+    tickers_ext: [RMBS, LSCC, GFS, QRVO, SWKS, MTSI, CRUS, SLAB, ALGM, SITM, SNDK, ONTO, FORM, MKSI, ACLS, UCTT, ICHR, AEIS, KLIC, AMKR, FN, AAOI, JNPR, JBL, FLEX, SANM, CLS, NRG, PWR, EME, HUBB, NVT, MOD, POWL, OKLO, BE, EQIX, DLR, APLD, CIFR, WULF, HUT, NBIS, NET, DDOG, MDB, AI, PATH, SOUN, DOCN]
   filing_text:                    # python crowd-data/driver_lab.py text  (runs on the PC: needs SEC_USER_AGENT)
     enabled: false                # dial: fetch 8-K text and store ONLY keyword hits + severity (never the text)
     use_severity: false           # dial: event severity of a scored 8-K = its keyword severity (else by_type above)
@@ -725,34 +731,42 @@ driver_lab:
           anchors: {"9-10": "export ban wiping a region's sales with a multi-billion charge, or a flagship delay that resets the roadmap", "7-8": "guide cut or charge from a new licence rule or a product slip", "5-6": "gross margin squeeze or slower data-center growth inside the outlook", "3-4": "a probe disclosed with no finding or number", "1-2": "known rule restated, an exec swap with a named successor"}
         custom_chips:
           tickers: [AVGO, MRVL, QCOM]
+          tickers_ext: [RMBS, LSCC, GFS]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
           taxonomy: "lost hyperscaler design win or socket; customer concentration loss; program pushed out; export restriction; guide cut"
           anchors: {"9-10": "largest custom-silicon customer lost or program cancelled with a guide reset", "7-8": "a named program delayed or a socket lost with a guide cut", "5-6": "lumpy custom revenue inside the outlook", "3-4": "customer diversification risk mentioned, no number", "1-2": "planned product transition, successor named"}
         memory:
           tickers: [MU, WDC, STX]
+          tickers_ext: [SNDK]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
           taxonomy: "pricing collapse or inventory write-down; HBM or high-end qualification failure; export ban by a country; utilisation cuts; guide cut"
           anchors: {"9-10": "inventory write-down plus sharp guide cut in a price collapse", "7-8": "a country bans the products, or a qualification lost, with a revenue hit", "5-6": "cycle softness, lower bit shipments inside the outlook", "3-4": "pricing pressure mentioned, no change to guide", "1-2": "planned capacity timing"}
         chip_tools:
           tickers: [AMAT, LRCX, KLAC, TER, ENTG, SNPS, CDNS]
+          tickers_ext: [ONTO, FORM, MKSI, ACLS, UCTT, ICHR, AEIS, KLIC, AMKR]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
           taxonomy: "new export-control rule or entity-listed customers cutting China sales; government probe or subpoena on shipments; order push-outs; guide cut"
           anchors: {"9-10": "a rule bars a large share of sales with a guide reset", "7-8": "subpoena or probe on export shipments, or a guide cut from new rules", "5-6": "digestion or order timing inside the outlook", "3-4": "rule under review, impact not quantified", "1-2": "known rule restated"}
         analog_semis:
           tickers: [TXN, ADI, MCHP, "ON", NXPI, MPWR]   # "ON" quoted: YAML reads bare ON as true
+          tickers_ext: [QRVO, SWKS, MTSI, CRUS, SLAB, ALGM, SITM]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
           taxonomy: "inventory correction with a guide cut; distributor destocking; large customer loss; restructuring charge from falling demand"
           anchors: {"9-10": "guide cut far below the company's own range with a large charge", "7-8": "guide cut for company-specific reasons", "5-6": "cyclical softness inside the outlook", "3-4": "cautious commentary, no number", "1-2": "planned site consolidation"}
         networking:
           tickers: [ANET, CSCO, CIEN, COHR, LITE, CRDO, ALAB]
+          tickers_ext: [FN, AAOI, JNPR]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
           taxonomy: "hyperscaler customer concentration loss; order push-outs; component shortage capping supply; guide cut; product transition stall"
           anchors: {"9-10": "a top customer stops buying, guide reset", "7-8": "push-outs or shortage cut the guide", "5-6": "lumpy orders inside the outlook", "3-4": "concentration risk mentioned, no number", "1-2": "planned product transition"}
         servers_storage:
           tickers: [DELL, HPE, SMCI, PSTG, NTAP]
+          tickers_ext: [JBL, FLEX, SANM, CLS]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
           taxonomy: "late filing, auditor resignation, restatement or internal-control weakness; export-compliance probe; AI-server margin collapse; delisting notice; guide cut"
           anchors: {"9-10": "auditor resigns or filings late with a delisting notice", "7-8": "margin collapse or a probe with a guide cut", "5-6": "thin AI-server margins inside the outlook", "3-4": "a review opened, no finding", "1-2": "planned auditor rotation"}
         power_cooling:
           tickers: [VRT, ETN, GEV, CEG, VST, TLN]
+          tickers_ext: [NRG, PWR, EME, HUBB, NVT, MOD, POWL, OKLO, BE]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
           taxonomy: "regulator rejects a data-center power deal or co-location; plant outage or extreme-weather loss; project or order cancelled; guide cut"
           anchors: {"9-10": "storm or outage loss that resets the year with buybacks halted", "7-8": "a regulator blocks a key deal, or a guide cut", "5-6": "weather or timing noise inside the outlook", "3-4": "a regulatory filing pending, no ruling", "1-2": "planned maintenance outage"}
         landlords:
           tickers: [CRWV, CORZ, IREN]
+          tickers_ext: [EQIX, DLR, APLD, CIFR, WULF, HUT, NBIS]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
           taxonomy: "financing stress: missed payments, covenant breach, going-concern doubt, emergency dilution; anchor tenant or GPU contract lost or delayed; bankruptcy"
           anchors: {"9-10": "missed debt payments or going-concern doubt", "7-8": "anchor tenant delays or cancels, or an emergency raise on harsh terms", "5-6": "slower ramp inside the plan", "3-4": "financing terms tighter, no breach", "1-2": "routine at-the-market equity programme"}
         model_labs:
@@ -761,6 +775,7 @@ driver_lab:
           anchors: {"9-10": "regulator halts a flagship model", "7-8": "compute or licensing deal lost with a revenue hit", "5-6": "slower adoption inside the outlook", "3-4": "a safety review opened", "1-2": "planned leadership change, successor named"}
         ai_software:
           tickers: [PLTR, SNOW, NOW, CRM, ADBE, APP]
+          tickers_ext: [NET, DDOG, MDB, AI, PATH, SOUN, DOCN]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
           taxonomy: "guide cut; seat or usage compression blamed on AI; regulator or SEC probe; large customer loss; accounting questions"
           anchors: {"9-10": "SEC probe into revenue accounting with a guide withdrawal", "7-8": "company-specific guide cut or a probe disclosed", "5-6": "slower growth inside the outlook", "3-4": "short-seller claims denied, no probe", "1-2": "planned CFO handover with a successor"}
         buyers:

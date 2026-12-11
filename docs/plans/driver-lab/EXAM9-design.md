@@ -76,4 +76,38 @@ WATCH is not leaking. The 30% share-of-flags bar punishes correct 4-6 calls when
 Also fixed: `filing-ai-requote` printed "591 quotes now match", counting NaN != NaN. It now counts only newly passing
 quotes (9 on exam 8).
 
-**Pool refill: open, waiting on emci's choice.** Exam 9 does not start until the pool can plausibly reach 20 real bad.
+**Pool refill.** Exam 9 does not start until the pool can plausibly reach 20 real bad. See Amendment 2.
+
+## Amendment 2 (emci card 03:40Z 2026-12-11): refill with fresh AI-race names, frozen before any of their days is read
+
+**Who joins.** 50 candidates, listed in `driver_lab.ai_race.tickers_ext`, each mapped to one of the 12 layers through
+`tickers_ext` in that layer:
+- US-listed AI-race supply-chain names in the 12 existing layers.
+- Not already in the 56, not AMD/MU/NVDA.
+- Chosen from layer membership only, before any of their filings, prices or days were looked at.
+- Names with no 8-Ks (foreign filers) drop out.
+- Any name among the 25 reserved branch-out names (Amendment 2 of exam 8) is dropped. That list goes in
+  `ai_race.reserved_branch_out` and the overlap is logged.
+
+**Dial.** `ai_race.use_ext` (default off). When on, the new names join the sheets, the holdout split (same seed, same
+30%, a hash of ticker + day) and the layer context. Layer anchors and taxonomies are unchanged. The layer map enters
+the prompt id only while the dial is on, so exam 8 ids stay valid.
+
+**Data.**
+- Prices for the new names come from the existing price source, inside its daily budget.
+- 8-K filings and text are free SEC pulls at <= 5 requests/s into the corpus.
+- No AI before the draw.
+
+**Draw.** As planned above:
+- Pool = all AI-race tuning days, old and new names, with burned and holdout days skipped.
+- Shock cut-off stays at -2x.
+- Seeds 20261260-69, sheets of 90, outputs exam9ai_*.
+- Hand-graded sheet by sheet.
+- Stop at 20 real bad, cap 10 sheets.
+- The shock pool count is reported before sheet 1. If it is still under 2 sheets' worth, stop and report.
+
+**Bars.**
+- CONFIRMED precision >= 90%
+- CONFIRMED+WATCH recall >= 90%
+- WATCH bar per `cascade.watch_bar` = junk (Amendment 1), with the share of flags still printed
+- buried catches not below arm A

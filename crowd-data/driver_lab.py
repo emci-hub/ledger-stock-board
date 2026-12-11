@@ -198,7 +198,8 @@ def cmd_filing_ai_sheet(cfg, a):
     """Blind fresh exam: random cached 8-Ks outside the gold set -> reports/fresh_gold.csv (fill real_bad 1/0) and a
     readable reports/fresh_gold.md. Shows the filing's own item text only, never the AI's label."""
     root = data_root(cfg)
-    names = a.tickers or ((cfg["driver_lab"].get("ai_race") or {}).get("tickers") if a.ai_race else None) or DR.settings(cfg)["tickers"]
+    from crowd_data import corpus as CO
+    names = a.tickers or (CO.ai_race_tickers(cfg) if a.ai_race else None) or DR.settings(cfg)["tickers"]
     rep = Path(__file__).resolve().parent / "reports"
     rep.mkdir(exist_ok=True)
     excl = set()

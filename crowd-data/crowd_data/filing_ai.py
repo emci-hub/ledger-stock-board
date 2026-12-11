@@ -80,12 +80,20 @@ def company_names(text: str) -> tuple[list[str], str | None] | list:
     toks = text[max(0, m.start() - 160):m.start()].split()
     name = []
     for w in reversed(toks):
-        c = w.strip(",.;:")
-        if not c or any(ch.isdigit() for ch in c) or not any(ch.isalpha() for ch in c) or len(name) >= 8:
+        c = w.strip(",.;:()")
+        if len(name) >= 10:
+            break
+        if not c or c in {"&", "and"}:                                # "Inc ." / "Bed Bath & Beyond"
+            if c in {"&", "and"} and name:
+                name.insert(0, c)
+            continue
+        if any(ch.isdigit() for ch in c) or not any(ch.isalpha() for ch in c):
             break
         if not (c[0].isupper() or c.lower() in _SUFFIX):
             break
         name.insert(0, c)
+    while name and name[0] in {"&", "and"}:
+        name.pop(0)
     if not name:
         return []
     full = " ".join(name)
@@ -93,7 +101,11 @@ def company_names(text: str) -> tuple[list[str], str | None] | list:
     out = {full}
     if words:
         out.add(" ".join(words))
-    return sorted((x for x in out if len(x) >= 3), key=len, reverse=True), (words[0] if words and len(words[0]) >= 4 else None)
+    words = [w for w in words if w not in {"&", "and"}]
+    first = words[0] if words and (len(words[0]) >= 4 or (len(words[0]) == 3 and words[0].isupper())) else None
+    if len(words) >= 2:
+        out.add(" ".join(words[:2]))                                  # "Bed Bath", "NXP Semiconductors"
+    return sorted((x for x in out if len(x) >= 3), key=len, reverse=True), first
 
 
 def redact(text: str, ticker: str, cfg: dict) -> str:
@@ -102,6 +114,7 @@ def redact(text: str, ticker: str, cfg: dict) -> str:
     R = settings(cfg)["redact"]
     found = company_names(text)
     names, first = found if found else ([], None)
+    names = sorted(set(names) | set((R.get("extra_names") or {}).get(ticker) or []), key=len, reverse=True)
     for n in names:                                                   # full name / core: any case
         text = re.sub(r"(?<![A-Za-z])" + re.escape(n) + r"(?![A-Za-z])", "[COMPANY]", text, flags=re.I)
     if first:                                                         # short form: Title or CAPS only

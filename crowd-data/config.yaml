@@ -723,6 +723,11 @@ driver_lab:
     redact:                       # EXAM10 anchor calibration (emci 15:17Z 2026-12-11): judge the text, not a remembered outcome
       enabled: false              # dial: blank company name, ticker, filing date and dates/years in every filing sent
       years: true                 # also blank bare years (2019-2026 style) inside the text
+      extra_names:                # cover-page names the parser missed (PC leak scan 15:5xZ); any case, longest first
+        BBBY: ["Bed Bath & Beyond", "Bed Bath and Beyond", "Bed Bath", "BBBY"]
+        PFE: ["Pfizer"]
+        NXPI: ["NXP Semiconductors", "NXP"]
+        RMBS: ["Rambus"]
     anchors:                      # EXAM10-design.md: known disasters (recall) + held blind exam 9 days (false alarms)
       bars: {anchor_confirmed: 0.90, blind_false_confirmed_max: 0.01, watch_junk_max_share: 0.20}   # frozen before any AI call
     layers:                       # emci 19:32Z: layer-aware reader (AI Complex Map). Frozen 19:4xZ before any exam 8 row was graded

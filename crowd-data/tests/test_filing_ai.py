@@ -445,6 +445,12 @@ def test_redaction_blanks_name_ticker_dates_only_with_dial_and_versions_prompt()
     r2 = FA.redact(leak, "MDB", c)
     assert "mdb" not in r2.lower() and "disca" not in r2 and "20240530" not in r2 and "1441816" not in r2
     assert "us-gaap:Revenues" in r2 and "net income rose" in r2
+    for cover, tk, bad in [("BED BATH & BEYOND INC.\n(Exact name of registrant)\nBed Bath & Beyond said", "BBBY", "Bed Bath"),
+                           ("Rambus Inc .\n(Exact name of registrant)\nRambus reported", "RMBS", "Rambus"),
+                           ("NXP Semiconductors N.V.\n(Exact name of registrant)\nNXP expects", "NXPI", "NXP"),
+                           ("PFIZER INC.\n(Exact name of registrant)\nPfizer cut", "PFE", "Pfizer")]:
+        out = FA.redact(cover, tk, c)
+        assert bad.lower() not in out.lower(), out
 
 
 def test_anchor_report_scores_anchors_and_blind_days_apart():

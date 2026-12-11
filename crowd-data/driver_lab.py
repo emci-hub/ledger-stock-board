@@ -28,7 +28,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from crowd_data import filing_ai as FA  # noqa: E402
-from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT, reader_feed as RF  # noqa: E402
+from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT, reader_feed as RF, daily as DY  # noqa: E402
 from crowd_data import dip_test as DT, news_ai as NA, policy as PO, relations as RL  # noqa: E402
 from crowd_data import mini_regime as MR  # noqa: E402
 from crowd_data.clean_options import read_options  # noqa: E402
@@ -466,6 +466,32 @@ def cmd_reader_feed(cfg, a):
     p = RF.write(cfg, data_root(cfg))
     print(f"{len(df)} rows -> {p}")
     print(df.groupby("tier").size().to_string() if len(df) else "no CONFIRMED / WATCH rows yet")
+
+
+def cmd_daily_list(cfg, a):
+    need(cfg, "driver_lab.daily.enabled")
+    df = DY.new_filings(cfg, data_root(cfg), a.tickers or DR.settings(cfg)["tickers"])
+    print(f"{len(df)} new 8-Ks not yet labelled (free, no AI):")
+    print(df.to_string(index=False) if len(df) else "none")
+
+
+def cmd_daily_ai(cfg, a):
+    need(cfg, "driver_lab.daily.enabled")
+    need(cfg, "driver_lab.filing_ai.enabled")
+    names = a.tickers or DR.settings(cfg)["tickers"]
+    ok, lines = DY.gate(cfg, data_root(cfg), names, a.reason, a.confirm)
+    print("\n".join(lines))
+    if not ok:
+        sys.exit(0 if "DRY RUN" in lines[-1] else 2)
+    cfg = DY.ai_cfg(cfg)
+    start = DY._start(cfg, datetime.now().date().isoformat())
+    plan = FA.plan_run(cfg, data_root(cfg), names, start=start)
+    critic = FA.make_critic_call(cfg) if FA.critic_on(cfg) else None
+    out = FA.label(cfg, data_root(cfg), FA.make_call(cfg), names, None, start=start,
+                   critic=critic, budget_usd=float(plan["cap_usd"]))
+    spent = sum(v.get("spent_usd", 0) for v in out.values())
+    FA.record_run(cfg, data_root(cfg), a.reason, plan, spent)
+    print(f"API credit spent (list price): ${spent:.2f} of daily cap ${plan['cap_usd']}")
 
 
 def cmd_relations(cfg, a):
@@ -910,6 +936,12 @@ if __name__ == "__main__":
     p.add_argument("--bench", default="SPY")
     sub.add_parser("tables")
     sub.add_parser("reader-feed")
+    p = sub.add_parser("daily-list")
+    p.add_argument("--tickers", nargs="*")
+    p = sub.add_parser("daily-ai")
+    p.add_argument("--tickers", nargs="*")
+    p.add_argument("--reason")
+    p.add_argument("--confirm", action="store_true")
     p = sub.add_parser("relations")
     p.add_argument("--tickers", nargs="*")
     sub.add_parser("policy")
@@ -926,6 +958,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

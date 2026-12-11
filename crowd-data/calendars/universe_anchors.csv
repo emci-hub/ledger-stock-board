@@ -1,0 +1,14 @@
+# Listing / lock-up / index anchors for the AI tech universe (emci 2026-12-11: every background fact gets a live source and a date, or is marked unverified).
+# status: verified = company or exchange primary page; reported = a news or data-site page citing the filing (check on EDGAR with `universe-audit`); unverified = no source found.
+# retrieved_on = the day the source was read for this file. Rows are anchors only (dated shade on the chart), never a tested signal.
+date,ticker,kind,detail,status,source_url,retrieved_on
+2026-05-14,CBRS,ipo,Cerebras first trade on Nasdaq Global Select at $185 (priced 2026-05-13),verified,https://cerebras.ai/press-release/cerebras-systems-announces-pricing-of-initial-public-offering,2026-12-11
+2026-06-12,SPCX,ipo,SpaceX first trade on Nasdaq at $135 (hidden: not on the AI tech list),reported,https://cryptobriefing.com/spacex-joins-nasdaq-100-spcx-ipo/,2026-12-11
+2026-07-07,SPCX,index,SpaceX added to the Nasdaq-100 under the mega-cap IPO fast-track rule,reported,https://cryptobriefing.com/spacex-joins-nasdaq-100-spcx-ipo/,2026-12-11
+2026-09-18,NSCALE,ipo_filed,Nscale filed for a NYSE listing (ticker NSCL per Renaissance Capital); not yet trading as of 2026-12-10,reported,https://www.renaissancecapital.com/Profile/NSCL/Nscale/IPO,2026-12-11
+2026-11-19,ANT,ipo,Anthropic first trade on Nasdaq Global Select at $83 (registration effective 2026-11-18),verified,https://anthropic.com/news/ipo-close,2026-12-11
+2026-11-19,ANT,lockup,First release: up to 315M shares (non-founder directors officers staff),reported,https://fourweekmba.com/ai-lock-up-expiry-explained-anthropics-4-dates-worth-117b/,2026-12-11
+2026-12-15,ANT,lockup,Second release: up to 303M shares,reported,https://fourweekmba.com/ai-lock-up-expiry-explained-anthropics-4-dates-worth-117b/,2026-12-11
+2027-01-05,ANT,lockup,Third release: up to 303M shares,reported,https://fourweekmba.com/ai-lock-up-expiry-explained-anthropics-4-dates-worth-117b/,2026-12-11
+2027-01-19,ANT,lockup,Fourth release: up to 353M shares,reported,https://fourweekmba.com/ai-lock-up-expiry-explained-anthropics-4-dates-worth-117b/,2026-12-11
+2027-02-02,ANT,lockup,Fifth release: up to 353M shares,reported,https://fourweekmba.com/ai-lock-up-expiry-explained-anthropics-4-dates-worth-117b/,2026-12-11

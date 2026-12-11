@@ -1071,6 +1071,7 @@ driver_lab:
       linked_corr: 0.6
       w_same_layer: 1.0
       w_linked: 0.6
+      w_graph: 0.9              # Amendment 1: a verified or SEC graph edge between the two companies (frozen before any magnitude result was read)
       w_other: 0.25
     spillover: {min_abs_x0: 2.0, top_links: 5, min_events: 8}   # capture = median(linked name's Day 0 x-normal move / this name's), events with |x0| >= 2
     key_person:                   # founder-led flag, hand-mapped by Claude from general knowledge (emci may edit). Unlisted = "no"; unknown not claimed
@@ -1079,6 +1080,43 @@ driver_lab:
       max_per_second: 5           # under SEC's 10/s, shared declared User-Agent (SEC_USER_AGENT env)
     exit_split: {role: CEO, kind: SURPRISE, era: ai_race}
     parked: {valuation: "P/S and P/E need trailing-12-month revenue/earnings from XBRL (3 more concepts, quarter stitching): next round", positioning: "no free short-interest source", analyst_and_headline: "wait for the Finnhub key"}
+  universe:                       # the app shows only the AI tech complex (emci 2026-12-11). Hide only: data, pools and exam anchors stay untouched
+    enabled: false                # dial
+    core: [NVDA, TSM, AVGO, MRVL, AMD, MU, MSFT, META, GOOGL, AMZN, ORCL, ANT, CBRS]   # emci's list + names the live audit added (Anthropic and Cerebras are public)
+    show_layer_map: true          # every name in filing_ai.layers.map (tickers + tickers_ext) is shown too
+    anchors_file: calendars/universe_anchors.csv
+    corrections_file: calendars/universe_corrections.csv
+    audit_report: reports/universe_audit.json
+    sec_exchange_url: https://www.sec.gov/files/company_tickers_exchange.json   # one call: ticker, exchange, CIK, name for every SEC-listed ticker
+    audit_new_names: [ANT, CBRS, CRWV, NBIS, SPCX]   # submissions checked for the first filing dates (IPO anchors), ~5 calls
+    rule: "every background fact carries a live source and a date, or is marked unverified; unverified facts feed nothing"
+  graph:                          # relationship graph (emci 2026-12-11). Version frozen before any measurement; a change = a new version number
+    enabled: false                # dial
+    version: 1
+    lags: [-1, 0, 1, 2, 3]        # sessions after the source event's Day 0 (-1 = the day before, anticipation)
+    min_abs_x0: 2.0               # source events: |Day 0 move| >= 2x that name's normal
+    min_events: 8                 # an edge needs 8+ source events to show numbers; 30+ for GREEN
+    green_events: 30
+    sec_edges: true               # add the 10-K links the relations step stored (customer / supplier / competitor / partner), dated by filing
+    sec_top: 60                   # at most this many SEC edges (most mentions first) among shown names
+    w_edge: 0.9                   # similar-case weight when two companies share a verified / SEC edge (between same-layer 1.0 and linked 0.6)
+    non_traded: [OPENAI, NSCALE]  # nodes with no price series (OpenAI private; Nscale filed 2026-09-18, not listed): edges kept, never measured
+    proof_pairs: [[NVDA, MU], [NVDA, ORCL], [NVDA, AVGO]]
+    edges:                        # hand-mapped. status verified/reported = sourced (used for weights); unverified = a hypothesis to measure, NOT used for weights
+      - {src: NVDA, dst: ANT, type: investor, status: verified, note: "up to $10B (2025-11-18)", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}
+      - {src: NVDA, dst: ANT, type: supplier, status: verified, note: "up to 1 GW of Grace Blackwell / Vera Rubin compute", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}
+      - {src: MSFT, dst: ANT, type: investor, status: verified, note: "up to $5B", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}
+      - {src: ANT, dst: MSFT, type: customer, status: verified, note: "$30B Azure compute commitment", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}
+      - {src: AMZN, dst: ANT, type: investor, status: reported, note: "tens of billions; cloud partner", source: "https://www.khaleejtimes.com/business/anthropic-ipo-prospectus-lays-bare-deep-dependence-on-big-tech-partners"}
+      - {src: GOOGL, dst: ANT, type: investor, status: reported, note: "tens of billions; cloud partner", source: "https://www.khaleejtimes.com/business/anthropic-ipo-prospectus-lays-bare-deep-dependence-on-big-tech-partners"}
+      - {src: NVDA, dst: NSCALE, type: investor, status: reported, note: "over $2B invested, $860M lease guarantee", source: "https://www.computing.co.uk/news/2026/datacentre/nscale-files-for-us-listing-at-35bn-dollars"}
+      - {src: NVDA, dst: MU, type: supplier, status: unverified, note: "memory for accelerators (hypothesis; the 10-K links decide)"}
+      - {src: NVDA, dst: ORCL, type: customer, status: unverified, note: "cloud buyer of GPUs (hypothesis)"}
+      - {src: NVDA, dst: AVGO, type: competitor, status: unverified, note: "custom accelerators (hypothesis)"}
+      - {src: NVDA, dst: TSM, type: supplier, status: unverified, note: "foundry (hypothesis)"}
+      - {src: NVDA, dst: AMD, type: competitor, status: unverified, note: "(hypothesis)"}
+      - {src: NVDA, dst: MSFT, type: customer, status: unverified, note: "(hypothesis)"}
+      - {src: ORCL, dst: ANT, type: customer, status: unverified, note: "the brief's circular loop: NO source links Oracle to Anthropic; excluded from weights"}
   chart_view:                     # per-ticker price chart + extra inputs already in our store (emci 2026-12-11; frozen before results)
     enabled: false                # dial (flipped on with the first PC run)
     show_days: 250                # sessions drawn per ticker

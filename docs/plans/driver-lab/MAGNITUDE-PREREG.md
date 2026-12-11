@@ -13,3 +13,11 @@ Question (emci): the direction of an event is often the same across companies bu
 - CEO-surprise-exit proof: all AI-race CEO surprise exits, the same IQR before vs after, in-sample group medians (too few for a split), labelled descriptive.
 - Parked: valuation (needs trailing-12-month XBRL), positioning (no free source), analyst and headline emotion (Finnhub key).
 - Changing any setting after seeing a score is a new pre-registered trial. No tuning of the RED timeline models.
+
+## Amendment 1 (2026-12-11, before any magnitude or graph result was read)
+- Universe: the app shows only the AI tech complex (config `driver_lab.universe`). Hide only; data and exam anchors stay.
+- Relationship graph v1 (config `driver_lab.graph`): hand-mapped edges with a status (verified / reported / unverified) plus SEC 10-K links; only verified, reported and SEC edges feed similar-case weights (`related.w_graph` 0.9). Unverified edges are measured as hypotheses only.
+- Per edge, measured from price history: source events (|Day 0 move| >= 2x normal), the target's move at lags -1..+3, same-direction share with a Wilson band, capture ratio. Edge numbers show at 8+ source events, GREEN at 30+ and a band excluding 50%.
+- Quick proofs: CEO-exit spread before vs after grouping (already frozen above) and NVDA -> MU / ORCL / AVGO spillover.
+- Background facts: every one carries a live source and a date or is marked unverified (`calendars/universe_corrections.csv`, `calendars/universe_anchors.csv`). Anthropic is public (ANT, since 2026-11-19), so it is a traded node; the Oracle-Anthropic edge has no source and is excluded.
+- The first PC run of the magnitude layer (dae9a8a) was in progress when these rules were added; its related-cone numbers are superseded by the re-run with `w_graph`.

@@ -70,3 +70,13 @@ def test_backfill_run_does_not_block_daily(tmp_path):
     assert not DY.ran_today(tmp_path, "2026-12-11")
     _runs(tmp_path, [{"at": "2026-12-11T20:00:00+00:00", "reason": "daily run 2026-12-11"}])
     assert DY.ran_today(tmp_path, "2026-12-11")
+
+
+def test_run_lock_is_exclusive_and_released(tmp_path):
+    import pytest
+    with BF.run_lock(tmp_path):
+        with pytest.raises(BF.Busy):
+            with BF.run_lock(tmp_path):
+                pass
+    with BF.run_lock(tmp_path):
+        pass

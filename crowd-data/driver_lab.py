@@ -489,8 +489,13 @@ def cmd_daily_ai(cfg, a):
     start = DY._start(cfg, datetime.now().date().isoformat())
     plan = FA.plan_run(cfg, data_root(cfg), names, start=start)
     critic = FA.make_critic_call(cfg) if FA.critic_on(cfg) else None
-    out = FA.label(cfg, data_root(cfg), FA.make_call(cfg), names, None, start=start,
-                   critic=critic, budget_usd=float(plan["cap_usd"]))
+    try:
+        with BF.run_lock(data_root(cfg)):
+            out = FA.label(cfg, data_root(cfg), FA.make_call(cfg), names, None, start=start,
+                           critic=critic, budget_usd=float(plan["cap_usd"]))
+    except BF.Busy as e:
+        print(f"SKIPPED: {e}; the next daily run catches up (lookback covers it).")
+        return
     spent = sum(v.get("spent_usd", 0) for v in out.values())
     FA.record_run(cfg, data_root(cfg), a.reason, plan, spent)
     print(f"API credit spent (list price): ${spent:.2f} of daily cap ${plan['cap_usd']}")
@@ -505,7 +510,11 @@ def cmd_backfill(cfg, a):
         sys.exit(0 if "DRY RUN" in lines[-1] else 2)
     c = BF.ai_cfg(cfg, data_root(cfg))
     critic = FA.make_critic_call(c) if FA.critic_on(c) else None
-    out = FA.label(c, data_root(cfg), FA.make_call(c), names, a.limit, critic=critic, budget_usd=float(plan["cap_usd"]))
+    try:
+        with BF.run_lock(data_root(cfg)):
+            out = FA.label(c, data_root(cfg), FA.make_call(c), names, a.limit, critic=critic, budget_usd=float(plan["cap_usd"]))
+    except BF.Busy as e:
+        sys.exit(f"REFUSED: {e}")
     spent = sum(v.get("spent_usd", 0) for v in out.values())
     FA.record_run(c, data_root(cfg), a.reason, plan, spent)
     n = sum(v["labelled"] for v in out.values())

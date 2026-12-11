@@ -5,7 +5,10 @@ prompt_id, so nothing is silently re-read), stops at the cap and says what it sp
 """
 from __future__ import annotations
 
+import contextlib
 import copy
+import os
+import time
 from pathlib import Path
 
 from . import filing_ai as FA
@@ -51,3 +54,28 @@ def gate(cfg: dict, root: Path, tickers: list[str], reason: str | None, confirm:
         ok = False
         lines = [l for l in lines if not l.startswith("DRY RUN")] + extra
     return ok, lines, plan
+
+
+class Busy(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def run_lock(root: Path, max_age_hours: float = 14.0):
+    """One label writer at a time (backfill and the daily run write the same per-ticker files). A lock older than
+    max_age_hours is treated as dead (crashed run) and replaced."""
+    p = root / "store" / "filings_ai" / "_run.lock"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists() and time.time() - p.stat().st_mtime > max_age_hours * 3600:
+        p.unlink()
+    try:
+        fd = os.open(str(p), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise Busy(f"another label run holds {p}")
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        yield
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            p.unlink()

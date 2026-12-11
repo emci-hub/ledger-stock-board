@@ -518,6 +518,10 @@ def cmd_event_objects(cfg, a):
     feed = RF.build(cfg, root)
     if S.get("ai_only"):
         feed = feed[feed["ticker"].isin(set(CORPUS.ai_race_tickers(cfg)))]
+    if (cfg["driver_lab"].get("good_events") or {}).get("enabled"):          # rule-based good side, not reader-validated
+        from crowd_data import good_events as GE
+        good = GE.build(cfg, root, sorted(set(CORPUS.ai_race_tickers(cfg)) if S.get("ai_only") else set(feed["ticker"])))
+        feed = pd.concat([feed, good], ignore_index=True)
     macro, R, M, C = load_macro(cfg), reg_settings(cfg), MR.settings(cfg), DR.settings(cfg)
     bench = _rets(store, C["benchmark"])
     objs, gaps = [], []
@@ -546,16 +550,22 @@ def cmd_event_objects(cfg, a):
     out.mkdir(parents=True, exist_ok=True)
     objs.to_parquet(out / "event_objects.parquet", index=False)
     cells.to_parquet(out / "event_cells.parquet", index=False)
+    dtypes = EO.day_types(objs, cfg)
+    dtypes.to_parquet(out / "event_day_types.parquet", index=False)
     cards = [EO.card(r, objs, cells, cfg) for _, r in objs.sort_values("day0", ascending=False).iterrows()]
     rep = root / "reports"
     rep.mkdir(exist_ok=True)
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
-                                                       "cells": json.loads(cells.to_json(orient="records")), "cards": cards}, default=str))
+                                                       "cells": json.loads(cells.to_json(orient="records")),
+                                                       "day_types": json.loads(dtypes.to_json(orient="records")), "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
-             md_table(cells.fillna("").to_dict("records"), list(cells.columns)), ""] + [f"- GAP {g}" for g in gaps]
+             md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",
+             "## Good vs bad vs mixed days (one row per ticker-day; good = rule-based, not reader-validated)", "",
+             md_table(dtypes.fillna("").to_dict("records"), list(dtypes.columns)), ""] + [f"- GAP {g}" for g in gaps]
     (rep / "event_odds.md").write_text("\n".join(lines))
     print(f"{len(objs)} event objects, {int(cells['earns_odds'].sum())} of {len(cells)} cells earn odds -> {rep / 'event_odds.md'}")
+    print(dtypes.to_string(index=False))
     print(cells[["era", "pool", "tier", "events", "events_current_reader", "events_older_reader", "with_outcome", "median_move", "median_n", "note"]].to_string(index=False))
 
 

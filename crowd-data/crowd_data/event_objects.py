@@ -51,7 +51,8 @@ def build(reader: pd.DataFrame, frame: pd.DataFrame, base_move: float, filings: 
         acc_time = dict(zip(filings["accession"].astype(str), filings["accepted"]))
     rows = []
     for r in reader.itertuples(index=False):
-        i = ED._known_at_open(days, acc_time.get(str(r.accession)), r.day0, hm)
+        own = getattr(r, "accepted", None)
+        i = ED._known_at_open(days, own if own is not None and pd.notna(own) else acc_time.get(str(r.accession)), r.day0, hm)
         if i is None:
             continue
         a0 = abn[i]
@@ -74,6 +75,38 @@ def build(reader: pd.DataFrame, frame: pd.DataFrame, base_move: float, filings: 
     return pd.DataFrame(rows, columns=COLS)
 
 
+def tiers_of(pool: str) -> tuple[str, ...]:
+    return ("good",) if pool.startswith("GOOD") else ("confirmed", "watch")
+
+
+def day_types(objs: pd.DataFrame, cfg: dict, col: str = "fwd_1_5") -> pd.DataFrame:
+    """Per ticker-day: good only / bad only / mixed (a good and a bad item on the same Day 0). One row per ticker-day
+    (the 5-day outcome is the same for every event on that day). Odds only at n >= min_n_odds, as for cells."""
+    need = int(settings(cfg)["min_n_odds"])
+    if objs.empty:
+        return pd.DataFrame(columns=["era", "day_type", "days", "with_outcome", "earns_odds", "p_up", "p_down", "band_lo", "band_hi", "median_move", "note"])
+    cur = objs["current_version"].fillna(True).astype(bool) if "current_version" in objs else True
+    o = objs[cur] if not settings(cfg).get("count_older_toward_odds") else objs
+    g = o.assign(side=np.where(o["tier"] == "good", "good", "bad")).groupby(["ticker", "day0", "era"]).agg(
+        sides=("side", lambda s: "mixed" if len(set(s)) > 1 else s.iloc[0]), fwd=(col, "first")).reset_index()
+    rows = []
+    for era in ("ai_race", "pre_race"):
+        for dt in ("good", "bad", "mixed"):
+            d = g[(g["era"] == era) & (g["sides"] == dt)]
+            m = d[d["fwd"].notna()]
+            n = len(m)
+            row = {"era": era, "day_type": dt, "days": len(d), "with_outcome": n, "earns_odds": n >= need,
+                   "median_move": round(float(m["fwd"].median()), 2) if n else np.nan}
+            if n >= need:
+                up = int((m["fwd"] > 0).sum())
+                lo, hi = wilson(up, n)
+                row.update({"p_up": round(up / n, 3), "p_down": round(1 - up / n, 3), "band_lo": round(lo, 3), "band_hi": round(hi, 3), "note": ""})
+            else:
+                row["note"] = f"too few cases (n={n}, need {need})"
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     if n == 0:
         return (0.0, 1.0)
@@ -92,7 +125,7 @@ def cells(objs: pd.DataFrame, cfg: dict, col: str = "fwd_1_5") -> pd.DataFrame:
     pools = list(S["pools"]) + [S.get("pool_other", "OTHER")]
     for era in ("ai_race", "pre_race"):
       for pool in pools:
-        for tier in ("confirmed", "watch"):
+        for tier in tiers_of(pool):
             d = objs[(objs["pool"] == pool) & (objs["tier"] == tier) & (objs["era"] == era)]
             cur = d["current_version"].fillna(True).astype(bool) if "current_version" in d else pd.Series(True, index=d.index)
             counted = d if S.get("count_older_toward_odds") else d[cur]       # older-reader rows only count if config says so
@@ -130,7 +163,7 @@ def card(event: pd.Series, objs: pd.DataFrame, cell_table: pd.DataFrame, cfg: di
     odds = ({"p_up": c["p_up"], "p_down": c["p_down"], "band": [c["band_lo"], c["band_hi"]]} if c.get("earns_odds") else None)
     mm = c.get("median_move")
     descriptive = ({"median_move_5d_pct": mm, "n": int(c.get("median_n", 0))} if mm is not None and pd.notna(mm) else None)
-    return {"ticker": event["ticker"], "day0": str(pd.Timestamp(event["day0"]).date()), "tier": event["tier"],
+    return {"ticker": event["ticker"], "grade": None if pd.isna(event["grade"]) else float(event["grade"]), "day0": str(pd.Timestamp(event["day0"]).date()), "tier": event["tier"],
             "label": event["label"], "pool": event["pool"], "era": event["era"], "category": event["category"],
             "day0_move_x": None if pd.isna(event["x0"]) else round(float(event["x0"]), 2),
             "pre_drift_pct": None if pd.isna(event["pre_drift"]) else round(float(event["pre_drift"]), 2),

@@ -9,7 +9,10 @@
   }
   function num(v, suffix) { return v == null || v !== v ? "unavailable" : (Math.round(v * 100) / 100) + (suffix || ""); }
   var POOLS = { RESULTS_OUTLOOK: "Results and outlook", DISTRESS_AND_FUNDING: "Distress and funding",
-    ACCOUNTING_LEGAL_RISK: "Accounting, legal, risk", LEADERSHIP: "Leadership", OTHER: "Other" };
+    ACCOUNTING_LEGAL_RISK: "Accounting, legal, risk", LEADERSHIP: "Leadership", OTHER: "Other",
+    GOOD_RESULTS: "Good: beats and raised guidance", GOOD_CAPITAL: "Good: buybacks and dividend raises",
+    GOOD_BUSINESS: "Good: contracts, approvals, partnerships", GOOD_READER_TONE: "Good: reader read it as good news" };
+  function tierName(t) { return t === "confirmed" ? "Confirmed bad" : t === "good" ? "Good (rule-based, not reader-validated)" : "Watch (soft list)"; }
   var ERAS = { ai_race: "AI-race era (from 30 Nov 2022)", pre_race: "Before the AI race (shown apart, never pooled)" };
   function pool(p) { return POOLS[p] || p; }
 
@@ -28,7 +31,7 @@
       rows.forEach(function (c) {
         var r = el("tr");
         r.appendChild(el("td", null, pool(c.pool)));
-        r.appendChild(el("td", null, c.tier === "confirmed" ? "Confirmed bad" : "Watch (soft list)"));
+        r.appendChild(el("td", null, tierName(c.tier)));
         r.appendChild(el("td", "n", c.events + " (" + c.events_current_reader + " / " + c.events_older_reader + ")"));
         r.appendChild(el("td", "n", String(c.with_outcome)));
         r.appendChild(el("td", "n", c.median_n ? num(c.median_move, "%") + " (n=" + c.median_n + ")" : "unavailable"));
@@ -41,11 +44,36 @@
     });
   }
 
+  function renderDayTypes(rows) {
+    var box = $("daytypes");
+    box.textContent = "";
+    if (!rows || !rows.length) return;
+    box.appendChild(el("h2", null, "Good days, bad days, mixed days"));
+    box.appendChild(el("p", "ev-thin", "One row per company-day. Mixed = a good and a bad item on the same day. Good items are rule-based, not reader-validated."));
+    var t = el("table", "ev-cells");
+    var hr = el("tr");
+    ["Period", "Day type", "Days", "With a closed 5-day result", "Middle 5-day move", "Odds"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    t.appendChild(hr);
+    rows.forEach(function (c) {
+      var r = el("tr");
+      r.appendChild(el("td", null, c.era === "ai_race" ? "AI-race era" : "Before the AI race"));
+      r.appendChild(el("td", null, c.day_type));
+      r.appendChild(el("td", "n", String(c.days)));
+      r.appendChild(el("td", "n", String(c.with_outcome)));
+      r.appendChild(el("td", "n", c.with_outcome ? num(c.median_move, "%") + " (n=" + c.with_outcome + ")" : "unavailable"));
+      r.appendChild(el("td", c.earns_odds ? "" : "ev-thin", c.earns_odds
+        ? Math.round(c.p_up * 100) + "% up / " + Math.round(c.p_down * 100) + "% down (band " + Math.round(c.band_lo * 100) + "–" + Math.round(c.band_hi * 100) + "%)"
+        : (c.note || "too few cases")));
+      t.appendChild(r);
+    });
+    box.appendChild(t);
+  }
+
   function card(c) {
     var d = el("article", "ev-card");
     var h = el("div", "ev-head");
     h.appendChild(el("h3", null, c.ticker + " · " + c.day0));
-    h.appendChild(el("span", "ev-tag " + c.tier, c.tier === "confirmed" ? "Confirmed bad news" : "Watch: soft list, not graded"));
+    h.appendChild(el("span", "ev-tag " + c.tier, c.tier === "confirmed" ? "Confirmed bad news" : c.tier === "good" ? "Good news · rule-based grade " + (c.grade == null ? "?" : c.grade) + "/10, not reader-validated" : "Watch: soft list, not graded"));
     h.appendChild(el("span", "ev-tag", pool(c.pool)));
     h.appendChild(el("span", "ev-tag", c.era === "ai_race" ? "AI-race era" : "Before the AI race"));
     d.appendChild(h);
@@ -85,6 +113,7 @@
       $("state-msg").textContent = "";
       $("asof").textContent = "Event Desk · updated " + String(doc.received_at || "").slice(0, 16).replace("T", " ") + " UTC · " + (doc.scope || "");
       renderCells(doc.cells || []);
+      renderDayTypes(doc.day_types || []);
       var box = $("cards");
       box.appendChild(el("h2", null, "Events (newest first)"));
       (doc.cards || []).slice(0, 200).forEach(function (c) { box.appendChild(card(c)); });

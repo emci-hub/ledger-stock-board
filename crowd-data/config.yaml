@@ -906,6 +906,21 @@ driver_lab:
     enabled: false                # dial: stored filing-reader labels -> store/driver_lab/events/filing_reader_feed.parquet (no AI)
     include_watch: true           # WATCH rows ride along, always labelled "soft list, not graded"
     include_older_versions: true  # tiered rows from earlier cascade readers (exam 8/9) count too, labelled as older; old no-tier versions never
+  good_events:                    # RULE-BASED good news, NOT reader-validated; mapping frozen 2026-12-11 before any result
+    enabled: false                # dial (flipped on with the first PC run)
+    reader_good_grade: 5          # a filing the reader called tone=good (tone only, no grade from the reader)
+    beat_raise_days: 3            # EPS beat + guidance raise within this many days = BEAT_AND_RAISE
+    beat_and_raise_grade: 9
+    eps_bands: [[5, 5], [10, 6], [25, 7]]   # [surprise % floor, grade]: >=5% -> 5, >=10% -> 6, >=25% -> 7; under 5% is not a beat
+    phrase_classes:               # positive keyword hits already scored on cached 8-K text (rules_v2/3)
+      GUIDANCE_RAISE: {grade: 7, phrases: [raises guidance, raised guidance, raising its outlook, raises outlook]}
+      RECORD_RESULTS: {grade: 6, phrases: [record revenue, record quarterly revenue]}
+      BUYBACK: {grade: 5, phrases: [share repurchase, stock repurchase, buyback]}
+      DIVIDEND_RAISE: {grade: 5, phrases: [increase in the quarterly dividend, increased its quarterly dividend]}
+      CONTRACT: {grade: 6, phrases: [awarded a contract, contract award]}
+      INDEX_ADD: {grade: 6, phrases: [added to the s&p 500, join the s&p 500, to join the s&p 500]}
+      APPROVAL: {grade: 8, phrases: [fda approval, approved by the fda, fda approves, breakthrough therapy]}
+      PARTNERSHIP: {grade: 4, phrases: [partnership, collaboration]}
   event_objects:                  # unified app (emci 2026-12-11): reader labels joined to Day 0 price; counted odds. NO AI, no spend.
     enabled: false                # dial (flipped on once the first PC run checks out)
     count_older_toward_odds: false  # older-reader rows show beside the current count but never count toward min_n_odds unless this is true (set before results)
@@ -918,6 +933,10 @@ driver_lab:
       DISTRESS_AND_FUNDING: [BANKRUPTCY, FINANCING, LAYOFFS, DEAL_BROKEN]
       ACCOUNTING_LEGAL_RISK: [ACCOUNTING_RESTATEMENT, LATE_FILING, AUDITOR_CHANGE, REGULATOR_OR_LEGAL_ACTION, LAWSUIT_SETTLEMENT, CYBER_INCIDENT, PRODUCT_RECALL, POLICY_HIT]
       LEADERSHIP: [CEO_EXIT_SURPRISE, CEO_EXIT_PLANNED, CFO_EXIT_SURPRISE, CFO_EXIT_PLANNED, OTHER_EXEC_EXIT, DIRECTOR_CHANGE]
+      GOOD_RESULTS: [EARNINGS_BEAT, BEAT_AND_RAISE, GUIDANCE_RAISE, RECORD_RESULTS]   # good side: rule-based, not reader-validated
+      GOOD_CAPITAL: [BUYBACK, DIVIDEND_RAISE]
+      GOOD_BUSINESS: [CONTRACT, INDEX_ADD, APPROVAL, PARTNERSHIP]
+      GOOD_READER_TONE: [READER_GOOD]
   daily:                          # app build piece 2: daily-list (free) and daily-ai (capped, one run per UTC day)
     enabled: false                # dial; nothing here is scheduled until emci says so
     lookback_days: 5              # 8-Ks filed this recently and not yet labelled under the current reader version

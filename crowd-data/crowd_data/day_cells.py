@@ -127,7 +127,7 @@ def audit(df: pd.DataFrame, model_inputs: set[str], cfg: dict) -> list[dict]:
         cov = float(known(d).mean()) if len(d) else 0.0
         linked = bool(cols) and all(c in model_inputs for c in cols)
         if name == "Company layer":
-            linked = any(c.startswith("layer_") and c in model_inputs for c in d.columns) or "layer_dummies" in str(model_inputs)
+            linked = any(c.startswith("layer_") for c in model_inputs)
         if name == "Category and grade":
             linked = any(c.startswith("p_") for c in d.columns)
         if name == "Mood: crowd / analyst / sentiment":

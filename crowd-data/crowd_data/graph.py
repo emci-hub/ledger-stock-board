@@ -111,6 +111,7 @@ def _pack(sources: list[tuple], dd: pd.DataFrame, bd: float, smh: pd.Series | No
         splits["inside_regime_block"] = _summ([r for r in rows if r["day0"] in block_days], S["lags"], mn, "spy")
         splits["outside_regime_block"] = _summ([r for r in rows if r["day0"] not in block_days], S["lags"], mn, "spy")
     return {"n": n, "lags": main["lags"], "lags_vs_smh": sect["lags"], "sign": main["sign"], "sign_vs_smh": sect["sign"], "capture_median": main["capture_median"],
+            "beyond_sector": bool(sect["sign"] and sect["sign"].startswith("positive")),
             "splits": splits, "sig": sig, "same_dir_lag0": l0.get("same_dir_share"), "band_lag0": l0.get("band")}
 
 
@@ -142,10 +143,11 @@ def measure_edge(e: dict, objs: pd.DataFrame, frames: dict, cfg: dict, smh: pd.S
     rate = lambda r: "green" if r.get("lags") and r["n"] >= S["green_events"] and r["sig"] and not thin else "yellow"
     if moves.get("lags"):
         moves["rating"] = rate(moves)
+        moves["beyond_sector"] = bool(moves.get("beyond_sector"))
         moves["why"] = f"{moves['n']} big-move days; same-direction share at lag 0 {moves['same_dir_lag0']} band {moves['band_lag0']}" + ("" if moves["sig"] else " (band includes 50%)") + (" [thin history]" if thin else "")
     if not strict.get("lags"):
         return {**row, "why": strict["why"] + (f"; {e['dst']} has only {len(dd)} sessions of history" if thin else "") + (f". Big-move days: {moves['n']}" if moves.get("n") else "")}
-    return {**row, **{k: strict[k] for k in ("lags", "lags_vs_smh", "sign", "sign_vs_smh", "capture_median", "splits")}, "rating": rate(strict),
+    return {**row, **{k: strict[k] for k in ("lags", "lags_vs_smh", "sign", "sign_vs_smh", "capture_median", "splits", "beyond_sector")}, "rating": rate(strict),
             "why": f"{strict['n']} source events; same-direction share at lag 0 {strict['same_dir_lag0']} band {strict['band_lag0']}" + ("" if strict["sig"] else " (band includes 50%)") + (" [thin history]" if thin else "")}
 
 

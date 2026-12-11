@@ -398,7 +398,7 @@
       g.proof.forEach(function (e) {
         var mv = e.by_move_days;
         if (mv && mv.lags) {
-          ul0.appendChild(el("li", null, e.dst + " on ALL big NVDA days (2x normal or more, event or not; " + mv.n + " days): sign " + (mv.sign || "unknown") + ", capture " + f(mv.capture_median) + "; vs SMH " + (mv.sign_vs_smh || "unknown") + "; lags " + mv.lags.map(function (l) { return l.median_pct_with_source == null ? "n/a" : (l.lag + ": " + l.median_pct_with_source + "%"); }).join(", ") + ". " + (mv.rating ? mv.rating.toUpperCase() + ": " : "") + (mv.why || "")));
+          ul0.appendChild(el("li", mv.beyond_sector ? null : "ev-thin", (mv.beyond_sector ? "" : "[shared sector movement, not edge-specific] ") + e.dst + " on ALL big NVDA days (2x normal or more, event or not; " + mv.n + " days): sign " + (mv.sign || "unknown") + ", capture " + f(mv.capture_median) + "; vs SMH " + (mv.sign_vs_smh || "unknown") + "; lags " + mv.lags.map(function (l) { return l.median_pct_with_source == null ? "n/a" : (l.lag + ": " + l.median_pct_with_source + "%"); }).join(", ") + ". " + (mv.rating ? mv.rating.toUpperCase() + ": " : "") + (mv.why || "")));
           Object.keys(SPL).forEach(function (k) {
             var v = (mv.splits || {})[k]; if (!v) return;
             var lg = (v.lags || []).map(function (l) { return l.median_pct_with_source == null ? "lag " + l.lag + " n/a" : "lag " + l.lag + " " + l.median_pct_with_source + "%"; }).join(", ");

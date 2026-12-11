@@ -1005,10 +1005,12 @@ def cmd_event_objects(cfg, a):
             has_ = lambda m_: bool(m_.get("lags")) or bool((m_.get("by_move_days") or {}).get("lags"))
             ms_ = [m_ for m_ in gr["edges"] if has_(m_)]
             gr_n = sum(1 for m_ in ms_ if m_.get("rating") == "green" or (m_.get("by_move_days") or {}).get("rating") == "green")
+            gr_b = sum(1 for m_ in ms_ if (m_.get("rating") == "green" and m_.get("beyond_sector")) or ((m_.get("by_move_days") or {}).get("rating") == "green" and (m_.get("by_move_days") or {}).get("beyond_sector")))
             section_map.append({"section": "14d", "name": f"Relationship graph v{gr['version']} (money, customer, supplier, investor, competitor edges)", "rating": "yellow",
                                 "why": f"{len(gr['edges'])} edges: {gr['counts']}; Oracle-Anthropic has no source and is unverified; Anthropic is a traded node (ANT, listed 2026-11-19), OpenAI and Nscale are non-traded", "numbers": gr["counts"]})
-            section_map.append({"section": "14e", "name": "Edge spillover measured from price history (direction, size, lag; reader-event days and any big-move day)", "rating": "green" if gr_n else ("yellow" if ms_ else "red"),
-                                "why": f"{len(ms_)} of {len(gr['edges'])} edges have 8+ source days; {gr_n} have 30+ and a band excluding 50%", "numbers": {"measured": len(ms_), "green": gr_n}})
+            section_map.append({"section": "14e", "name": "Edge spillover measured from price history (direction, size, lag; reader-event days and any big-move day)", "rating": "green" if gr_b else ("yellow" if ms_ else "red"),
+                                "why": f"{len(ms_)} of {len(gr['edges'])} edges have 8+ source days; {gr_n} are green against the market, but only {gr_b} still move WITH the source after removing the chip sector (SMH): the rest is shared sector movement, not an edge-specific link",
+                                "numbers": {"measured": len(ms_), "green_vs_market": gr_n, "green_beyond_sector": gr_b}})
             pf_ = gr["proof"]
             def _pf(m_):
                 mv_ = m_.get("by_move_days") or {}

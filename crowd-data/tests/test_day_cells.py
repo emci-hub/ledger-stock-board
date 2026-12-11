@@ -50,6 +50,7 @@ def test_audit_marks_parked_and_outputs_red_and_unlinked_red():
     df["layer"] = "memory"
     df["chain_recent"], df["cone_p50_d5"], df["spill"] = [1.0, np.nan], [np.nan, np.nan], [0.1, 0.2]
     rows = {r["factor"]: r for r in DC.audit(df, cols | {"layer_memory"}, cfg)}
+    assert rows["Company layer"]["linked"]
     assert rows["Valuation (P/S, P/E)"]["rating"] == "red" and not rows["Valuation (P/S, P/E)"]["linked"]
     assert rows["Signal vs options"]["rating"] == "red"
     assert rows["Chain step (legal ladder, leader exit)"]["linked"] and rows["Chain step (legal ladder, leader exit)"]["coverage"] == 0.5

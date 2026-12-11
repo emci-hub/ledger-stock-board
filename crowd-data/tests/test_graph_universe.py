@@ -133,3 +133,14 @@ def test_propagation_lists_latest_events_even_when_old():
     o = _objs(d, src, k=20).assign(category="X")
     out = GR.propagation_latest(o, fr, [{"src": "S", "dst": "D", "type": "customer", "status": "verified"}], cfg)
     assert out and out[0]["targets"][0]["dst"] == "D"
+
+
+def test_beyond_sector_flag_follows_the_smh_adjusted_sign():
+    fr, d, src = _frames()
+    cfg = _cfg()
+    cfg["driver_lab"]["graph"]["move_days"].update({"min_abs_x": 1.5, "start": "2023-01-01"})
+    only_sector = pd.Series(np.asarray(fr["D"][0]["ret"]), index=d)              # SMH moves exactly like the follower: nothing is left
+    m = GR.measure_edge({"src": "S", "dst": "D", "type": "x", "status": "verified"}, _objs(d, src, k=3), fr, cfg, only_sector, None)
+    assert m["by_move_days"]["beyond_sector"] is False
+    m2 = GR.measure_edge({"src": "S", "dst": "D", "type": "x", "status": "verified"}, _objs(d, src, k=3), fr, cfg, pd.Series(0.0, index=d), None)
+    assert m2["by_move_days"]["beyond_sector"] is True

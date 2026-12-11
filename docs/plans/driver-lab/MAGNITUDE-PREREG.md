@@ -37,3 +37,8 @@ Question (emci): the direction of an event is often the same across companies bu
 - Rule added (config `graph.move_days`): a SECOND source set per edge = any AI-race-era day the source moved 2x its own normal or more against the market, reader event or not. All the same measures, splits and gates apply; the reader-event set stays as the strict one. No threshold of the first run was changed.
 - Most recent big events (propagation list) no longer need to fall in the last 40 days: the latest 12 across all sources are shown.
 - Universe audit corrections added from live sources: Juniper (JNPR) acquired by HPE 2025-07-02; Qorvo (QRVO) combined into Skyworks (SWKS survives) 2026-10-05; Pure Storage renamed Everpure, ticker PSTG to P on NYSE from 2026-04-17. The exam config is not touched (hide only).
+
+## Amendment 5 (2026-12-11, after the first graph and trial 4 results)
+- Result read: against the market, 11 of 14 measured edges looked positive (competitors too: NVDA with AVGO and AMD), which is common chip-sector movement. Display rule added (no earlier setting changed): an edge is marked `beyond_sector` only when it is still positive against SMH; map row 14e is GREEN only if a green edge is beyond the sector.
+- Trial 4 (unified cell table) was RED on the quick test and worse than trials 1 and 2; no setting was changed. Full run parked as pre-registered.
+- Audit display fix: the company-layer row said "not linked" because the layer dummies were checked on the raw table; the model did use them.

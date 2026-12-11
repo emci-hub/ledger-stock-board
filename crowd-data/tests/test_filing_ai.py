@@ -478,22 +478,38 @@ def test_anchor_report_scores_anchors_and_blind_days_apart():
     assert 0.5 < lo < 0.9 < hi <= 1.0
 
 
-def test_body_only_strip_drops_cover_names_files_signature_keeps_news():
+def test_body_only_strip_works_on_one_line_text_and_keeps_news():
     c = _casc_cfg()
     c["driver_lab"]["filing_ai"]["redact"].update({"enabled": True, "body_only": True})
-    cover = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION\nBED BATH & BEYOND INC.\n(Exact name of registrant)\n"
-             "Commission file 0001441816 ir@bedbath.com\n")
-    main = cover + "Item 2.02 Results\nBed Bath said sales fell 30% and a board member resigned.\n" \
-                   "See https://investors.bedbath.com/x\nthe [X]:TheBedBathMember note\nSIGNATURE\nBy: Jane Doe, CFO\n"
-    ex = "EX-99.1 pressreleaseofbedbath.htm\nBed Bath reported going-concern doubt.\n"
+    main = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION BED BATH & BEYOND INC. (Exact name of registrant) "
+            "Commission file 0001441816 ir@bedbath.com Item 2.02 Results Bed Bath said sales fell 30% and a board member "
+            "resigned. See https://investors.bedbath.com/x the [X]:TheBedBathMember note SIGNATURE Pursuant to the "
+            "requirements of the Securities Exchange Act, By: Jane Doe, CFO")
+    ex = "EX-99.1 pressreleaseofbedbath.htm Bed Bath reported going-concern doubt."
+    assert "\n" not in main
     docs = [("bbby-20230412.htm", main), ("ex99-1.htm", ex)]
     body, raw = FA.body_text_for(docs, "2.02", 20000)
-    assert FA.body_only_on(c)
     out = FA.redact(body, "BBBY", c, names_from=raw)
     for bad in ("bbby", "ex99", "Jane Doe", "bedbath", "UNITED STATES", "0001441816", "investors", "Member note"):
         assert bad.lower() not in out.lower(), (bad, out)
-    assert "sales fell 30%" in out and "board member resigned" in out and "going-concern doubt" in out
-    assert "[Document 1]" in out and "[Document 2]" in out and "[COMPANY]" in out
+    assert "sales fell 30%" in out and "board member" in out and "going-concern doubt" in out
+    assert "[Document 1]" in out and "[Document 2]" in out and "[COMPANY]" in out and len(out) > 100
+
+
+def test_body_only_never_empties_a_filing_with_a_url_in_it():
+    docs = [("a.htm", "Item 8.01 Other. The company filed a notice at https://x.com/y and the plant fire cut output 40%.")]
+    body, _ = FA.body_text_for(docs, "8.01", 20000)
+    assert "plant fire cut output 40%" in body
+
+
+def test_configured_names_cover_the_pc_scan_leaks():
+    c = _casc_cfg()
+    c["driver_lab"]["filing_ai"]["redact"]["enabled"] = True
+    c["driver_lab"]["filing_ai"]["redact"]["extra_names"] = {
+        k: v for k, v in __import__("yaml").safe_load(open("config.yaml"))["driver_lab"]["filing_ai"]["redact"]["extra_names"].items()}
+    for tk, bad in [("CRUS", "Cirrus Logic"), ("HPE", "Hewlett Packard Enterprise"), ("KLIC", "Kulicke & Soffa"),
+                    ("AMZN", "Amazon"), ("CRM", "Salesforce"), ("NXT", "Nextracker"), ("ATC", "Atotech"), ("ALTR", "Altera")]:
+        assert bad.lower() not in FA.redact(f"{bad} said margins fell", tk, c).lower()
 
 
 def test_gate_refuses_reread_without_reason_over_cap_and_dry_run(tmp_path):

@@ -117,30 +117,30 @@ def body_only_on(cfg: dict) -> bool:
     return redact_on(cfg) and bool((settings(cfg).get("redact") or {}).get("body_only"))
 
 
-_ITEM_RX = re.compile(r"(?im)^\s*item\s+\d\.\d{2}\b")
-_SIG_RX = re.compile(r"(?im)^\s*signatures?\s*$|^\s*pursuant to the requirements of the securities exchange act")
-_LEAKY_LINE_RX = re.compile(r"(?:https?://|www\.|@[\w\-]+\.|\.(?:htm|html|txt|xml|xsd|jpg|gif|png|pdf)\b|"
-                            r"\b[a-z0-9\-]{1,12}:[A-Z][A-Za-z]{2,}|\b\d{10}-\d{2}-\d{6}\b)", re.I)
-_XBRL_MEMBER_LINE_RX = re.compile(r"[A-Za-z0-9](?:Member|Axis|Domain)\b")      # case-sensitive: not "board member"
+_ITEM_RX = re.compile(r"(?i)\bitem\s+\d\.\d{2}\b")
+_SIG_RX = re.compile(r"(?i)\bsignatures?\b\s+pursuant to the requirements|\bpursuant to the requirements of the securities exchange act")
 
 
 def body_text_for(docs, items: str, max_chars: int) -> tuple[str, str]:
-    """(body_text, raw_text_for_name_parsing). Body = the 8-K from its first 'Item N.NN' heading to the signature block,
-    plus every exhibit body; document names, cover page, signature block, exhibit index tables and any line carrying
-    a URL, e-mail, file name, XBRL tag or accession number are dropped. Documents become 'Document 1', 'Document 2'."""
+    """(body_text, raw_text_for_name_parsing). Works on ONE-LINE text (cached filings have no line breaks).
+    Body = the 8-K from its first 'Item N.NN' heading to the signature block, plus every exhibit body. Document names
+    become 'Document 1', 'Document 2'. URLs, e-mails, file names, XBRL tags, accessions and CIKs are blanked by
+    redact() inline (token level), never by deleting whole lines."""
     raw = "\n\n".join(t for _, t in docs if t)
     parts = []
     for i, (_, t) in enumerate(docs, 1):
         if not t:
             continue
-        m = _ITEM_RX.search(t)
-        if m and i == 1:                                              # the 8-K itself: cut the cover page
-            t = t[m.start():]
-        sg = _SIG_RX.search(t)
-        if sg:
+        if i == 1:                                                    # the 8-K itself: cut the cover page
+            m = _ITEM_RX.search(t)
+            if m:
+                t = t[m.start():]
+        sg = None
+        for sg in _SIG_RX.finditer(t):                                # last signature block
+            pass
+        if sg is not None and sg.start() > 0:
             t = t[:sg.start()]
-        keep = [ln for ln in t.splitlines() if not (_LEAKY_LINE_RX.search(ln) or _XBRL_MEMBER_LINE_RX.search(ln))]
-        body = "\n".join(keep).strip()
+        body = t.strip()
         if body:
             parts.append(f"[Document {len(parts) + 1}]\n{body}")
     return f"8-K items: {items}\n\n" + "\n\n".join(parts)[:max_chars], raw
@@ -690,6 +690,10 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
             else:
                 text = filing_text_for(ordered, r.items, int(S["max_chars"]))
                 text = redact(text, t, cfg)                               # dial redact (anchor calibration)
+            if body_only_on(cfg) and len(text) < int(settings(cfg)["redact"].get("min_body_chars", 300)):
+                nocache += 1                                              # never send an empty body to the model
+                log(f"{t} {r.accession}: body too short ({len(text)} chars), skipped")
+                continue
             if budget_usd is not None and spent >= budget_usd:            # hard cap: stop, save, report
                 stopped = True
                 log(f"BUDGET CAP ${budget_usd:.2f} reached (spent ${spent:.2f}): stopping before {t} {r.accession}")

@@ -725,6 +725,7 @@ driver_lab:
       cap_usd: 20.0               # hard cap for one run
     redact:                       # EXAM10 anchor calibration (emci 15:17Z 2026-12-11): judge the text, not a remembered outcome
       enabled: false              # dial: blank company name, ticker, filing date and dates/years in every filing sent
+      min_body_chars: 300         # a body shorter than this is skipped and reported, never sent
       body_only: true             # send only the 8-K body + exhibit bodies (no cover, file names, XBRL, URLs, emails, signature)
       years: true                 # also blank bare years (2019-2026 style) inside the text
       extra_names:                # cover-page names the parser missed (PC leak scan 15:5xZ); any case, longest first
@@ -736,6 +737,14 @@ driver_lab:
         SMCI: ["Super Micro", "Supermicro"]
         UNH: ["UnitedHealthcare", "UnitedHealth", "United Health"]
         NVT: ["nVent"]
+        CRUS: ["Cirrus Logic", "Cirrus"]
+        HPE: ["Hewlett Packard Enterprise", "Hewlett-Packard Enterprise", "Hewlett Packard", "HPE"]
+        KLIC: ["Kulicke and Soffa", "Kulicke & Soffa", "Kulicke", "K&S"]
+        AMZN: ["Amazon.com", "Amazon Web Services", "Amazon", "AWS"]
+        CRM: ["Salesforce.com", "Salesforce", "Slack Technologies"]
+        NXT: ["Nextracker"]
+        ATC: ["Atotech"]
+        ALTR: ["Altera"]
     anchors:                      # EXAM10-design.md: known disasters (recall) + held blind exam 9 days (false alarms)
       bars: {anchor_confirmed: 0.90, blind_false_confirmed_max: 0.01, watch_junk_max_share: 0.20}   # frozen before any AI call
     layers:                       # emci 19:32Z: layer-aware reader (AI Complex Map). Frozen 19:4xZ before any exam 8 row was graded

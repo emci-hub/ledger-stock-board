@@ -720,8 +720,12 @@ driver_lab:
           "5-6": "contained bad: an ordinary slump or margin squeeze in line with the outlook, guidance withheld for macro reasons, a soft quarter with no cut"
           "7-8": "event: guidance cut or withdrawn for company reasons, a clear miss vs the company's own guide, a large new charge or write-down not from a chosen exit"
           "9-10": "severe: going-concern doubt, missed debt payments, bankruptcy risk, material weakness or restatement, a massive charge that resets the business"
+    budget:                       # exam 10 gate: printed before any run; the run stops at the cap
+      usd_per_1000: 25.09         # measured exam 8 (Sonnet reader + critic), USD per 1,000 filings
+      cap_usd: 20.0               # hard cap for one run
     redact:                       # EXAM10 anchor calibration (emci 15:17Z 2026-12-11): judge the text, not a remembered outcome
       enabled: false              # dial: blank company name, ticker, filing date and dates/years in every filing sent
+      body_only: true             # send only the 8-K body + exhibit bodies (no cover, file names, XBRL, URLs, emails, signature)
       years: true                 # also blank bare years (2019-2026 style) inside the text
       extra_names:                # cover-page names the parser missed (PC leak scan 15:5xZ); any case, longest first
         BBBY: ["Bed Bath & Beyond", "Bed Bath and Beyond", "Bed Bath", "BBBY"]

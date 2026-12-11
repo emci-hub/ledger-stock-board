@@ -113,9 +113,18 @@ def cmd_filing_ai(cfg, a):
     g = _gold(cfg, a.gold_file) if (a.gold or a.gold_file) else None
     if g is not None:
         names = sorted(set(g["ticker"]))
+    plan = FA.plan_run(cfg, root, names, gold=g, start=a.start, end=a.end, limit=a.limit)
+    ok, lines = FA.gate_check(plan, a.reason, a.confirm)
+    print("\n".join(lines))
+    if not ok:
+        sys.exit(0 if "DRY RUN" in lines[-1] else 2)
     t0 = time.monotonic()
     critic = FA.make_critic_call(cfg) if FA.critic_on(cfg) else None
-    out = FA.label(cfg, root, call, names, a.limit, gold=g, start=a.start, end=a.end, critic=critic)
+    out = FA.label(cfg, root, call, names, a.limit, gold=g, start=a.start, end=a.end, critic=critic,
+                   budget_usd=float(plan["cap_usd"]))
+    spent = sum(v.get("spent_usd", 0) for v in out.values())
+    FA.record_run(cfg, root, a.reason, plan, spent)
+    print(f"API credit spent this run (list price): ${spent:.2f} of cap ${plan['cap_usd']}")
     n = sum(v["labelled"] for v in out.values())
     chars = sum(v["chars"] for v in out.values())
     tin = sum(v.get("in_tokens", 0) for v in out.values())
@@ -858,6 +867,8 @@ if __name__ == "__main__":
     p.add_argument("--model", help="override driver_lab.filing_ai.model for a side-by-side exam")
     p.add_argument("--start", help="only filings on/after this date (YYYY-MM-DD)")
     p.add_argument("--end", help="only filings on/before this date")
+    p.add_argument("--confirm", action="store_true", help="really call the API (without it: dry run, prints the plan)")
+    p.add_argument("--reason", help="why a re-read is needed (required when it re-reads filings labelled under an older version)")
     p = sub.add_parser("pilot")
     p = sub.add_parser("filing-ai-check")
     p.add_argument("--gold-file", help="another exam CSV (e.g. reports/fresh_gold.csv)")

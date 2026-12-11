@@ -112,7 +112,41 @@ def company_names(text: str) -> tuple[list[str], str | None] | list:
     return sorted((x for x in out if len(x) >= 3), key=len, reverse=True), first
 
 
-def redact(text: str, ticker: str, cfg: dict) -> str:
+def body_only_on(cfg: dict) -> bool:
+    """Exam 10 gate (emci 16:10Z 2026-12-11): send only the filing BODY, cut by structure, not by blanking patterns."""
+    return redact_on(cfg) and bool((settings(cfg).get("redact") or {}).get("body_only"))
+
+
+_ITEM_RX = re.compile(r"(?im)^\s*item\s+\d\.\d{2}\b")
+_SIG_RX = re.compile(r"(?im)^\s*signatures?\s*$|^\s*pursuant to the requirements of the securities exchange act")
+_LEAKY_LINE_RX = re.compile(r"(?:https?://|www\.|@[\w\-]+\.|\.(?:htm|html|txt|xml|xsd|jpg|gif|png|pdf)\b|"
+                            r"\b[a-z0-9\-]{1,12}:[A-Z][A-Za-z]{2,}|\b\d{10}-\d{2}-\d{6}\b)", re.I)
+_XBRL_MEMBER_LINE_RX = re.compile(r"[A-Za-z0-9](?:Member|Axis|Domain)\b")      # case-sensitive: not "board member"
+
+
+def body_text_for(docs, items: str, max_chars: int) -> tuple[str, str]:
+    """(body_text, raw_text_for_name_parsing). Body = the 8-K from its first 'Item N.NN' heading to the signature block,
+    plus every exhibit body; document names, cover page, signature block, exhibit index tables and any line carrying
+    a URL, e-mail, file name, XBRL tag or accession number are dropped. Documents become 'Document 1', 'Document 2'."""
+    raw = "\n\n".join(t for _, t in docs if t)
+    parts = []
+    for i, (_, t) in enumerate(docs, 1):
+        if not t:
+            continue
+        m = _ITEM_RX.search(t)
+        if m and i == 1:                                              # the 8-K itself: cut the cover page
+            t = t[m.start():]
+        sg = _SIG_RX.search(t)
+        if sg:
+            t = t[:sg.start()]
+        keep = [ln for ln in t.splitlines() if not (_LEAKY_LINE_RX.search(ln) or _XBRL_MEMBER_LINE_RX.search(ln))]
+        body = "\n".join(keep).strip()
+        if body:
+            parts.append(f"[Document {len(parts) + 1}]\n{body}")
+    return f"8-K items: {items}\n\n" + "\n\n".join(parts)[:max_chars], raw
+
+
+def redact(text: str, ticker: str, cfg: dict, names_from: str | None = None) -> str:
     if not redact_on(cfg) or not text:
         return text
     R = settings(cfg)["redact"]
@@ -123,7 +157,7 @@ def redact(text: str, ticker: str, cfg: dict) -> str:
     text = _FILETOK_RX.sub("[DOC]", text)                            # any file name (exhibit header lines)
     text = _XBRL_RX.sub("[X]", text)                                 # company XBRL prefixes (old tickers too)
     text = _MEMBER_RX.sub("[X]", text)                               # XBRL members (TheHertzCorprationMember)
-    found = company_names(text)
+    found = company_names(names_from if names_from is not None else text)
     names, first = found if found else ([], None)
     names = sorted(set(names) | set((R.get("extra_names") or {}).get(ticker) or []), key=len, reverse=True)
     for n in names:                                                   # full name / core: any case
@@ -602,7 +636,8 @@ def candidates(cfg: dict, root: Path, ticker: str) -> pd.DataFrame:
 
 
 def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = None, log=print,
-          gold: pd.DataFrame | None = None, start: str | None = None, end: str | None = None, critic=None) -> dict:
+          gold: pd.DataFrame | None = None, start: str | None = None, end: str | None = None, critic=None,
+          budget_usd: float | None = None) -> dict:
     """Label not-yet-labelled candidate 8-Ks from CACHED text only (no SEC calls). Saved every save_every filings.
     gold = only filings matching these (ticker, filed, items) rows: the hand-check exam, run first."""
     S = settings(cfg)
@@ -611,7 +646,12 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
     out_dir.mkdir(parents=True, exist_ok=True)
     every = int(S.get("save_every") or 25)
     res = {}
+    spent, stopped = 0.0, False
+    pin = (S.get("price_in_per_mtok") or {}).get(S["model"]) or 0.0
+    pout = (S.get("price_out_per_mtok") or {}).get(S["model"]) or 0.0
     for t in tickers:
+        if stopped:
+            break
         cand = candidates(cfg, root, t)
         if gold is not None:
             days = set(pd.to_datetime(gold.loc[gold["ticker"] == t, "filed"]).dt.date.astype(str))
@@ -643,8 +683,17 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
             if docs is None:
                 nocache += 1
                 continue
-            text = filing_text_for(order_docs(docs, prim.get(str(r.accession)), cfg), r.items, int(S["max_chars"]))
-            text = redact(text, t, cfg)                                   # dial redact (anchor calibration)
+            ordered = order_docs(docs, prim.get(str(r.accession)), cfg)
+            if body_only_on(cfg):                                         # body-only strip, names parsed from the raw cover
+                text, raw = body_text_for(ordered, r.items, int(S["max_chars"]))
+                text = redact(text, t, cfg, names_from=raw)
+            else:
+                text = filing_text_for(ordered, r.items, int(S["max_chars"]))
+                text = redact(text, t, cfg)                               # dial redact (anchor calibration)
+            if budget_usd is not None and spent >= budget_usd:            # hard cap: stop, save, report
+                stopped = True
+                log(f"BUDGET CAP ${budget_usd:.2f} reached (spent ${spent:.2f}): stopping before {t} {r.accession}")
+                break
             filed = str(pd.Timestamp(r.filed).date())
             try:
                 lab = call(t, filed, text)
@@ -680,15 +729,114 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
                          "in_tokens": (lab.get("_in") or 0) + cin, "out_tokens": (lab.get("_out") or 0) + cout,
                          "model": S["model"],
                          "prompt_id": pid, "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            spent += ((lab.get("_in") or 0) + cin) * pin / 1e6 + ((lab.get("_out") or 0) + cout) * pout / 1e6
             if len(rows) % every == 0:
                 save()
         allr = save()
-        res[t] = {"labelled": len(rows), "failed": failed, "not_cached": nocache, "total": len(allr),
+        res[t] = {"spent_usd": round(spent, 4), "budget_stopped": stopped, "labelled": len(rows), "failed": failed, "not_cached": nocache, "total": len(allr),
                   "chars": int(sum(r["chars_sent"] for r in rows)),
                   "in_tokens": int(sum(r["in_tokens"] or 0 for r in rows)),
                   "out_tokens": int(sum(r["out_tokens"] or 0 for r in rows))}
         log(f"{t}: {len(rows)} labelled ({failed} failed, {nocache} not cached), {len(allr)} total")
     return res
+
+
+
+# ---- exam 10 gates (emci 16:10Z 2026-12-11): no silent re-read, budget printed first, hard cap ----
+def _components(cfg: dict) -> dict:
+    """One short hash per part of the label version, so a change can be NAMED before any re-read."""
+    S = settings(cfg)
+    h = lambda o: hashlib.sha1(json.dumps(o, sort_keys=True, default=str).encode()).hexdigest()[:8]  # noqa: E731
+    c = {"stage1_prompt": h(system_prompt(cfg)), "schema": h(schema(cfg)), "model": h(S["model"]), "max_chars": h(S["max_chars"])}
+    if layers_on(cfg):
+        c["layers"] = h(_layer_map_for_id(cfg))
+    if critic_on(cfg):
+        C = S["critic"]
+        c["critic"] = h({"p": critic_prompt(cfg), "s": critic_schema(cfg), "m": C.get("model") or S["model"],
+                         "q": [C.get("quote_match", "exact"), C.get("quote_max_span", 1.6)],
+                         "cascade": C.get("cascade") if cascade_on(cfg) else None})
+    if redact_on(cfg):
+        c["redact"] = h(S["redact"])
+    return c
+
+
+def plan_run(cfg: dict, root: Path, tickers: list[str], gold: pd.DataFrame | None = None, start=None, end=None,
+             limit=None) -> dict:
+    """What a run WOULD read, with no API call: filings to read, already labelled under this exact version, the
+    components that changed since the last recorded version, and the estimated and capped cost."""
+    S, B = settings(cfg), settings(cfg).get("budget") or {}
+    pid = prompt_id(cfg)
+    todo = done = older = nocache = 0
+    for t in tickers:
+        cand = candidates(cfg, root, t)
+        if gold is not None:
+            days = set(pd.to_datetime(gold.loc[gold["ticker"] == t, "filed"]).dt.date.astype(str))
+            cand = cand[[str(pd.Timestamp(f).date()) in days for f in cand["filed"]]]
+        if start or end:
+            f = pd.to_datetime(cand["filed"])
+            cand = cand[(f >= pd.Timestamp(start or "1900-01-01")) & (f <= pd.Timestamp(end or "2100-01-01"))]
+        old = read_labels(root, t)
+        have = set(old.loc[old["prompt_id"] == pid, "accession"]) if old is not None and len(old) else set()
+        had_other = set(old["accession"]) - have if old is not None and len(old) else set()
+        td = cand[~cand["accession"].isin(have)]
+        if limit is not None:
+            td = td.head(limit)
+        todo += len(td)
+        done += int(cand["accession"].isin(have).sum())
+        older += int(td["accession"].isin(had_other).sum())             # read before under ANOTHER version = a re-read
+    man = _read_manifest(root)
+    cur = _components(cfg)
+    last = man.get("last") or {}
+    changed = sorted(k for k in set(cur) | set(last.get("components", {})) if cur.get(k) != (last.get("components") or {}).get(k)) \
+        if last and last.get("prompt_id") != pid else []
+    per_1k = float(B.get("usd_per_1000", 0) or 0)
+    est = round(todo * per_1k / 1000, 2)
+    cap = B.get("cap_usd")
+    return {"prompt_id": pid, "to_read": todo, "already_labelled": done, "re_reads": older, "changed": changed,
+            "est_usd": est, "cap_usd": cap, "per_1000": per_1k, "over_cap": cap is not None and est > float(cap)}
+
+
+def gate_check(plan: dict, reason: str | None, confirm: bool) -> tuple[bool, list[str]]:
+    """(ok, lines). Refuses: nothing to read; any re-read without a reason; estimate over the cap; no --confirm."""
+    L = [f"version {plan['prompt_id']}: {plan['to_read']} filings to read, {plan['already_labelled']} already labelled "
+         f"under this exact version (never re-read), {plan['re_reads']} would RE-READ filings labelled under an older version",
+         f"changed since last recorded run: {', '.join(plan['changed']) or 'nothing recorded / nothing changed'}",
+         f"estimated API credit ${plan['est_usd']} at ${plan['per_1000']}/1,000 filings; hard cap "
+         f"{'$' + str(plan['cap_usd']) if plan['cap_usd'] is not None else 'NOT SET'}"]
+    ok = True
+    if plan["to_read"] == 0:
+        L.append("REFUSED: nothing to read."); ok = False
+    if plan["re_reads"] and not (reason or "").strip():
+        L.append("REFUSED: this re-reads filings already labelled under an older version; give --reason '<why>'."); ok = False
+    if plan["cap_usd"] is None:
+        L.append("REFUSED: no budget cap (driver_lab.filing_ai.budget.cap_usd)."); ok = False
+    elif plan["over_cap"]:
+        L.append("REFUSED: estimate is over the cap."); ok = False
+    if ok and not confirm:
+        L.append("DRY RUN: nothing sent. Add --confirm to run."); ok = False
+    return ok, L
+
+
+def _manifest_path(root: Path) -> Path:
+    return root / "store" / "filings_ai" / "_runs.json"
+
+
+def _read_manifest(root: Path) -> dict:
+    p = _manifest_path(root)
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def record_run(cfg: dict, root: Path, reason: str | None, plan: dict, spent: float) -> None:
+    """Append-only run log + the 'last' components, so the next run can say what changed."""
+    m = _read_manifest(root)
+    ent = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "prompt_id": plan["prompt_id"],
+           "components": _components(cfg), "reason": reason, "read": plan["to_read"], "est_usd": plan["est_usd"],
+           "spent_usd": round(spent, 4)}
+    m.setdefault("runs", []).append(ent)
+    m["last"] = ent
+    p = _manifest_path(root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(m, indent=1))
 
 
 def gold_agreement(labels: pd.DataFrame, gold: pd.DataFrame) -> dict:

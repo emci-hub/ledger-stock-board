@@ -476,3 +476,46 @@ def test_anchor_report_scores_anchors_and_blind_days_apart():
     assert r["pass"] is False and "Seen anchors" in "\n".join(lines) and "Memory check" in "\n".join(lines)
     lo, hi = FA.wilson(9, 10)
     assert 0.5 < lo < 0.9 < hi <= 1.0
+
+
+def test_body_only_strip_drops_cover_names_files_signature_keeps_news():
+    c = _casc_cfg()
+    c["driver_lab"]["filing_ai"]["redact"].update({"enabled": True, "body_only": True})
+    cover = ("UNITED STATES SECURITIES AND EXCHANGE COMMISSION\nBED BATH & BEYOND INC.\n(Exact name of registrant)\n"
+             "Commission file 0001441816 ir@bedbath.com\n")
+    main = cover + "Item 2.02 Results\nBed Bath said sales fell 30% and a board member resigned.\n" \
+                   "See https://investors.bedbath.com/x\nthe [X]:TheBedBathMember note\nSIGNATURE\nBy: Jane Doe, CFO\n"
+    ex = "EX-99.1 pressreleaseofbedbath.htm\nBed Bath reported going-concern doubt.\n"
+    docs = [("bbby-20230412.htm", main), ("ex99-1.htm", ex)]
+    body, raw = FA.body_text_for(docs, "2.02", 20000)
+    assert FA.body_only_on(c)
+    out = FA.redact(body, "BBBY", c, names_from=raw)
+    for bad in ("bbby", "ex99", "Jane Doe", "bedbath", "UNITED STATES", "0001441816", "investors", "Member note"):
+        assert bad.lower() not in out.lower(), (bad, out)
+    assert "sales fell 30%" in out and "board member resigned" in out and "going-concern doubt" in out
+    assert "[Document 1]" in out and "[Document 2]" in out and "[COMPANY]" in out
+
+
+def test_gate_refuses_reread_without_reason_over_cap_and_dry_run(tmp_path):
+    c = _casc_cfg()
+    c["driver_lab"]["filing_ai"]["budget"] = {"usd_per_1000": 25.0, "cap_usd": 20.0}
+    base = {"prompt_id": "x", "to_read": 659, "already_labelled": 0, "re_reads": 0, "changed": [],
+            "est_usd": 16.48, "cap_usd": 20.0, "per_1000": 25.0, "over_cap": False}
+    ok, L = FA.gate_check(base, None, False)
+    assert not ok and "DRY RUN" in L[-1]                                   # nothing sent without --confirm
+    assert FA.gate_check(base, None, True)[0]
+    assert not FA.gate_check({**base, "re_reads": 5}, "", True)[0]         # re-read needs a reason
+    assert FA.gate_check({**base, "re_reads": 5}, "critic prompt fixed", True)[0]
+    assert not FA.gate_check({**base, "est_usd": 21.0, "over_cap": True}, "r", True)[0]
+    assert not FA.gate_check({**base, "to_read": 0}, "r", True)[0]
+    assert not FA.gate_check({**base, "cap_usd": None}, "r", True)[0]
+
+
+def test_components_name_what_changed_and_record_run(tmp_path):
+    c = _casc_cfg()
+    a = FA._components(c)
+    c["driver_lab"]["filing_ai"]["critic"]["quote_match"] = "ordered"
+    b = FA._components(c)
+    assert [k for k in a if a[k] != b.get(k)] == ["critic"]               # only the critic part changed
+    FA.record_run(c, tmp_path, "why", {"prompt_id": "p1", "to_read": 3, "est_usd": 0.1}, 0.05)
+    assert FA._read_manifest(tmp_path)["last"]["reason"] == "why"

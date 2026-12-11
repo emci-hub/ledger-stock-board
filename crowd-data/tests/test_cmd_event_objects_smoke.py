@@ -54,6 +54,9 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     import crowd_data.filing_text as FT
     monkeypatch.setattr(FT, "_read_cache", lambda r, t, acc: [("", "the chief executive officer resigned effective immediately." if acc == "x1" else "we received a subpoena.")])
     dl["story_chains"]["enabled"] = True
+    dl["case_paths"]["enabled"] = True
+    dl["case_paths"]["sample_ticker"] = "AAA"
+    dl["case_paths"]["sample_window"] = ["2022-06-01", "2026-12-31"]
     dl["good_events"]["enabled"] = False
     dl["event_tickets"]["enabled"] = False
     ns = type("A", (), {})()
@@ -66,3 +69,7 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     assert doc["charts"]["AAA"]["net"] is not None
     assert doc["story"]["exits"]["found"] == 1 and doc["story"]["legal"]["hits"] == 1
     assert {"11a", "11b", "11c", "11d", "11e"} <= {m["section"] for m in doc["map"]}
+    cp = doc["case_paths"]
+    assert cp["categories"] and cp["events_with_paths"] > 0 and cp["sample"]["ticker"] == "AAA"
+    assert {"12a", "12b", "12c", "12d"} <= {m["section"] for m in doc["map"]}
+    assert any(e["found"] for e in cp["sample"]["events"]) or cp["sample"]["events"]

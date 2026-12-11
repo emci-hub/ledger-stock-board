@@ -657,6 +657,7 @@ def cmd_event_objects(cfg, a):
                 print(f"REGIME VIEWS {k}: " + "; ".join(f"{n} {w.get('days')} days {w.get('log_loss', w.get('note'))}" for n, w in v["regime_views"].items()))
             print(f"TIMELINE MODEL {k} {v['rating'].upper()}: {v['why']} | n_train {v['n_train']} n_test {v['n_test']} | log loss {v.get('log_loss')}")
     story = {}
+    exo, ex = pd.DataFrame(), None
     if aux and (cfg["driver_lab"].get("story_chains") or {}).get("enabled"):
         from crowd_data import story_chains as SC, filing_text as FT
         SS = SC.settings(cfg)
@@ -696,6 +697,49 @@ def cmd_event_objects(cfg, a):
                  "legal": {"hits": int(len(lh)), "steps": step_stats, "transitions": SC.transitions(lh, cfg) if len(lh) else {"by_step": {}, "pairs": 0},
                            "paper_vs_talk": "every step here comes from a filing (paper); talk steps wait for the Finnhub headlines"}}
         print(f"STORY exits found {story['exits']['found']} (no cached text for {story['exits']['filings_without_cached_text']}), legal hits {story['legal']['hits']}, legal transitions {story['legal']['transitions']['pairs']}")
+    case = {}
+    if aux and (cfg["driver_lab"].get("case_paths") or {}).get("enabled"):
+        from crowd_data import case_paths as CP
+        CPS = CP.settings(cfg)
+        bl_ = blocks_df if blocks_df is not None and len(blocks_df) else None
+        paths = CP.event_paths(objs, frames, aux, bl_, cfg)
+        exit_paths = CP.event_paths(exo, frames, aux, bl_, cfg) if len(exo) else pd.DataFrame()
+        cats = CP.category_table(paths, cfg)
+        cones = 0
+        for t_, ch_ in charts.items():
+            ev_ = objs[(objs["ticker"] == t_) & (objs["tier"] != "watch")].sort_values("day0")
+            if ev_.empty or not ch_:
+                continue
+            e_ = ev_.iloc[-1]
+            if pd.isna(e_["i"]) or pd.Timestamp(e_["day0"]) < pd.Timestamp(ch_["dates"][0]):
+                continue
+            cn = CP.cone(paths, e_["pool"], e_["tier"], e_["era"], t_, e_["day0"], cfg)
+            if cn:
+                dd_ = frames[t_][0]
+                cn["event"] = {"day0": str(pd.Timestamp(e_["day0"]).date()), "tier": e_["tier"], "category": e_["category"]}
+                cn["base_date"] = str(pd.Timestamp(dd_["date"].iloc[int(e_["i"]) - 1]).date())
+                cn["base_close"] = round(float(dd_["adj_close"].iloc[int(e_["i"]) - 1]), 2)
+                ch_["cone"] = cn
+                cones += 1 if cn.get("bands") else 0
+        st_ = CPS["sample_ticker"]
+        sample = {}
+        if st_ in frames:
+            fil_ = read_filings(root, st_)
+            sample = CP.sample_timeline(st_, fil_, lambda r_, t__, a_: FT._read_cache(r_, t__, a_), root, objs[objs["ticker"] == st_], ex, aux[st_][2], macro, cfg)
+            ch_ = charts.get(st_) or {}
+            net_ = next((x for x in reversed(ch_.get("net") or []) if x is not None), None)
+            fear_ = next((x for x in reversed(ch_.get("fear") or []) if x is not None), None)
+            sample["mismatch"] = CP.mismatch(net_, fear_)
+            sample["latest"] = {"net_dose": net_, "fear_percentile": fear_}
+            ev_ = objs[(objs["ticker"] == st_) & (objs["tier"] != "watch")].sort_values("day0")
+            if len(ev_):
+                from crowd_data import event_tickets as ETK2
+                e_ = ev_.iloc[-1]
+                cl_ = cells[(cells["pool"] == e_["pool"]) & (cells["tier"] == e_["tier"]) & (cells["era"] == e_["era"])]
+                call_, why_ = ETK2.decide(e_, cl_.iloc[0] if len(cl_) else None, cfg)
+                sample["paper_call"] = {"call": call_, "reasons": why_, "event_day0": str(pd.Timestamp(e_["day0"]).date()), "note": "display only, not logged to the ticket ledger"}
+        case = {"categories": cats, "sample": sample, "proof": CP.proof(paths, exit_paths, cfg), "events_with_paths": int(len(paths)), "cones": cones}
+        print(f"CASE PATHS {len(paths)} event paths, {len(cats)} category cells, {cones} cones, proof: {case['proof'].get('verdict', case['proof'].get('status'))}")
     patterns = CH.pattern_table(objs, frames, cfg, EO.settings(cfg)["min_n_odds"]) if aux else []
     section_map = []
     if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
@@ -803,6 +847,26 @@ def cmd_event_objects(cfg, a):
                                 "numbers": {"pairs": lg["transitions"]["pairs"], "steps_with_data": seen_steps}})
             section_map.append({"section": "11e", "name": "Upcoming anchors on the calendar (earnings, macro dates)", "rating": "yellow",
                                 "why": "earnings and macro dates are drawn on each chart; hearing, subpoena and court dates are not known from our data (need the headline feed)", "numbers": {}})
+        if case:
+            ct_ = [c_ for c_ in case["categories"] if c_["era"] == "ai_race"]
+            big_ = [c_ for c_ in ct_ if c_["n"] >= cfg["driver_lab"]["case_paths"]["cone_thin_below"]]
+            section_map.append({"section": "12a", "name": "Per-category move table (day 0 / 5 / 20, drawdown, run-up, recovery, IV, volume, regime, layer)",
+                                "rating": "green" if len(big_) >= 3 else ("yellow" if ct_ else "red"),
+                                "why": f"{len(ct_)} AI-race cells, {len(big_)} with 30+ cases; thin cells are labelled; size unavailable (no market cap stored)", "numbers": {"cells": len(ct_), "cells_30plus": len(big_)}})
+            section_map.append({"section": "12b", "name": "Projection cone of similar past cases on the chart (counts, cases listed)",
+                                "rating": "green" if case["cones"] >= 10 else ("yellow" if case["cones"] else "red"),
+                                "why": f"{case['cones']} tickers have a cone from 5+ similar closed cases; a band of past cases, not a forecast; thin cones say so", "numbers": {"cones": case["cones"]}})
+            sm_ = case.get("sample") or {}
+            evs_ = sm_.get("events") or []
+            found_ = sum(1 for e_ in evs_ if e_["found"])
+            section_map.append({"section": "12c", "name": f"{cfg['driver_lab']['case_paths']['sample_ticker']} sample timeline (each step looked up in our filings)",
+                                "rating": "green" if evs_ and found_ == len(evs_) else ("yellow" if found_ else "red"),
+                                "why": f"{found_} of {len(evs_)} requested steps are in our data; the rest say 'not in data' (headline-only steps need the news feed). " + str(sm_.get("mismatch", "")),
+                                "numbers": {"found": found_, "asked": len(evs_)}})
+            pr_ = case.get("proof") or {}
+            section_map.append({"section": "12d", "name": "Small-sample proof: CEO surprise exits + one good + one bad event, same pattern or wide spread?",
+                                "rating": "yellow" if pr_.get("status") == "ok" and pr_.get("exit_cases", 0) >= 3 else "red",
+                                "why": pr_.get("verdict", pr_.get("status", "no cases")) + f" ({pr_.get('exit_cases', 0)} exit cases; never more than yellow at this sample size)", "numbers": {"exit_cases": pr_.get("exit_cases", 0)}})
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
         section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
                             "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
@@ -815,7 +879,7 @@ def cmd_event_objects(cfg, a):
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "story": story, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
+                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "story": story, "case_paths": case, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",

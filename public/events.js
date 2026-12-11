@@ -146,6 +146,8 @@
       host.textContent = ""; detail.textContent = "";
       var svg = sv("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", role: "img", "aria-label": t + " price chart with reader events" }, host);
       var vals = c.close.filter(function (x) { return x != null; });
+      var cn = c.cone && c.cone.bands ? c.cone : null;
+      if (cn) ["p25", "p75"].forEach(function (q) { (cn.bands[q] || []).forEach(function (pc) { vals.push(cn.base_close * (1 + pc / 100)); }); });
       var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.08 || 1;
       lo -= pad; hi += pad;
       var dx = (W - L - R) / Math.max(1, n + 20);                      // room on the right for upcoming dates
@@ -165,6 +167,15 @@
         var bar = sv("rect", { x: X(a), y: 1 + k * 3, width: Math.max(2, X(z) - X(a) + dx), height: 2.5, fill: BLK[b.name] || "#999" }, svg);
         sv("title", {}, bar).textContent = b.label + " block from " + b.start + (b.end ? " to " + b.end : " (still running)");
       });
+      if (cn && idx[cn.event.day0] != null) {
+        var x0 = X(idx[cn.event.day0]), lowB = cn.bands.p25, hiB = cn.bands.p75, midB = cn.bands.p50;
+        var poly = [], k;
+        for (k = 0; k < hiB.length; k++) poly.push((x0 + k * dx) + "," + Y(cn.base_close * (1 + hiB[k] / 100)));
+        for (k = lowB.length - 1; k >= 0; k--) poly.push((x0 + k * dx) + "," + Y(cn.base_close * (1 + lowB[k] / 100)));
+        var band = sv("polygon", { points: poly.join(" "), fill: "#4aa3c9", opacity: cn.thin ? 0.14 : 0.3 }, svg);
+        sv("title", {}, band).textContent = "Projection cone: middle half of " + cn.n + " similar closed cases (same kind of event, other companies, same era)" + (cn.thin ? "; thin, not a forecast" : "");
+        sv("polyline", { points: midB.map(function (pc, k2) { return (x0 + k2 * dx) + "," + Y(cn.base_close * (1 + pc / 100)); }).join(" "), fill: "none", stroke: "#4aa3c9", "stroke-dasharray": "4 3", "stroke-width": 1.4 }, svg);
+      }
       var pts = c.close.map(function (v, i) { return v == null ? null : X(i) + "," + Y(v); }).filter(Boolean).join(" ");
       sv("polyline", { points: pts, fill: "none", stroke: "#cfd8ea", "stroke-width": 1.6 }, svg);
       [lo + pad, (lo + hi) / 2, hi - pad].forEach(function (v) {
@@ -188,6 +199,8 @@
         sv("title", {}, dot).textContent = e.category + " " + e.day0 + ", grade " + (e.grade == null ? "?" : e.grade) + ", Day 0 move " + (e.x == null ? "unavailable" : e.x + "x");
         dot.addEventListener("click", function () { showEvent(e); });
       });
+      if (cn) detail.appendChild(el("p", "ev-thin", "Cone from " + cn.event.day0 + " (" + cn.event.category.replace(/_/g, " ") + ", " + cn.event.tier + "): the blue band is the middle half of " + cn.n + " similar closed cases from other companies (price x (1 + their move vs the market)); dashed = median" + (cn.thin ? ". Thin: a band of past cases, not a forecast. " : ". ") + "Latest cases: " + (cn.cases || []).map(function (q) { return q.ticker + " " + q.day0 + " (" + q.day5_pct + "% at day 5, " + q.day20_pct + "% at day 20)"; }).join("; ")));
+      else if (c.cone) detail.appendChild(el("p", "ev-thin", "No cone: " + c.cone.note));
       var m = el("p", "ev-thin", t + " · " + c.dates[0] + " to " + c.dates[n - 1] + " · " + (c.events || []).length + " reader events in view");
       detail.appendChild(m);
     }
@@ -205,6 +218,63 @@
     }
     sel.addEventListener("change", function () { draw(sel.value); });
     draw(names[0]);
+  }
+
+  function renderCase(cp) {
+    var box = $("case");
+    box.textContent = "";
+    if (!cp || !cp.categories) return;
+    box.appendChild(el("h2", null, "What happens after each kind of event"));
+    box.appendChild(el("p", "ev-thin", "Median of each group, as % move versus the market (SPY) from the close before Day 0. Drawdown and run-up are the worst and best point in the next 20 sessions; recovery = sessions from the low back to zero. Size of company is unavailable (no market cap stored). Groups under 30 cases are marked thin."));
+    var t = el("table", "ev-cells"), hr = el("tr");
+    ["Era", "Group", "Tier", "Cases", "Day 0 %", "Day 5 %", "Day 20 %", "Worst %", "Best %", "Recovery (sessions)", "IV change 5d", "Volume x", "In a regime block", "Note"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    t.appendChild(hr);
+    var f = function (v) { return v == null ? "unavailable" : String(v); };
+    cp.categories.forEach(function (c) {
+      var r = el("tr");
+      [c.era.replace("_", "-"), pool(c.pool), c.tier, c.n, f(c.day0_pct), f(c.day5_pct), f(c.day20_pct), f(c.max_drawdown_pct), f(c.max_runup_pct), f(c.recovery_days), f(c.iv_change_5d), f(c.volume_x), Math.round(c.in_a_regime_block_share * 100) + "%", c.note || ""].forEach(function (v, i) { r.appendChild(el("td", i > 2 && i < 13 ? "n" : null, String(v))); });
+      t.appendChild(r);
+    });
+    box.appendChild(t);
+    var sm = cp.sample;
+    if (sm && sm.events) {
+      box.appendChild(el("h3", null, sm.ticker + " sample timeline"));
+      box.appendChild(el("p", "ev-thin", "Each step is looked up in our own filings. Steps without a matching filing say \"not in data\"; nothing is filled in from memory."));
+      var ul = el("ul");
+      sm.events.forEach(function (e) {
+        ul.appendChild(el("li", null, e.label + ": " + (e.found.length ? e.found.map(function (h) { return h.date + " " + h.form + (h.items ? " item " + h.items : "") + (h.day0_move_x != null ? ", Day 0 " + h.day0_move_x + "x" : "") + (h.iv_ratio != null ? ", IV x" + h.iv_ratio : ""); }).join("; ") : e.status)));
+      });
+      box.appendChild(ul);
+      (sm.anchors_asked || []).forEach(function (a) { box.appendChild(el("p", "ev-thin", "Anchor " + a.date + ": " + a.status)); });
+      box.appendChild(el("p", null, "Emotion check: " + sm.mismatch));
+      if (sm.paper_call) box.appendChild(el("p", null, "Paper call on the latest " + sm.ticker + " event (" + sm.paper_call.event_day0 + "): " + sm.paper_call.call + " (" + sm.paper_call.reasons.join("; ") + "). " + sm.paper_call.note + "."));
+    }
+    var pr = cp.proof;
+    if (pr && pr.status === "ok" && pr.cases.length) {
+      box.appendChild(el("h3", null, "Small-sample proof: same pattern or wide spread?"));
+      box.appendChild(el("p", null, pr.verdict));
+      var W = 700, H = 260, L = 40, mn = 0, mx = 0;
+      pr.cases.forEach(function (c) { c.path.forEach(function (v) { mn = Math.min(mn, v); mx = Math.max(mx, v); }); });
+      var pad = (mx - mn) * 0.1 || 1; mn -= pad; mx += pad;
+      var n = pr.cases[0].path.length, X = function (i) { return L + i * (W - L - 10) / (n - 1); }, Y = function (v) { return 10 + (mx - v) / (mx - mn) * (H - 30); };
+      var svg = sv("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", role: "img", "aria-label": "paths of the proof cases" }, box);
+      sv("line", { x1: L, x2: W - 10, y1: Y(0), y2: Y(0), stroke: "#6f7d99" }, svg);
+      var KC = { "CEO surprise exit": "#e0645c", "clearly good": "#4fbf7a", "clearly bad": "#b9a6ff" };
+      pr.cases.forEach(function (c) {
+        var ln = sv("polyline", { points: c.path.map(function (v, i) { return X(i) + "," + Y(v); }).join(" "), fill: "none", stroke: KC[c.kind] || "#999", "stroke-width": c.kind === "CEO surprise exit" ? 1.4 : 2.4, opacity: 0.9 }, svg);
+        sv("title", {}, ln).textContent = c.kind + " " + c.ticker + " " + c.day0;
+      });
+      var lb = sv("text", { x: L, y: H - 4, fill: "#8a96b0", "font-size": 10 }, svg); lb.textContent = "sessions from -5 to +20 around Day 0 (% vs market)";
+      var t2 = el("table", "ev-cells"), h2 = el("tr");
+      ["Kind", "Company", "Day 0", "What", "Day 0 %", "Day 5 %", "Day 20 %", "Worst %", "IV change 5d", "Volume x", "Regime"].forEach(function (h) { h2.appendChild(el("th", null, h)); });
+      t2.appendChild(h2);
+      pr.cases.forEach(function (c) {
+        var r = el("tr");
+        [c.kind, c.ticker, c.day0, c.category.replace(/_/g, " "), c.day0_pct, c.day5_pct, c.day20_pct, c.max_drawdown_pct, c.iv_change_5d == null ? "unavailable" : c.iv_change_5d, c.volume_x == null ? "unavailable" : c.volume_x, c.regime].forEach(function (v, i) { r.appendChild(el("td", i > 3 && i < 10 ? "n" : null, String(v))); });
+        t2.appendChild(r);
+      });
+      box.appendChild(t2);
+    }
   }
 
   function renderPatterns(rows) {
@@ -455,6 +525,7 @@
       renderCharts(doc.charts || {}, doc.cards || [], doc.regime_spans || []);
       renderPatterns(doc.patterns || []);
       renderStory(doc.story);
+      renderCase(doc.case_paths);
       renderHeatmap(doc.charts || {});
       renderModel(doc.timeline_model);
       var box = $("cards");

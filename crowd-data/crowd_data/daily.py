@@ -63,6 +63,9 @@ def gate(cfg: dict, root: Path, tickers: list[str], reason: str | None, confirm:
     extra = []
     if plan["to_read"] > int(S["max_filings"]):
         extra.append(f"REFUSED: {plan['to_read']} new filings is over daily.max_filings {S['max_filings']} (not truncated).")
+    want = S.get("expect_prompt_id")
+    if want and FA.prompt_id(cfg) != want:
+        extra.append(f"REFUSED: reader version {FA.prompt_id(cfg)} is not the expected {want} (check config.local.yaml dials).")
     if ran_today(root, today):
         extra.append(f"REFUSED: a run already ran today ({today} UTC); one AI run per day.")
     if not (reason or "").strip():

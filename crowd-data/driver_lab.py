@@ -482,7 +482,9 @@ def cmd_daily_ai(cfg, a):
     ok, lines = DY.gate(cfg, data_root(cfg), names, a.reason, a.confirm)
     print("\n".join(lines))
     if not ok:
-        sys.exit(0 if "DRY RUN" in lines[-1] else 2)
+        refused = [l for l in lines if l.startswith("REFUSED")]
+        quiet = ("nothing to read", "already ran today")      # a quiet day or a rerun is not an error (no alert)
+        sys.exit(0 if "DRY RUN" in lines[-1] or all(any(q in l for q in quiet) for l in refused) else 2)
     cfg = DY.ai_cfg(cfg)
     start = DY._start(cfg, datetime.now().date().isoformat())
     plan = FA.plan_run(cfg, data_root(cfg), names, start=start)

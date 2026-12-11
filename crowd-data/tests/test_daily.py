@@ -29,7 +29,7 @@ def _r(t, acc, filed):
 
 def test_dials_off_and_no_cap_by_default():
     D = CFG["driver_lab"]["daily"]
-    assert D["enabled"] is False and D["cap_usd"] is None and D["max_filings"] > 0
+    assert D["enabled"] is False and D["cap_usd"] == 1.0 and D["max_filings"] > 0
 
 
 def test_new_lists_only_recent_unlabelled(monkeypatch, tmp_path):
@@ -46,7 +46,7 @@ def test_labelled_under_current_version_not_listed(monkeypatch, tmp_path):
 
 def test_gate_refuses_without_cap_reason_confirm(monkeypatch, tmp_path):
     _cands(monkeypatch, [_r("ON", "new", "2026-12-10")])
-    ok, lines = DY.gate(cfg_on(), tmp_path, ["ON"], reason=None, confirm=True, today="2026-12-11")
+    ok, lines = DY.gate(cfg_on(cap_usd=None), tmp_path, ["ON"], reason=None, confirm=True, today="2026-12-11")
     assert not ok and any("cap" in l.lower() for l in lines) and any("reason" in l.lower() for l in lines)
 
 
@@ -72,4 +72,12 @@ def test_one_run_per_day(monkeypatch, tmp_path):
     ok, lines = DY.gate(cfg_on(cap_usd=1.0), tmp_path, ["ON"], reason="d", confirm=True, today="2026-12-11")
     assert not ok and any("already ran" in l for l in lines)
     ok, _ = DY.gate(cfg_on(cap_usd=1.0), tmp_path, ["ON"], reason="d", confirm=True, today="2026-12-12")
+    assert ok
+
+
+def test_wrong_reader_version_refused(monkeypatch, tmp_path):
+    _cands(monkeypatch, [_r("ON", "new", "2026-12-10")])
+    ok, lines = DY.gate(cfg_on(expect_prompt_id="other"), tmp_path, ["ON"], reason="d", confirm=True, today="2026-12-11")
+    assert not ok and any("expected" in l for l in lines)
+    ok, _ = DY.gate(cfg_on(expect_prompt_id=FA.prompt_id(CFG)), tmp_path, ["ON"], reason="d", confirm=True, today="2026-12-11")
     assert ok

@@ -909,7 +909,8 @@ driver_lab:
     enabled: false                # dial; nothing here is scheduled until emci says so
     lookback_days: 5              # 8-Ks filed this recently and not yet labelled under the current reader version
     max_filings: 40               # a longer list is refused, never silently cut (about $1 at the measured price)
-    cap_usd: null                 # hard cap per daily run in API credit; null = daily-ai refuses until emci sets it
+    cap_usd: 1.0                  # hard cap per daily run in API credit (emci go 2026-12-11 17:39Z); null = daily-ai refuses
+    expect_prompt_id: null        # set to the exam 10 reader version on the PC; a different version is refused (labels must match)
   event_tables:                   # empty tables (Appendix B fields) for the desks; filled only with verified cases
     enabled: false                # dial: driver_lab.py tables writes empty parquet files under store/driver_lab/events
   # ---- Part 7 step 1b (emci 13:16-13:17Z): relationship map + government POLICY events. All dials off. ----

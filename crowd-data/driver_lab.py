@@ -1103,12 +1103,17 @@ def cmd_talk_fetch(cfg, a):
     added = errors = 0
     for t in tickers:
         try:
-            added += TS.finnhub_news(root, t, str(start.date()), str(end.date()), get, lim)
+            marker = root / "store" / "talk" / "finnhub_news" / f"{t}.walked"
+            if marker.exists() and marker.read_text().strip() == str(end.date())[:7]:
+                continue                                 # whole year already walked this month (resumable)
+            added += TS.finnhub_news_range(root, t, str(start.date()), str(end.date()), get, lim,
+                                           F.get("window_days", 7), F.get("window_cap", 240))
+            marker.write_text(str(end.date())[:7])
             TS.finnhub_reco(root, t, get, lim)
         except Exception as e:                      # one ticker failing never stops the rest; the error is printed once per ticker
             errors += 1
             print(f"  {t}: {e}")
-    print(f"{len(tickers)} tickers, {added} new headlines, {errors} errors (about {len(tickers) * 2 / F['per_minute']:.0f} minutes at {F['per_minute']}/min)")
+    print(f"{len(tickers)} tickers, {added} new headlines, {errors} errors (about {len(tickers) * (365 // F.get('window_days', 7) + 2) / F['per_minute']:.0f} minutes at {F['per_minute']}/min)")
 
 
 def cmd_talk_daily(cfg, a):

@@ -63,3 +63,15 @@ def test_talk_features_paper_vs_talk_and_lagged_reco():
 def test_no_cache_means_missing_not_zero_signal():
     f = TS.talk_features(pd.bdate_range("2026-03-02", periods=5), None, None, None)
     assert (f["talk_missing"] == 1).all() and (f["reco_missing"] == 1).all()
+
+
+def test_news_range_walks_windows_and_splits_full_windows(tmp_path):
+    calls = []
+    def get(p, q):
+        calls.append((q["from"], q["to"]))
+        n = 240 if (q["from"], q["to"]) == ("2026-01-01", "2026-01-07") else 2
+        base = int(pd.Timestamp(q["from"]).timestamp())
+        return 200, [{"datetime": base + i, "headline": "h", "source": "s", "url": f"{q['from']}-{q['to']}-{i}"} for i in range(n)]
+    added = TS.finnhub_news_range(tmp_path, "NVDA", "2026-01-01", "2026-01-21", get, TS.Limiter(1000), window_days=7, cap=240)
+    assert len(calls) > 3 and added > 3
+    assert ("2026-01-01", "2026-01-07") in calls and any(c[1] < "2026-01-07" for c in calls)

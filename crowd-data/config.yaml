@@ -994,6 +994,8 @@ driver_lab:
       key_env: FINNHUB_API_KEY    # never stored in the repo; the PC user env var
       per_minute: 30              # free plan allows 60/min; we use half
       history_days: 365           # company news free history
+      window_days: 7              # one call per week (a year-long call returns only the ~250 newest articles); full windows split in half
+      window_cap: 240             # a window returning this many rows is split
       note: "limits from Finnhub's free plan (60/min); company-news ~1 year; recommendation trends is probed first, RED if the free key is refused"
     apewisdom:
       base: "https://apewisdom.io/api/v1.0"

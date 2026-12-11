@@ -50,6 +50,42 @@ def finnhub_news(root: Path, ticker: str, start: str, end: str, get, limiter: Li
     return len(out) - len(old)
 
 
+def finnhub_news_range(root: Path, ticker: str, start: str, end: str, get, limiter: Limiter,
+                       window_days: int = 7, cap: int = 240, min_days: int = 1) -> int:
+    """Walk [start, end] in small date windows (Finnhub returns only ~250 newest articles per call, so one year-long call keeps only the last days).
+    A window that returns >= `cap` rows is split in half until it is `min_days` wide. Newest window first; merge + dedupe by url. Returns rows added."""
+    added = 0
+    lo, hi = pd.Timestamp(start), pd.Timestamp(end)
+    todo = []
+    cur = hi
+    while cur >= lo:
+        w0 = max(lo, cur - pd.Timedelta(days=window_days - 1))
+        todo.append((w0, cur))
+        cur = w0 - pd.Timedelta(days=1)
+    while todo:
+        a, b = todo.pop(0)
+        limiter.wait()
+        status, js = get("/company-news", {"symbol": ticker, "from": str(a.date()), "to": str(b.date())})
+        if status != 200 or not isinstance(js, list):
+            raise RuntimeError(f"finnhub company-news {ticker}: HTTP {status}")
+        if len(js) >= cap and (b - a).days + 1 > min_days:
+            mid = (a + (b - a) / 2).normalize()
+            todo = [(mid + pd.Timedelta(days=1), b), (a, mid)] + todo
+            continue
+        added += _store_news(root, ticker, js)
+    return added
+
+
+def _store_news(root: Path, ticker: str, js: list) -> int:
+    p = _dir(root, "finnhub_news") / f"{ticker}.parquet"
+    new = pd.DataFrame([{"ticker": ticker, "time": pd.to_datetime(x.get("datetime"), unit="s", utc=True), "headline": x.get("headline"),
+                         "source": x.get("source"), "url": x.get("url")} for x in js if x.get("datetime")])
+    old = pd.read_parquet(p) if p.exists() else pd.DataFrame(columns=["ticker", "time", "headline", "source", "url"])
+    out = pd.concat([old, new], ignore_index=True).drop_duplicates(subset=["url"]).sort_values("time") if len(new) else old
+    out.to_parquet(p, index=False)
+    return len(out) - len(old)
+
+
 def finnhub_reco(root: Path, ticker: str, get, limiter: Limiter) -> int:
     limiter.wait()
     status, js = get("/stock/recommendation", {"symbol": ticker})

@@ -13,6 +13,7 @@ from . import timelines as TL
 OTHER = ["since_last", "to_next_earn", "recent_move_x", "volume_x", "surprise", "surprise_missing", "iv_pct", "iv_missing", "semis_up", "rel20"]
 
 
+TALK = ["talk_n", "talk_only", "talk_missing", "buy_pct", "reco_missing"]
 MOOD = ["iv_runup", "iv_runup_missing", "pcr", "pcr_missing", "filing_burst", "novelty_first"]
 INTER = {"bad_x_fear": lambda d: d["bad_p"] * d["_fear"], "good_x_calm": lambda d: d["good_p"] * (1 - d["_fear"]),
          "net_x_fear": lambda d: d["net_dose"] * d["_fear"], "bad_x_storm": lambda d: d["bad_p"] * d["storm"],
@@ -117,6 +118,9 @@ def dataset(t: str, day: pd.DataFrame, base: float, objs_t: pd.DataFrame, vx: pd
             if i + k < n:
                 nov[i + k] = 1.0
     out["novelty_first"] = nov
+    tk = ex.get("talk")
+    for c, dflt in (("talk_n", 0.0), ("talk_only", 0.0), ("talk_missing", 1.0), ("buy_pct", 0.0), ("reco_missing", 1.0)):
+        out[c] = (tk[c].reindex(dates).fillna(dflt).to_numpy() if tk is not None and len(tk) else np.full(n, dflt))
     out["vol_have"] = np.full(n, 1.0 if len(vx) else 0.0)
     out["paper_vs_talk"] = np.full(n, np.nan)                       # slot for the paper-vs-talk tag; empty until it is built
     out["recent_move_x"] = (pd.Series(np.abs(abn)).rolling(5, min_periods=3).mean() / base).to_numpy()
@@ -159,7 +163,7 @@ def _design(df, pool_cols, scale_pool, mu=None, sd=None, extra=()):
 
 
 def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFrame, names: list[str] | None = None,
-        blocks: pd.DataFrame | None = None, mood: bool = False) -> dict:
+        blocks: pd.DataFrame | None = None, mood: bool = False, talk: bool = False) -> dict:
     from sklearn.linear_model import LogisticRegression, Ridge
     S = settings(cfg)
     ds = []
@@ -189,6 +193,7 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
     cover = {"fear_iv_percentile": float((df["iv_missing"] == 0).mean()), "put_call_ratio": float((df["pcr_missing"] == 0).mean()),
              "iv_runup_into_anchor": float((df["iv_runup_missing"] == 0).mean()), "abnormal_volume": float(df["vol_have"].mean()),
              "filing_bursts": float(df["fil_have"].mean()), "sector_mood": float(df["semis_up"].ne(0.5).mean()),
+             "talk_headlines": float((df["talk_missing"] == 0).mean()), "analyst_buy_pct": float((df["reco_missing"] == 0).mean()),
              "storm_days": float((df["storm"] > 0).mean()), "novelty_first_days": float((df["novelty_first"] > 0).mean())}
     pool_cols = sorted(c for c in df.columns if c.startswith("p_"))
     RB_min = cfg["driver_lab"].get("regime_blocks", {}).get("min_train_days_for_covariate", 60)
@@ -210,7 +215,7 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
         extra = [c for c in blk_cols if tr[c].sum() >= RB_min]       # a block flag enters only with 60+ training sessions
         used_cov.update(extra)
         if mood:
-            extra = extra + MOOD + [k for k in settings(cfg)["mood"]["interactions"]] + (["storm"] if tr["storm"].sum() >= RB_min else [])
+            extra = extra + (TALK if talk else []) + MOOD + [k for k in settings(cfg)["mood"]["interactions"]] + (["storm"] if tr["storm"].sum() >= RB_min else [])
         Xtr, cols, mu, sd = _design(tr, pool_cols, scale_pool, extra=extra)
         ytr = (tr["y"] > 0).astype(int).to_numpy()
         clf = LogisticRegression(C=S["C"], max_iter=500).fit(Xtr, ytr)
@@ -292,5 +297,5 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
             "tickers": int(df["ticker"].nunique()), "log_loss": {k: round(v, 4) for k, v in ll.items()}, "brier": {k: round(v, 4) for k, v in br.items()},
             "confident_days": n_conf, "confident_hit_rate": None if not n_conf else round(hits / n_conf, 3),
             "confident_band": None if not n_conf or not np.isfinite(lo) else [round(float(lo), 3), round(float(hi), 3)],
-            "vs_counted_odds_ci": [round(d_lo, 4), round(d_hi, 4)], "trial": 2 if mood else 1, "mood_coverage": {k: round(v, 3) for k, v in cover.items()}, "regime_views": views, "block_covariates_used": sorted(used_cov),
+            "vs_counted_odds_ci": [round(d_lo, 4), round(d_hi, 4)], "trial": 3 if talk else (2 if mood else 1), "mood_coverage": {k: round(v, 3) for k, v in cover.items()}, "regime_views": views, "block_covariates_used": sorted(used_cov),
             "size_mae_x": {k: round(v, 3) for k, v in mae.items()}, "latest": lat}

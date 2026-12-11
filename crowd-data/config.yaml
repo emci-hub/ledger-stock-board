@@ -975,6 +975,23 @@ driver_lab:
       - {name: RATE_SHOCK, label: "Rate shock", start: "2022-01-03", cap_sessions: 250}
       - {name: TARIFF_WAR, label: "Tariff war", start: "2025-04-03", cap_sessions: 120}
     primary_era: {name: AI_RACE, label: "AI race", start: "2022-11-30"}
+  talk_sources:                   # free talk / crowd-feeling sources (emci 2026-12-11). Limits checked first; all behind dials, all rate-limited
+    enabled: false                # dial
+    finnhub:
+      base: "https://finnhub.io/api/v1"
+      key_env: FINNHUB_API_KEY    # never stored in the repo; the PC user env var
+      per_minute: 30              # free plan allows 60/min; we use half
+      history_days: 365           # company news free history
+      note: "limits from Finnhub's free plan (60/min); company-news ~1 year; recommendation trends is probed first, RED if the free key is refused"
+    apewisdom:
+      base: "https://apewisdom.io/api/v1.0"
+      per_minute: 20
+      pages: 6                    # 100 tickers a page; one snapshot a day, forward only
+      note: "public JSON, no key stated, rate limit and terms not published: one polite pull a day"
+    parked:
+      - "STOCKTWITS: its terms bar automated access unless authorised in writing or through an approved API; no collector built (needs emci's call)"
+      - "MARKETAUX: free plan listed at 25 requests a day and 3 articles a request (pricing page); too small for 56 AI tickers, parked"
+      - "YAHOO RSS: skipped"
   chart_view:                     # per-ticker price chart + extra inputs already in our store (emci 2026-12-11; frozen before results)
     enabled: false                # dial (flipped on with the first PC run)
     show_days: 250                # sessions drawn per ticker

@@ -555,7 +555,13 @@ def cmd_event_objects(cfg, a):
                 cv_ = vv[vv["type"].astype(str).str.upper().str.startswith("C")].groupby("date")["volume"].sum(min_count=1)
                 pcr = (pv / cv_).where(cv_ > 0).dropna()
             filed = pd.DatetimeIndex(pd.to_datetime(fil["filed"])) if fil is not None and len(fil) else None
-            aux[t] = (CH.volume_x(stock, CV["volume_window"]), CH.iv_percentile(day.set_index("date")["iv_atm"], CV["iv_min_prior"]), earn, pcr, filed)
+            talk_df = None
+            _tn, _tr = root / "store" / "talk" / "finnhub_news" / f"{t}.parquet", root / "store" / "talk" / "finnhub_reco" / f"{t}.parquet"
+            if _tn.exists() or _tr.exists():
+                from crowd_data import talk_sources as TS_
+                talk_df = TS_.talk_features(pd.DatetimeIndex(day["date"]), pd.read_parquet(_tn) if _tn.exists() else None, filed,
+                                            pd.read_parquet(_tr) if _tr.exists() else None)
+            aux[t] = (CH.volume_x(stock, CV["volume_window"]), CH.iv_percentile(day.set_index("date")["iv_atm"], CV["iv_min_prior"]), earn, pcr, filed, talk_df)
         objs.append(EO.build(rows, day, base, fil, cfg, t))
     objs = pd.concat(objs, ignore_index=True) if objs else pd.DataFrame(columns=EO.COLS)
     cells = EO.cells(objs, cfg)
@@ -579,7 +585,7 @@ def cmd_event_objects(cfg, a):
         cd["explain"] = None if bad else ex                # a text that fails its own check is never shown
         if cd["ticker"] in aux:
             from crowd_data import chart_data as CH
-            vx_, ivp_, earn_ = aux[cd["ticker"]]
+            vx_, ivp_, earn_, *_ = aux[cd["ticker"]]
             cd["context"] = CH.context_at(cd["day0"], vx_, ivp_, reg_df, earn_)
         if bad:
             gaps.append(f"explainer refused {cd['ticker']} {cd['day0']}: {bad}")
@@ -611,7 +617,7 @@ def cmd_event_objects(cfg, a):
                 if (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
                     from crowd_data import timeline_model as TM
                     heat = TM.dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg_df, cfg, aux[t][1],
-                                      {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3], "filed": aux[t][4]})
+                                      {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3], "filed": aux[t][4], "talk": aux[t][5]})
                 charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg, heat)
     tmodel = {}
     regime_spans = []
@@ -639,6 +645,12 @@ def cmd_event_objects(cfg, a):
                 tmodel["full2"] = f2
             else:
                 tmodel["full2"] = {"rating": "red", "why": "quick test RED, full run parked (pre-registered)", "n_train": 0, "n_test": 0, "parked": True}
+        if (TMS.get("mood") or {}).get("talk") and tmodel.get("full2", {}).get("n_test"):
+            base2 = tmodel["quick2"]
+            q3 = TM.run(cfg, frames, aux, objs, reg_df, names=TMS["names"], blocks=blocks_df if len(blocks_df) else None, mood=True, talk=True)
+            if q3["rating"] != "red" and q3["log_loss"]["model"] >= base2["log_loss"]["model"]:
+                q3["rating"], q3["why"] = "red", "does not beat trial 2 on the same rows (" + q3["why"] + ")"
+            tmodel["quick3"] = q3
         for k, v in tmodel.items():
             if v.get("regime_views"):
                 print(f"REGIME VIEWS {k}: " + "; ".join(f"{n} {w.get('days')} days {w.get('log_loss', w.get('note'))}" for n, w in v["regime_views"].items()))
@@ -653,11 +665,12 @@ def cmd_event_objects(cfg, a):
             section_map += CH.tests(cfg, charts, cards)
         if tmodel:
             for k, name in (("quick", "Timeline model, quick test on NVDA/AMD/SMCI"), ("full", "Timeline model, all AI-race tickers"),
-                            ("quick2", "Trial 2 (emotion layer), quick test on NVDA/AMD/SMCI"), ("full2", "Trial 2 (emotion layer), all AI-race tickers")):
+                            ("quick2", "Trial 2 (emotion layer), quick test on NVDA/AMD/SMCI"), ("full2", "Trial 2 (emotion layer), all AI-race tickers"),
+                            ("quick3", "Trial 3 (talk + analyst layer), quick test on NVDA/AMD/SMCI")):
                 if k not in tmodel:
                     continue
                 v = tmodel[k]
-                section_map.append({"section": {"quick": "8a", "full": "8b", "quick2": "9a", "full2": "9b"}[k], "name": name + " (paper only, never default)", "rating": v["rating"],
+                section_map.append({"section": {"quick": "8a", "full": "8b", "quick2": "9a", "full2": "9b", "quick3": "10g"}[k], "name": name + " (paper only, never default)", "rating": v["rating"],
                                     "why": f"{v['why']}. Test log loss {v.get('log_loss')}, confident-day hit rate {v.get('confident_hit_rate')} on {v.get('confident_days')} days",
                                     "numbers": {"n_train": v["n_train"], "n_test": v["n_test"]}})
         if tmodel and (cfg["driver_lab"].get("regime_blocks") or {}).get("enabled"):
@@ -701,9 +714,21 @@ def cmd_event_objects(cfg, a):
             if sd is not None:
                 section_map.append({"section": "9j", "name": "Emotion factor: storm (regime block)", "rating": "yellow",
                                     "why": f"{sd:.1%} of ticker-days sit inside a block; blocks are short, only a flag, and enter the model only with 60+ training sessions", "numbers": {"coverage": sd}})
-            for sec, nm in (("9k", "crowd bullish %"), ("9l", "analyst Buy %"), ("9m", "sentiment momentum"), ("9n", "paper vs talk")):
-                section_map.append({"section": sec, "name": "Emotion factor: " + nm, "rating": "red",
-                                    "why": "no free source (or the tag is not built); parked, column slot kept empty" if nm != "paper vs talk" else "tag not built; empty slot in the model", "numbers": {}})
+            th, ab = cov.get("talk_headlines"), cov.get("analyst_buy_pct")
+            ape_days = len(list((root / "store" / "talk" / "apewisdom").glob("*.parquet"))) if (root / "store" / "talk" / "apewisdom").exists() else 0
+            def _tr(c, thin=0.2):
+                return "red" if not c else ("yellow" if c < 0.8 else "green")
+            section_map += [
+                {"section": "10a", "name": "Talk: Finnhub company-news headlines (about 1 year, free key)", "rating": _tr(th),
+                 "why": f"live on {th:.0%} of ticker-days in the model span" if th else "not collected yet: needs the free Finnhub key on the PC, then `talk-fetch` (60/min limit, we use 30)", "numbers": {"coverage": th or 0}},
+                {"section": "10b", "name": "Paper vs talk: headlines on days with no SEC filing", "rating": "yellow" if th else "red",
+                 "why": "built on the headline cache: talk = headline with no filing that day or the day before; only as deep as the 1-year headline history" if th else "waits for the headline cache", "numbers": {}},
+                {"section": "10c", "name": "Analyst Buy % (Finnhub recommendation trends)", "rating": _tr(ab),
+                 "why": f"live on {ab:.0%} of ticker-days (value known with a 31-day lag, no look-ahead)" if ab else "unverified until the free key is probed (`talk-probe`); RED if refused", "numbers": {"coverage": ab or 0}},
+                {"section": "10d", "name": "Crowd mentions: ApeWisdom Reddit (forward-only)", "rating": "yellow" if ape_days else "red",
+                 "why": f"collecting since the first snapshot, {ape_days} days so far; too short for any test" if ape_days else "collector built, not running yet (starts with the daily chain after merge); terms and rate limit not published, one polite pull a day", "numbers": {"days": ape_days}},
+                {"section": "10e", "name": "Crowd bullish %: StockTwits", "rating": "red", "why": "its terms bar automated access without written authorization; parked, needs your call", "numbers": {}},
+                {"section": "10f", "name": "Sentiment momentum: MarketAux scores", "rating": "red", "why": "free plan is 25 requests a day and 3 articles a request: too small for 56 tickers; parked", "numbers": {}}]
             section_map.append({"section": "9o", "name": "Calendar heatmap: net dose and mood per day, click for factors and similar days", "rating": "green" if charts else "red",
                                 "why": f"{len(charts)} tickers drawn" if charts else "no chart data", "numbers": {"tickers": len(charts)}})
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
@@ -728,6 +753,71 @@ def cmd_event_objects(cfg, a):
     print(f"{len(objs)} event objects, {int(cells['earns_odds'].sum())} of {len(cells)} cells earn odds -> {rep / 'event_odds.md'}")
     print(dtypes.to_string(index=False))
     print(cells[["era", "pool", "tier", "events", "events_current_reader", "events_older_reader", "with_outcome", "median_move", "median_n", "note"]].to_string(index=False))
+
+
+def _talk_get(base, headers=None, params_extra=None):
+    import requests
+
+    def get(path, params):
+        r = requests.get(base + path, params={**params, **(params_extra or {})}, headers={"User-Agent": "Ledger research (personal, non-commercial)", **(headers or {})}, timeout=60)
+        try:
+            return r.status_code, r.json()
+        except ValueError:
+            return r.status_code, None
+    return get
+
+
+def _finnhub_get(cfg):
+    import os
+    F = cfg["driver_lab"]["talk_sources"]["finnhub"]
+    key = os.environ.get(F["key_env"], "")
+    if not key:
+        sys.exit(f"set {F['key_env']} first (a free Finnhub key, as a user environment variable); nothing fetched")
+    return _talk_get(F["base"], params_extra={"token": key}), F          # the key stays in the request only, never printed or stored
+
+
+def cmd_talk_probe(cfg, a):
+    """One call per Finnhub endpoint: does the free key allow company news and recommendation trends? Prints HTTP status only."""
+    from crowd_data import talk_sources as TS
+    need(cfg, "driver_lab.talk_sources.enabled")
+    get, F = _finnhub_get(cfg)
+    out = TS.probe(get, TS.Limiter(F["per_minute"]))
+    for k, v in out.items():
+        print(f"PROBE {k}: HTTP {v['http']} rows {v['rows']} -> {'FREE, usable' if v['free'] else 'NOT available on this key (row stays RED)'}")
+    root = data_root(cfg)
+    (root / "reports").mkdir(exist_ok=True)
+    import json
+    (root / "reports" / "talk_probe.json").write_text(json.dumps({"made": calgary(), "probe": out}))
+
+
+def cmd_talk_fetch(cfg, a):
+    """Finnhub headlines (~1y) + analyst recommendation trends for the AI tickers, inside 30 calls a minute. Resumable: skips tickers already cached today."""
+    from crowd_data import talk_sources as TS, corpus as CORPUS
+    need(cfg, "driver_lab.talk_sources.enabled")
+    get, F = _finnhub_get(cfg)
+    lim = TS.Limiter(F["per_minute"])
+    root = data_root(cfg)
+    end = pd.Timestamp(calgary()[:10]).normalize()
+    start = end - pd.Timedelta(days=F["history_days"])
+    tickers = a.tickers or CORPUS.ai_race_tickers(cfg)
+    added = errors = 0
+    for t in tickers:
+        try:
+            added += TS.finnhub_news(root, t, str(start.date()), str(end.date()), get, lim)
+            TS.finnhub_reco(root, t, get, lim)
+        except Exception as e:                      # one ticker failing never stops the rest; the error is printed once per ticker
+            errors += 1
+            print(f"  {t}: {e}")
+    print(f"{len(tickers)} tickers, {added} new headlines, {errors} errors (about {len(tickers) * 2 / F['per_minute']:.0f} minutes at {F['per_minute']}/min)")
+
+
+def cmd_talk_daily(cfg, a):
+    """Forward-only ApeWisdom snapshot (one pull a day, our tickers only)."""
+    from crowd_data import talk_sources as TS, corpus as CORPUS
+    need(cfg, "driver_lab.talk_sources.enabled")
+    A = cfg["driver_lab"]["talk_sources"]["apewisdom"]
+    n = TS.apewisdom_snapshot(data_root(cfg), set(CORPUS.ai_race_tickers(cfg)), _talk_get(A["base"]), TS.Limiter(A["per_minute"]), calgary()[:10], A["pages"])
+    print(f"apewisdom: {n} rows saved" if n else "apewisdom: today's snapshot already saved")
 
 
 def cmd_relations(cfg, a):
@@ -1172,6 +1262,10 @@ if __name__ == "__main__":
     p.add_argument("--bench", default="SPY")
     sub.add_parser("tables")
     sub.add_parser("reader-feed")
+    sub.add_parser("talk-probe")
+    sub.add_parser("talk-daily")
+    p = sub.add_parser("talk-fetch")
+    p.add_argument("--tickers", nargs="*")
     sub.add_parser("inventory")
     sub.add_parser("event-objects")
     p = sub.add_parser("daily-list")
@@ -1196,6 +1290,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "inventory": cmd_inventory, "event-objects": cmd_event_objects, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "talk-probe": cmd_talk_probe, "talk-fetch": cmd_talk_fetch, "talk-daily": cmd_talk_daily, "inventory": cmd_inventory, "event-objects": cmd_event_objects, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

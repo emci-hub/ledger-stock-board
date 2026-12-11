@@ -105,3 +105,17 @@ def test_ticket_carries_expiry_and_exit_rule(tmp_path):
     objs = pd.DataFrame([_ev(0, acc="new", day0="2026-12-14", iv0=0.5)])
     led = ETK.update(CFG, tmp_path, objs, "t")
     assert led.iloc[0]["min_expiry_days"] == 12 and "doubles" in led.iloc[0]["exit_rule"]
+
+
+def test_old_ledger_without_new_columns_loads(tmp_path):
+    import pandas as pd
+    from crowd_data import event_tickets as ETK
+    from crowd_data.config import load_config
+    cfg = load_config()
+    d = tmp_path / "store" / "driver_lab" / "events"
+    d.mkdir(parents=True)
+    old = [c for c in ETK.COLS if c not in ("min_expiry_days", "exit_rule")]
+    pd.DataFrame(columns=old).to_parquet(d / "event_tickets.parquet", index=False)
+    objs = pd.DataFrame(columns=["accession", "day0", "tier", "ticker", "era", "pool", "iv0", "fwd_1_5"])
+    led = ETK.update(cfg, tmp_path, objs, "now")
+    assert "min_expiry_days" in led.columns and "exit_rule" in led.columns

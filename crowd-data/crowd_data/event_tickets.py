@@ -61,6 +61,9 @@ def update(cfg: dict, root: Path, objs: pd.DataFrame, now: str) -> pd.DataFrame:
     S = settings(cfg)
     p = root / "store" / "driver_lab" / "events" / "event_tickets.parquet"
     led = pd.read_parquet(p) if p.exists() else pd.DataFrame(columns=COLS)
+    for c in COLS:                       # older ledger files lack newer columns: add them empty (unknown), never invent values
+        if c not in led.columns:
+            led[c] = None
     have = set(led["accession"])
     start = pd.Timestamp(S["ticket_start"])
     rows = []

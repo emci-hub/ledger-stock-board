@@ -335,6 +335,62 @@
     draw(names[0]);
   }
 
+  function renderStory(st) {
+    var box = $("story");
+    box.textContent = "";
+    if (!st || !st.taxonomy) return;
+    box.appendChild(el("h2", null, "Story chains and pattern transfer"));
+    box.appendChild(el("p", "ev-thin", "The same kind of news at different tech giants, counted step by step. Everything here is read from the filings with fixed word rules (no AI), measured against the chip sector (SMH) in multiples of that stock's normal quiet move. Odds appear only at 30+ closed cases; thinner groups say so."));
+    var t = el("table", "ev-cells");
+    var hr = el("tr"); ["Event class", "Reader categories", "8-K items", "AI-race events"].forEach(function (h) { hr.appendChild(el("th", null, h)); }); t.appendChild(hr);
+    st.taxonomy.forEach(function (c) {
+      var r = el("tr"); r.appendChild(el("td", null, c.cls.replace(/_/g, " "))); r.appendChild(el("td", null, c.reader_categories.map(pool).join(", "))); r.appendChild(el("td", null, c.items_8k.join(", "))); r.appendChild(el("td", "n", String(c.events_ai_race))); t.appendChild(r);
+    });
+    box.appendChild(t);
+    var ex = st.exits || {};
+    box.appendChild(el("h3", null, "Leader exits (CEO, CFO, chair): " + (ex.found || 0) + " found in cached 8-K Item 5.02 text"));
+    if (ex.filings_without_cached_text) box.appendChild(el("p", "ev-thin", ex.filings_without_cached_text + " Item 5.02 filings have no cached text and are not counted."));
+    if ((ex.cells || []).length) {
+      var t2 = el("table", "ev-cells");
+      var h2 = el("tr"); ["Role", "Kind", "Era", "Events", "Closed", "Day 0 move (x normal)", "5-day %", "6–20 day %", "IV vs before", "Volume", "Odds"].forEach(function (h) { h2.appendChild(el("th", null, h)); }); t2.appendChild(h2);
+      ex.cells.forEach(function (c) {
+        var r = el("tr");
+        [c.role, c.kind.toLowerCase(), c.era === "ai_race" ? "AI race" : "before", c.events, c.closed, c.median_day0_x, c.median_5d_pct, c.median_6_20d_pct, c.median_iv_ratio, c.median_volume_x].forEach(function (v) { r.appendChild(el("td", "n", v == null ? "unavailable" : String(v))); });
+        r.appendChild(el("td", c.p_up == null ? "ev-thin" : "", c.p_up == null ? c.note : Math.round(c.p_up * 100) + "% up (band " + Math.round(c.band[0] * 100) + "–" + Math.round(c.band[1] * 100) + "%)"));
+        t2.appendChild(r);
+      });
+      box.appendChild(t2);
+    }
+    (ex.worked_pairs || []).forEach(function (p) {
+      var d = el("div", "ev-similar");
+      d.textContent = p.pair.join(" vs ") + ": " + (p.both ? p.examples.map(function (x) { return x.ticker + " " + x.day0 + " (" + x.role + " " + x.kind.toLowerCase() + ", Day 0 " + (x.x0 == null ? "unavailable" : x.x0 + "x") + ", 5 days " + (x.fwd_1_5 == null ? "unavailable" : x.fwd_1_5 + "%") + ")"; }).join("  |  ") : "one or both have no leader exit in the cached filings, so there is nothing to compare yet.");
+      box.appendChild(d);
+    });
+    if ((ex.recent || []).length) {
+      box.appendChild(el("p", "ev-thin", "Latest exits, each with the earlier same-type exits at other companies (their 5-day outcome had closed before this one):"));
+      ex.recent.slice(0, 15).forEach(function (x) {
+        box.appendChild(el("div", "ev-similar", x.ticker + " " + x.day0 + " · " + x.role + " " + x.kind.toLowerCase() + " · Day 0 " + (x.x0 == null ? "unavailable" : x.x0 + "x") + " · volume " + (x.volume_x == null ? "unavailable" : x.volume_x + "x") + " · regime " + (x.blocks || "unknown") +
+          " · analogs: " + ((x.analogs || []).map(function (a) { return a.ticker + " " + a.day0 + " (" + (a.fwd_1_5 > 0 ? "+" : "") + a.fwd_1_5 + "%)"; }).join(", ") || "none yet")));
+      });
+    }
+    var lg = st.legal || {};
+    box.appendChild(el("h3", null, "Legal and government chain: " + (lg.hits || 0) + " ladder hits in cached filings"));
+    box.appendChild(el("p", "ev-thin", lg.paper_vs_talk || ""));
+    var steps = ["1_PROBE_OR_HEARING", "2_SUBPOENA", "3_REFERRAL", "4_CHARGES_OR_FILING", "5_VERDICT_OR_SETTLEMENT"];
+    var by = ((lg.transitions || {}).by_step) || {};
+    var t3 = el("table", "ev-cells");
+    var h3 = el("tr"); ["Step", "Seen next (count)", "Next-step cases", "Typical days to next step"].forEach(function (h) { h3.appendChild(el("th", null, h)); }); t3.appendChild(h3);
+    steps.forEach(function (s) {
+      var v = by[s] || { n: 0, next: {}, note: "too few cases (n=0, need 30)" }, r = el("tr");
+      r.appendChild(el("td", null, s.replace(/_/g, " ")));
+      r.appendChild(el("td", v.n ? "" : "ev-thin", v.n ? Object.keys(v.next).map(function (k) { return k.replace(/_/g, " ") + " " + v.next[k]; }).join(", ") : "nothing observed"));
+      r.appendChild(el("td", "n", String(v.n) + (v.odds_shown ? "" : " (thin: no odds)")));
+      r.appendChild(el("td", "n", v.days_median == null ? "unavailable" : v.days_median + " (range " + v.days_range[0] + "–" + v.days_range[1] + ")"));
+      t3.appendChild(r);
+    });
+    box.appendChild(t3);
+  }
+
   function renderTickets(t) {
     var box = $("tickets");
     box.textContent = "";
@@ -398,6 +454,7 @@
       renderTickets(doc.tickets);
       renderCharts(doc.charts || {}, doc.cards || [], doc.regime_spans || []);
       renderPatterns(doc.patterns || []);
+      renderStory(doc.story);
       renderHeatmap(doc.charts || {});
       renderModel(doc.timeline_model);
       var box = $("cards");

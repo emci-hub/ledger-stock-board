@@ -48,7 +48,12 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     import crowd_data.corpus as CORPUS
     monkeypatch.setattr(CORPUS, "ai_race_tickers", lambda c: ["AAA", "BBB"])
     monkeypatch.setattr(DL, "read_options", lambda *a, **k: pd.DataFrame())
-    monkeypatch.setattr(DL, "read_filings", lambda *a, **k: None)
+    fil = pd.DataFrame([{"ticker": "AAA", "accession": "x1", "filed": days[300], "accepted": days[300] + pd.Timedelta(hours=21), "items": "5.02,9.01", "form": "8-K"},
+                        {"ticker": "AAA", "accession": "x2", "filed": days[500], "accepted": days[500] + pd.Timedelta(hours=21), "items": "8.01", "form": "8-K"}])
+    monkeypatch.setattr(DL, "read_filings", lambda r, t, *a, **k: fil if t == "AAA" else None)
+    import crowd_data.filing_text as FT
+    monkeypatch.setattr(FT, "_read_cache", lambda r, t, acc: [("", "the chief executive officer resigned effective immediately." if acc == "x1" else "we received a subpoena.")])
+    dl["story_chains"]["enabled"] = True
     dl["good_events"]["enabled"] = False
     dl["event_tickets"]["enabled"] = False
     ns = type("A", (), {})()
@@ -59,3 +64,5 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     assert any(m["section"] == "8c" for m in doc["map"])
     assert "quick2" in doc["timeline_model"] and any(m["section"] in ("9c", "9d", "10a") for m in doc["map"])
     assert doc["charts"]["AAA"]["net"] is not None
+    assert doc["story"]["exits"]["found"] == 1 and doc["story"]["legal"]["hits"] == 1
+    assert {"11a", "11b", "11c", "11d", "11e"} <= {m["section"] for m in doc["map"]}

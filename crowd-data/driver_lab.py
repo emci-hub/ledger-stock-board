@@ -621,6 +621,7 @@ def cmd_event_objects(cfg, a):
                 charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg, heat)
     tmodel = {}
     regime_spans = []
+    blocks_df = pd.DataFrame()
     if aux and (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
         from crowd_data import timeline_model as TM
         TMS = TM.settings(cfg)
@@ -655,6 +656,46 @@ def cmd_event_objects(cfg, a):
             if v.get("regime_views"):
                 print(f"REGIME VIEWS {k}: " + "; ".join(f"{n} {w.get('days')} days {w.get('log_loss', w.get('note'))}" for n, w in v["regime_views"].items()))
             print(f"TIMELINE MODEL {k} {v['rating'].upper()}: {v['why']} | n_train {v['n_train']} n_test {v['n_test']} | log loss {v.get('log_loss')}")
+    story = {}
+    if aux and (cfg["driver_lab"].get("story_chains") or {}).get("enabled"):
+        from crowd_data import story_chains as SC, filing_text as FT
+        SS = SC.settings(cfg)
+        ai_t = sorted(frames)
+        read_docs = lambda r_, t_, a_: FT._read_cache(r_, t_, a_)
+        smh_r = _rets(store, "SMH")
+        bl = blocks_df
+        fil_cache = {t_: read_filings(root, t_) for t_ in ai_t}
+        ex = SC.exit_events(root, ai_t, cfg, lambda r_, t_: fil_cache.get(t_), read_docs)
+        def cat(r):
+            if r.role == "CEO":
+                return "CEO_EXIT_SURPRISE" if r.kind == "SURPRISE" else "CEO_EXIT_PLANNED"
+            if r.role == "CFO":
+                return "CFO_EXIT_SURPRISE" if r.kind == "SURPRISE" else "CFO_EXIT_PLANNED"
+            return "OTHER_EXEC_EXIT"
+        exo = SC.build_objects(ex, ["role", "kind"], frames, aux, smh_r, bl if bl is not None and len(bl) else None,
+                               {k: v for k, v in fil_cache.items() if v is not None}, cfg, cat)
+        lh = SC.legal_hits(root, ai_t, cfg, lambda r_, t_: fil_cache.get(t_), read_docs)
+        lgo = SC.build_objects(lh.drop_duplicates(subset=["accession", "step"]), ["step"], frames, aux, smh_r, bl if bl is not None and len(bl) else None,
+                               {k: v for k, v in fil_cache.items() if v is not None}, cfg, lambda r: "REGULATOR_OR_LEGAL_ACTION")
+        recent = []
+        if len(exo):
+            for _, r in exo.sort_values("day0", ascending=False).head(60).iterrows():
+                recent.append({"ticker": r["ticker"], "day0": str(pd.Timestamp(r["day0"]).date()), "role": r["role"], "kind": r["kind"],
+                               "x0": None if pd.isna(r["x0"]) else round(float(r["x0"]), 2), "fwd_1_5": None if pd.isna(r["fwd_1_5"]) else round(float(r["fwd_1_5"]), 2),
+                               "era": r["era"], "blocks": r.get("blocks"), "volume_x": None if pd.isna(r.get("volume_x")) else round(float(r["volume_x"]), 1),
+                               "analogs": SC.analogs(r, exo)})
+        pairs = []
+        for a_, b_ in SS["worked_pairs"]:
+            pa = [x for x in recent if x["ticker"] == a_][:1]
+            pb = [x for x in recent if x["ticker"] == b_][:1]
+            pairs.append({"pair": [a_, b_], "examples": pa + pb, "both": bool(pa and pb)})
+        step_stats = SC.summarize(lgo, ["step", "era"], cfg) if len(lgo) else []
+        story = {"taxonomy": SC.taxonomy_table(objs, cfg),
+                 "exits": {"filings_without_cached_text": int(ex.attrs.get("no_text", 0)), "found": int(len(ex)),
+                           "cells": SC.summarize(exo, ["role", "kind", "era"], cfg) if len(exo) else [], "recent": recent, "worked_pairs": pairs},
+                 "legal": {"hits": int(len(lh)), "steps": step_stats, "transitions": SC.transitions(lh, cfg) if len(lh) else {"by_step": {}, "pairs": 0},
+                           "paper_vs_talk": "every step here comes from a filing (paper); talk steps wait for the Finnhub headlines"}}
+        print(f"STORY exits found {story['exits']['found']} (no cached text for {story['exits']['filings_without_cached_text']}), legal hits {story['legal']['hits']}, legal transitions {story['legal']['transitions']['pairs']}")
     patterns = CH.pattern_table(objs, frames, cfg, EO.settings(cfg)["min_n_odds"]) if aux else []
     section_map = []
     if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
@@ -731,6 +772,37 @@ def cmd_event_objects(cfg, a):
                 {"section": "10f", "name": "Sentiment momentum: MarketAux scores", "rating": "red", "why": "free plan is 25 requests a day and 3 articles a request: too small for 56 tickers; parked", "numbers": {}}]
             section_map.append({"section": "9o", "name": "Calendar heatmap: net dose and mood per day, click for factors and similar days", "rating": "green" if charts else "red",
                                 "why": f"{len(charts)} tickers drawn" if charts else "no chart data", "numbers": {"tickers": len(charts)}})
+        if story:
+            SS = cfg["driver_lab"]["story_chains"]
+            tx = story["taxonomy"]
+            section_map.append({"section": "11a", "name": "Tech event taxonomy (step-by-step classes, frozen mapping)", "rating": "green" if sum(t_["events_ai_race"] for t_ in tx) else "yellow",
+                                "why": f"{len(tx)} classes mapped from reader categories and 8-K items; labelled AI-race events per class: " + ", ".join(f"{t_['cls']} {t_['events_ai_race']}" for t_ in tx),
+                                "numbers": {"classes": len(tx)}})
+            ex_ = story["exits"]
+            cells_ = [c_ for c_ in ex_["cells"] if c_["era"] == "ai_race"]
+            planned = sum(c_["closed"] for c_ in cells_ if c_["kind"] == "PLANNED")
+            surprise = sum(c_["closed"] for c_ in cells_ if c_["kind"] == "SURPRISE")
+            earned = any(c_["p_up"] is not None and (c_["band"][0] > 0.5 or c_["band"][1] < 0.5) for c_ in cells_)
+            if not ex_["found"]:
+                r_, w_ = "red", f"no departures found ({ex_['filings_without_cached_text']} 5.02 filings have no cached text)"
+            elif earned:
+                r_, w_ = "green", "a leader-exit group has 30+ closed cases and its band excludes 50%"
+            else:
+                r_, w_ = "yellow", "counted, thin: odds shown only at 30+ closed cases"
+            section_map.append({"section": "11b", "name": "Leader exit worked example (CEO / CFO / chair, planned vs surprise, AI-race era)", "rating": r_,
+                                "why": f"{ex_['found']} departures found in cached 5.02 text ({ex_['filings_without_cached_text']} filings had no cached text); AI-race closed cases: {planned} planned, {surprise} surprise. {w_}",
+                                "numbers": {"found": ex_["found"], "planned": planned, "surprise": surprise}})
+            lg = story["legal"]
+            seen_steps = sum(1 for v_ in lg["transitions"]["by_step"].values() if v_["n"])
+            section_map.append({"section": "11c", "name": "Legal / government chain rails (probe, subpoena, referral, charges, verdict)", "rating": "yellow" if lg["hits"] else "red",
+                                "why": f"{lg['hits']} ladder hits in cached 8-K text, {lg['transitions']['pairs']} observed step-to-step transitions; talk steps wait for headlines. Template with counts, thin on purpose",
+                                "numbers": {"hits": lg["hits"], "transitions": lg["transitions"]["pairs"]}})
+            odds_any = any(v_["odds_shown"] for v_ in lg["transitions"]["by_step"].values())
+            section_map.append({"section": "11d", "name": "Next-step odds (what usually comes after each step)", "rating": "green" if odds_any else ("yellow" if lg["transitions"]["pairs"] else "red"),
+                                "why": "shown only where a step has 30+ observed transitions" if not odds_any else "at least one step has 30+ observed transitions",
+                                "numbers": {"pairs": lg["transitions"]["pairs"], "steps_with_data": seen_steps}})
+            section_map.append({"section": "11e", "name": "Upcoming anchors on the calendar (earnings, macro dates)", "rating": "yellow",
+                                "why": "earnings and macro dates are drawn on each chart; hearing, subpoena and court dates are not known from our data (need the headline feed)", "numbers": {}})
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
         section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
                             "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
@@ -743,7 +815,7 @@ def cmd_event_objects(cfg, a):
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
+                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "story": story, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",

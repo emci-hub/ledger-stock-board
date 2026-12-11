@@ -949,6 +949,13 @@ driver_lab:
     min_cell_n: 30                # counted-odds baseline needs a cell with this many closed outcomes
     names: [NVDA, AMD, SMCI]      # quick test sample
     refit: quarterly
+    mood:                         # trial 2 (emotion layer), frozen in the prereg before any result
+      enabled: false              # dial
+      iv_runup_days: 10
+      iv_runup_window: 10         # only when earnings are within this many sessions
+      filing_burst_days: 5
+      novelty_days: 5
+      interactions: [bad_x_fear, good_x_calm, net_x_fear, bad_x_storm, net_x_sector]
     embargo_sessions: 20          # purge at train/test boundary and before every walk-forward quarter
     novelty_weight: 0.2           # repeat event, same ticker and pool within novelty_days
     novelty_days: 5

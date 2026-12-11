@@ -52,3 +52,16 @@ Question: does putting the reader's tagged timeline into a model beat the counte
 ## Amendment 4 (2026-12-11): block end rule fixed after the first regime run showed it ended blocks in 2 to 7 days
 - The rule as written in amendment 3 ("first session within 5% of the pre-start peak") is satisfied on day 2, because the benchmark starts at the peak. That ended COVID after 2 days, rate shock after 2, tariff war after 7, so the first regime views (8c, run at 4196836) are void and not a trial of the model.
 - Corrected rule, same intent: recovery only counts AFTER the benchmark has first closed more than 5% below that peak; otherwise the session cap ends the block. Starts, caps and the covariate rule are unchanged. The base-model score (RED, no regime) was computed before this and does not depend on the end rule except through the tariff-war covariate; the regime run is repeated once at the fixed rule and reported with both versions disclosed.
+
+## Trial 2 (2026-12-11): the emotion layer. Written BEFORE any trial-2 result. Trial 1 (RED) is not re-tuned and its score stays as reported.
+Thesis (emci): the stock moves on feelings about events, not numbers alone. The mood gauge adds, per ticker-day, only data we already hold ($0):
+- **Fear:** IV percentile (prior sessions only), IV run-up into the next earnings (IV now over IV 10 sessions ago, only when earnings are within 10 sessions), put/call volume ratio from our stored option rows (put volume over call volume, log), each with a missing flag (0 when missing, never imputed).
+- **Attention:** abnormal volume (already in trial 1) and filing bursts (count of the ticker's SEC filings in the last 5 sessions).
+- **Storm:** any regime block active (flag; enters only with 60+ training sessions, as before).
+- **Sector mood:** SMH trend and SMH minus SPY 20-day (already in trial 1).
+- **Novelty:** 1 when the latest event in the last 5 sessions is the first of its pool for that ticker, 0 otherwise.
+- **Interactions (frozen list):** bad_p x fear (bad news when fear is already high), good_p x (1 - fear) (good news when complacent), net_dose x fear, bad_p x storm, net_dose x sector trend. Fear for interactions = IV percentile, 0.5 when missing (so a missing IV neither adds nor removes pressure).
+- **Not available, parked RED:** crowd bullish %, analyst Buy %, sentiment momentum, paper-vs-talk (empty slot).
+- **Same split, 20-session embargo, quarterly refit, weekly block bootstrap, same settings as trial 1** (C, ridge, pool penalty unchanged).
+- **Bars:** quick test on NVDA, AMD, SMCI first. RED = does not beat a coin flip on log loss, or does not beat trial 1's log loss on the same rows: parked, no full run. If the quick test is not RED, run the full test once. GREEN = the trial 1 GREEN bars AND beats trial 1 log loss. YELLOW otherwise. A RED or YELLOW result stays on the map as reported.
+- A 2025+ test span has been looked at by trial 1; that is disclosed. Trial 2 is therefore a second look at the same days and carries that caveat on the page.

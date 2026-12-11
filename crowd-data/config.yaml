@@ -1050,6 +1050,35 @@ driver_lab:
       bad_min_grade: 9
       same_sign_share: 0.8        # SAME pattern only if >= this share of cases have the same sign of the day-5 move ...
       max_iqr_over_median: 1.5    # ... AND the day-5 interquartile range is at most this x |median|
+  magnitude:                      # direction + size spread conditioned on company group (emci 2026-12-11). FROZEN before any result; descriptive, paper only
+    enabled: false                # dial
+    train_end: "2024-12-31"       # buckets and group medians come from events up to here; scored on 2025+ events only
+    test_start: "2025-01-01"
+    min_test_n: 60                # fewer test events than this = YELLOW "too few", never green
+    outcome: day5_pct             # signed % vs market, day 0..5 (day20_pct shown beside it)
+    sides: {good: [good], bad: [confirmed, watch]}
+    size_buckets_usd_b: [10, 100] # small < 10B, mid 10-100B, large > 100B (market cap = SEC cover-page shares x close before Day 0)
+    prevol_days: 20               # realized vol of the market-adjusted daily move over the 20 sessions before Day 0
+    prevol_cuts: terciles_of_train   # low/mid/high; cut points taken from events up to train_end only
+    momentum_days: 20             # run-up into the event = sum of the market-adjusted move over 20 sessions before Day 0
+    beta_days: 120                # beta of the stock to SMH over 120 sessions before Day 0 (min 60)
+    group_order: [[layer, size, prevol], [layer, size], [layer], []]   # a group needs >= min_group train events, else fall back one level
+    min_group: 8
+    gate: {green_iqr_ratio: 0.75, yellow_iqr_ratio: 0.95}   # residual IQR / raw IQR on the test events: <= .75 GREEN, <= .95 YELLOW, else RED
+    related:                      # similar cases weighted by how related the companies are (frozen weights)
+      corr_days: 120
+      min_corr_days: 60
+      linked_corr: 0.6
+      w_same_layer: 1.0
+      w_linked: 0.6
+      w_other: 0.25
+    spillover: {min_abs_x0: 2.0, top_links: 5, min_events: 8}   # capture = median(linked name's Day 0 x-normal move / this name's), events with |x0| >= 2
+    key_person:                   # founder-led flag, hand-mapped by Claude from general knowledge (emci may edit). Unlisted = "no"; unknown not claimed
+      founder_led: [NVDA, TSLA, META, SMCI, PLTR, DELL, APP, ORCL, CRWV, NBIS, SNOW]
+    shares:                       # SEC companyconcept dei/EntityCommonStockSharesOutstanding, one small file per ticker, cached
+      max_per_second: 5           # under SEC's 10/s, shared declared User-Agent (SEC_USER_AGENT env)
+    exit_split: {role: CEO, kind: SURPRISE, era: ai_race}
+    parked: {valuation: "P/S and P/E need trailing-12-month revenue/earnings from XBRL (3 more concepts, quarter stitching): next round", positioning: "no free short-interest source", analyst_and_headline: "wait for the Finnhub key"}
   chart_view:                     # per-ticker price chart + extra inputs already in our store (emci 2026-12-11; frozen before results)
     enabled: false                # dial (flipped on with the first PC run)
     show_days: 250                # sessions drawn per ticker

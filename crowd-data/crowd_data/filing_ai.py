@@ -62,6 +62,13 @@ _DATE_RXS = [re.compile(_MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?,?\s+(?:19|20)\d{2
              re.compile(r"\b\d{1,2}/\d{1,2}/(?:19|20)?\d{2}\b"),
              re.compile(r"\b(?:19|20)\d{2}-\d{2}-\d{2}\b")]
 _YEAR_RX = re.compile(r"\b(?:19|20)\d{2}\b")
+_COMPACT_DATE_RX = re.compile(r"(?<!\d)(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?!\d)")
+_DOC_LABEL_RX = re.compile(r"\[[^\]\n]{1,100}\.(?:htm|html|txt|xml|xsd|pdf)\]", re.I)
+_FILE_RX = re.compile(r"\b[a-z][a-z0-9]{0,9}[-_](?:19|20)\d{6}[a-z0-9_.\-]*", re.I)     # mdb-20240530.htm, ex99-1
+_XBRL_RX = re.compile(r"(?<![\w\-])(?!us-gaap\b|dei\b|srt\b|xbrli\b|ifrs-full\b|country\b|iso4217\b)"
+                      r"[a-z][a-z0-9\-]{1,9}(?=:[A-Z][A-Za-z]{2,})")                      # disca:SeniorNotes
+_ACC_RX = re.compile(r"\b\d{10}-\d{2}-\d{6}\b")
+_CIK_RX = re.compile(r"(?<!\d)\d{10}(?!\d)")
 
 
 def company_names(text: str) -> tuple[list[str], str | None] | list:
@@ -100,8 +107,16 @@ def redact(text: str, ticker: str, cfg: dict) -> str:
     if first:                                                         # short form: Title or CAPS only
         for v in {first.title(), first.upper(), first}:
             text = re.sub(r"(?<![A-Za-z])" + re.escape(v) + r"(?![A-Za-z])", "[COMPANY]", text)
+    text = _DOC_LABEL_RX.sub("[DOC]", text)                          # document file-name labels
+    text = _FILE_RX.sub("[DOC]", text)                               # ticker-YYYYMMDD file names, any ticker/case
+    text = _XBRL_RX.sub("[X]", text)                                 # company XBRL prefixes (old tickers too)
+    text = _ACC_RX.sub("[ACC]", text)
+    text = _CIK_RX.sub("[CIK]", text)
     if ticker:
         text = re.sub(r"(?<![A-Za-z])" + re.escape(ticker) + r"(?![A-Za-z])", "[TICKER]", text)
+        # any case, only where it is plainly the symbol: before - _ : . + digits/caps or in "(NYSE: x)" style
+        text = re.sub(r"(?i)(?<![A-Za-z])" + re.escape(ticker) + r"(?=[-_:.][A-Za-z0-9])", "[TICKER]", text)
+    text = _COMPACT_DATE_RX.sub("[DATE]", text)
     for rx in _DATE_RXS:
         text = rx.sub("[DATE]", text)
     if R.get("years", True):

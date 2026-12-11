@@ -82,3 +82,29 @@ charge), MPW 2023-08-08 (tenant write-off), HE 2023-08 (wildfire liability), ILM
 VFC 2023-10 (guide withdrawn).
 
 Dates are approximate. The PC run finds each 8-K by event and logs the real accession.
+
+## Amendment 1 (2026-12-11, before any AI call)
+
+**Redaction leak fixed.** The PC leak scan found the ticker in 412 of 677 filings and a YYYYMMDD date in 398. They came
+from document file-name labels, `ticker-YYYYMMDD` file names, company XBRL prefixes (old tickers too, e.g. `disca:`),
+compact dates, CIKs and accession numbers. All of these are now blanked. Standard XBRL prefixes (us-gaap, dei, srt)
+are kept. The leak scan must show 0 before the AI run.
+
+**Anchor top-up.** After the checks, 16 anchors remain scored, 6 are seen, 6 were dropped for a hand grade under 7,
+and 3 have no EDGAR 8-K. At 16, the 90% bar means 15 of 16, which is fragile. Before any AI call, these were added
+under the same rules (find the 8-K, check holdout/burned/seen, hand-grade blind, drop if under 7):
+
+| ticker | date (approx) | type | event |
+|---|---|---|---|
+| HTZ | 2020-05-22 | distress | Chapter 11 |
+| JCP | 2020-05-15 | distress | Chapter 11 |
+| CHK | 2020-06-28 | distress | Chapter 11 |
+| AMC | 2020-06-09 | distress | going-concern doubt in Q1 results |
+| PACW | 2023-05-03 | distress | exploring a sale amid deposit flight |
+| PFE | 2023-10-13 | headline | ~$5.5B COVID-product write-off, 2023 guide cut |
+| MPW | 2023-08-08 | buried | tenant (Prospect) write-off inside Q2 results |
+| VFC | 2023-10 | headline | outlook withdrawn |
+| HE | 2023-08 | distress | Maui wildfire liability disclosure |
+| ILMN | 2023-08 | buried | GRAIL goodwill impairment inside results |
+
+The bar stays at >= 90% of whatever number ends up scored.

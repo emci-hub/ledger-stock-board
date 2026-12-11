@@ -440,6 +440,11 @@ def test_redaction_blanks_name_ticker_dates_only_with_dial_and_versions_prompt()
     assert "[COMPANY]" in r and "[TICKER]" in r and "[DATE]" in r and "$5.0 billion charge" in r
     assert "general and administrative" in r                                             # common words survive
     assert FA.prompt_id(c) != pid
+    leak = ("[mdb-20240530.htm] disca:SeniorNotes us-gaap:Revenues dei:EntityCentralIndexKey 0001441816 "
+            "accession 0001441816-24-000108 period 20240530 net income rose; mdb.com")
+    r2 = FA.redact(leak, "MDB", c)
+    assert "mdb" not in r2.lower() and "disca" not in r2 and "20240530" not in r2 and "1441816" not in r2
+    assert "us-gaap:Revenues" in r2 and "net income rose" in r2
 
 
 def test_anchor_report_scores_anchors_and_blind_days_apart():

@@ -906,6 +906,22 @@ driver_lab:
     enabled: false                # dial: stored filing-reader labels -> store/driver_lab/events/filing_reader_feed.parquet (no AI)
     include_watch: true           # WATCH rows ride along, always labelled "soft list, not graded"
     include_older_versions: true  # tiered rows from earlier cascade readers (exam 8/9) count too, labelled as older; old no-tier versions never
+  timelines:                      # shades, regime gauge, quiet baseline, transition band (counted; frozen 2026-12-11 before results)
+    enabled: false                # dial (flipped on with the first PC run)
+    decay_days: {default: 4, LEADERSHIP: 14, DISTRESS_AND_FUNDING: 8}   # step 0 measured: earnings/8-K news ~4 sessions, leader change ~14
+    stack_extra: 0.56             # step 0: same-direction stacks add only about this share of the weaker items (sub-additive)
+    shade_min: 0.15               # pressure below this is not a shade
+    band_days: 3                  # transition band: sessions after the last shade that are not clean quiet
+    big_x: 2.0                    # quiet day moving >= this x the ticker's quiet baseline = unexplained
+    alarm_window: 60              # unexplained-quiet alarm: recent sessions vs the ticker's own history
+    alarm_min_hits: 3
+    alarm_x: 2.0
+    show_days: 120
+  event_tickets:                  # PAPER ONLY. NO TRADE scored. Ledger is append-only, no look-ahead.
+    enabled: false
+    ticket_start: "2026-12-12"    # tickets only for events from this Day 0 on; earlier events build the cells
+    edge_margin: 0.10             # counted median move must beat the implied move by this share
+    replace_default: false        # /signals keeps the Crowd Signal model until these tickets pass a pre-registered luck bar
   good_events:                    # RULE-BASED good news, NOT reader-validated; mapping frozen 2026-12-11 before any result
     enabled: false                # dial (flipped on with the first PC run)
     reader_good_grade: 5          # a filing the reader called tone=good (tone only, no grade from the reader)

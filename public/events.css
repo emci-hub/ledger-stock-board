@@ -12,3 +12,8 @@
 table.ev-cells{border-collapse:collapse;width:100%;font-size:.85rem;margin:8px 0}
 table.ev-cells th,table.ev-cells td{padding:4px 8px;border-bottom:1px solid var(--bg-line);text-align:left}
 table.ev-cells td.n{font-variant-numeric:tabular-nums}
+.ev-tl{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:6px 0}
+.ev-tl strong{min-width:56px}
+.ev-bar{display:flex;flex:1 1 220px;height:12px;border-radius:6px;overflow:hidden;border:1px solid var(--bg-line)}
+.ev-bar span{display:block;height:100%}
+.ev-explain{margin:8px 0;color:var(--muted)}

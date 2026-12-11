@@ -170,3 +170,9 @@ Three spec files define the target behavior. Full text of each lives at the repo
 - Double-check before running anything touching security or data
 
 **Report back format:** end each working session with what changed, what's still open, and which Scope number it maps to — that's what gets carried back into NOW.md in the Stock Big Project.
+
+## Event Desk (unified app) — `/events`, `/api/events`, `crowd-data/`
+- Counted, never trained, no AI at page time. Reader labels (CONFIRMED trusted, WATCH soft list) + rule-based good side ("not reader-validated") -> Day 0 (next open after the filing is public) -> x-normal move, 5/20-day outcome, drift before, IV -> pooled cells (pools frozen in `crowd-data/config.yaml` `driver_lab.event_objects`, AI-race era from 2022-11-30 primary, earlier events separate) -> odds only at n >= 30 closed outcomes from the current reader; thin cells say "too few cases".
+- PC chain (`crowd-data/daily_reader.ps1`, weekdays 17:30 Calgary): fetch dates + 8-K text (SEC 5 req/s) -> `daily-list` -> `daily-ai` ($1/day cap, one run per UTC day) -> `reader-feed` -> `event-objects` -> `push_events.py` -> `POST /api/events/sync` (bearer CROWD_SIGNAL_SYNC_TOKEN).
+- Paper tickets: CALL/PUT only if odds earned + band excludes 50% + counted move beats implied move; else NO TRADE (scored). `event_tickets.replace_default` stays false: /signals keeps the Crowd Signal model until tickets pass a pre-registered luck bar.
+- No backfill (emci 2026-12-11): learn from what is already labelled; the daily run adds examples.

@@ -69,6 +69,42 @@
     box.appendChild(t);
   }
 
+  var SHADE = { good: "#5fbf8f", bad: "#e0645c", mixed: "#d6a84a", band: "#4a5a78", quiet: "#1a2233" };
+  function renderTimelines(tls) {
+    var box = $("timelines");
+    box.textContent = "";
+    var names = Object.keys(tls || {}).sort();
+    if (!names.length) return;
+    box.appendChild(el("h2", null, "Where each stock stands (last 120 sessions)"));
+    box.appendChild(el("p", "ev-thin", "Green = good news still fading, red = bad news still fading, amber = both at once, grey-blue = tail of an event (not clean quiet), dark = quiet. Alarm = more unexplained big quiet-day moves lately than this stock's own history."));
+    names.forEach(function (t) {
+      var g = tls[t].gauge || {}, segs = tls[t].segments || [];
+      var row = el("div", "ev-tl");
+      row.appendChild(el("strong", null, t));
+      var bar = el("div", "ev-bar");
+      var total = segs.reduce(function (a, s) { return a + Math.max(1, (new Date(s.to) - new Date(s.from)) / 86400000 + 1); }, 0) || 1;
+      segs.forEach(function (s) {
+        var w = Math.max(1, (new Date(s.to) - new Date(s.from)) / 86400000 + 1) / total * 100;
+        var b = el("span"); b.style.width = w + "%"; b.style.background = SHADE[s.state] || SHADE.quiet; b.title = s.state + " " + s.from + " to " + s.to; bar.appendChild(b);
+      });
+      row.appendChild(bar);
+      row.appendChild(el("span", "ev-thin", (g.state || "unknown") + (g.alarm ? " · ALARM: unexplained quiet-day moves" : "") +
+        " · unexplained recent " + (g.unexplained_quiet_days_recent == null ? "unavailable" : g.unexplained_quiet_days_recent)));
+      box.appendChild(row);
+    });
+  }
+
+  function renderTickets(t) {
+    var box = $("tickets");
+    box.textContent = "";
+    if (!t) return;
+    box.appendChild(el("h2", null, "Paper tickets (NO TRADE is scored too)"));
+    box.appendChild(el("p", "ev-thin", "Paper only, never real trades. A ticket is CALL or PUT only when similar past events earned odds, the band excludes 50%, and the counted move beats what the options price in. Otherwise NO TRADE, with the reasons. The old signal model stays the default until these pass a pre-registered bar."));
+    box.appendChild(el("p", null, t.tickets + " tickets: " + t.open + " open, " + t.closed + " closed. NO TRADE closed: " + t.no_trade_closed +
+      (t.no_trade_with_implied_known ? " (the stock moved more than the options priced in " + t.no_trade_stock_moved_more_than_implied + " of " + t.no_trade_with_implied_known + ")" : "") +
+      ". CALL/PUT closed: " + t.calls_puts_closed + ", direction right " + t.direction_hits + "."));
+  }
+
   function card(c) {
     var d = el("article", "ev-card");
     var h = el("div", "ev-head");
@@ -85,6 +121,7 @@
       var x = el("div"); x.appendChild(el("span", null, p[0])); x.appendChild(el("strong", null, p[1])); g.appendChild(x);
     });
     d.appendChild(g);
+    if (c.explain && c.explain.text) d.appendChild(el("p", "ev-explain", c.explain.text));
     var o = el("div", "ev-odds");
     if (c.odds) {
       var lean = c.odds.band[0] <= 0.5 && c.odds.band[1] >= 0.5 ? " The band includes 50%, so there is no clear lean." : "";
@@ -114,6 +151,8 @@
       $("asof").textContent = "Event Desk · updated " + String(doc.received_at || "").slice(0, 16).replace("T", " ") + " UTC · " + (doc.scope || "");
       renderCells(doc.cells || []);
       renderDayTypes(doc.day_types || []);
+      renderTimelines(doc.timelines || {});
+      renderTickets(doc.tickets);
       var box = $("cards");
       box.appendChild(el("h2", null, "Events (newest first)"));
       (doc.cards || []).slice(0, 200).forEach(function (c) { box.appendChild(card(c)); });

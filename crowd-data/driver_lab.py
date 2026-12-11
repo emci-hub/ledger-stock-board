@@ -524,7 +524,7 @@ def cmd_event_objects(cfg, a):
         feed = pd.concat([feed, good], ignore_index=True)
     macro, R, M, C = load_macro(cfg), reg_settings(cfg), MR.settings(cfg), DR.settings(cfg)
     bench = _rets(store, C["benchmark"])
-    objs, gaps = [], []
+    objs, gaps, frames = [], [], {}
     for t, rows in feed.groupby("ticker"):
         sp = store / "stocks" / f"{t}.parquet"
         if not sp.exists():
@@ -543,6 +543,7 @@ def cmd_event_objects(cfg, a):
         q = day.merge(tag(day["date"], earn, macro, fil, cfg, macro_window=tuple(R["tight_macro_window"])), on="date")
         q = q[q["regime"] == "QUIET"]
         base = float(q["abn"].abs().mean()) if len(q) else np.nan
+        frames[t] = (day, base)
         objs.append(EO.build(rows, day, base, fil, cfg, t))
     objs = pd.concat(objs, ignore_index=True) if objs else pd.DataFrame(columns=EO.COLS)
     cells = EO.cells(objs, cfg)
@@ -552,12 +553,32 @@ def cmd_event_objects(cfg, a):
     cells.to_parquet(out / "event_cells.parquet", index=False)
     dtypes = EO.day_types(objs, cfg)
     dtypes.to_parquet(out / "event_day_types.parquet", index=False)
-    cards = [EO.card(r, objs, cells, cfg) for _, r in objs.sort_values("day0", ascending=False).iterrows()]
+    from crowd_data import timelines as TL, event_tickets as ETK, explainer as EX
+    cards = []
+    for _, r in objs.sort_values("day0", ascending=False).iterrows():
+        cd = EO.card(r, objs, cells, cfg)
+        ex = EX.explain(cd)
+        bad = EX.validate(ex, cd)
+        cd["explain"] = None if bad else ex                # a text that fails its own check is never shown
+        if bad:
+            gaps.append(f"explainer refused {cd['ticker']} {cd['day0']}: {bad}")
+        cards.append(cd)
+    timelines = {}
+    if (cfg["driver_lab"].get("timelines") or {}).get("enabled"):
+        for t, (day, base) in frames.items():
+            tl = TL.build(day, objs[objs["ticker"] == t], base, cfg)
+            timelines[t] = {"gauge": TL.gauge(tl, cfg), "segments": TL.segments(tl, cfg["driver_lab"]["timelines"]["show_days"])}
+    tickets = None
+    if (cfg["driver_lab"].get("event_tickets") or {}).get("enabled"):
+        led = ETK.update(cfg, root, objs, calgary())
+        tickets = ETK.score(led)
+        tickets["recent"] = json.loads(led.sort_values("day0", ascending=False).head(30)[["ticker", "day0", "call", "reasons", "status", "realized_5d_pct", "implied_5d_pct"]].to_json(orient="records", date_format="iso"))
     rep = root / "reports"
     rep.mkdir(exist_ok=True)
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
-                                                       "day_types": json.loads(dtypes.to_json(orient="records")), "cards": cards}, default=str))
+                                                       "day_types": json.loads(dtypes.to_json(orient="records")),
+                                                       "timelines": timelines, "tickets": tickets, "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",

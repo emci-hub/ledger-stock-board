@@ -19,7 +19,7 @@ from . import event_decay as ED
 from .regimes import settings as reg_settings
 
 COLS = ["ticker", "accession", "tier", "category", "pool", "era", "grade", "filed", "day0", "i", "abn0", "x0", "fwd_1_5",
-        "fwd_6_20", "pre_drift", "iv_ratio0", "evidence", "label", "current_version"]
+        "fwd_6_20", "pre_drift", "iv_ratio0", "iv0", "evidence", "label", "current_version"]
 
 
 def settings(cfg: dict) -> dict:
@@ -69,6 +69,7 @@ def build(reader: pd.DataFrame, frame: pd.DataFrame, base_move: float, filings: 
             "fwd_1_5": float(np.nansum(post)) if len(post) == 5 and np.isfinite(post).all() else np.nan,   # full window or unknown
             "fwd_6_20": float(np.nansum(late)) if len(late) == 15 and np.isfinite(late).all() else np.nan,
             "pre_drift": float(np.nansum(pre)) if len(pre) == 5 and np.isfinite(pre).all() else np.nan,
+            "iv0": iv[i] if np.isfinite(iv[i]) else np.nan,
             "iv_ratio0": iv[i] / base_iv if np.isfinite(iv[i]) and np.isfinite(base_iv) and base_iv > 0 else np.nan,
             "evidence": getattr(r, "reason", None), "label": r.label,
             "current_version": bool(getattr(r, "current_version", True))})

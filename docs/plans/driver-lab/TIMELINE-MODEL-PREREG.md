@@ -40,3 +40,11 @@ Question: does putting the reader's tagged timeline into a model beat the counte
 ## Amendment 2 (2026-12-11, before any result): poison / antidote framing (emci)
 - Bad event dose = grade x decay (poison); stacked poison saturates (0.56 rule, same cap as timelines); a good event is an antidote that cancels net pressure; both present = a fight; quiet = poison fully faded.
 - Adds ONE feature: `net_dose` = good pressure minus bad pressure per day (sign level, not pooled down). Nothing else changes; bars unchanged.
+
+## Amendment 3 (2026-12-11): regime blocks (emci). Written after the FIRST PC run of the base model was started and before its score was read by Claude; disclosed here.
+- The base model above (amendments 1-2) is trial 1 and keeps its bars unchanged. Regime reporting below is added on top of it and does not change its rating.
+- **Blocks (dated start, end by a rule written now, no hindsight):** COVID start 2020-02-20; rate shock start 2022-01-03; tariff war start 2025-04-03; AI race start 2022-11-30 (open, the primary era). Each closed block ends at the first session when SPY closes within 5% of its highest close in the 20 sessions before the start, or after the session cap (COVID 120, rate shock 250, tariff war 120), whichever comes first. Blocks may overlap; the AI race is the era filter, not a covariate.
+- **Covariate rule:** a block flag enters the model only if the training span has at least 60 flagged sessions for it. Otherwise it is reported, not modelled (in the AI era that means probably none: COVID is pre-race, rate shock and tariff war have little or no AI-era training span). Stated plainly on the page.
+- **Reporting on the unchanged test span:** model, coin, base rate and counted odds log loss (a) with all test days, (b) in block days only, (c) excluding block days (the sensitivity check), each with the weekly block-bootstrap interval for model minus counted odds.
+- **Chart:** blocks shade a strip along the top of each ticker chart; the colour map gets row 8c: GREEN if the model beats the coin flip AND counted odds with and without block days; YELLOW if it holds in one view only or a view has too few days (< 100); RED if it fails the coin flip in both, or the blocks cannot be built.
+- No probability is a certainty; outputs stay probability of direction plus a size estimate with bands.

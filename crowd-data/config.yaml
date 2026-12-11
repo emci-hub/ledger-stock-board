@@ -956,6 +956,18 @@ driver_lab:
     prior_decay: {good: 2, bad: 5}   # emci priors, only for pools without a measured decay
     bootstrap_resamples: 2000
     bootstrap_seed: 20261211
+  regime_blocks:                  # parent-state blocks (emci 2026-12-11; dated starts and end rule frozen before results)
+    enabled: false                # dial
+    benchmark: SPY
+    pre_start_sessions: 20        # peak = highest close in this many sessions before the start
+    recover_within: 0.05          # block ends when the benchmark closes within 5% of that peak, or at the cap
+    min_train_days_for_covariate: 60
+    min_view_days: 100
+    blocks:
+      - {name: COVID, label: "COVID", start: "2020-02-20", cap_sessions: 120}
+      - {name: RATE_SHOCK, label: "Rate shock", start: "2022-01-03", cap_sessions: 250}
+      - {name: TARIFF_WAR, label: "Tariff war", start: "2025-04-03", cap_sessions: 120}
+    primary_era: {name: AI_RACE, label: "AI race", start: "2022-11-30"}
   chart_view:                     # per-ticker price chart + extra inputs already in our store (emci 2026-12-11; frozen before results)
     enabled: false                # dial (flipped on with the first PC run)
     show_days: 250                # sessions drawn per ticker

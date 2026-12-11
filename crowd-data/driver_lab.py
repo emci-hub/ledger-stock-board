@@ -489,11 +489,147 @@ def cmd_daily_ai(cfg, a):
     start = DY._start(cfg, datetime.now().date().isoformat())
     plan = FA.plan_run(cfg, data_root(cfg), names, start=start)
     critic = FA.make_critic_call(cfg) if FA.critic_on(cfg) else None
-    out = FA.label(cfg, data_root(cfg), FA.make_call(cfg), names, None, start=start,
-                   critic=critic, budget_usd=float(plan["cap_usd"]))
+    try:
+        with DY.run_lock(data_root(cfg)):
+            out = FA.label(cfg, data_root(cfg), FA.make_call(cfg), names, None, start=start,
+                           critic=critic, budget_usd=float(plan["cap_usd"]))
+    except DY.Busy as e:
+        print(f"SKIPPED: {e}; the next daily run catches up (lookback covers it).")
+        return
     spent = sum(v.get("spent_usd", 0) for v in out.values())
     FA.record_run(cfg, data_root(cfg), a.reason, plan, spent)
     print(f"API credit spent (list price): ${spent:.2f} of daily cap ${plan['cap_usd']}")
+
+
+def cmd_inventory(cfg, a):
+    """Free, read-only: what is cached, what is labelled (by version / tier / category), and why the rest is not."""
+    import json
+    from crowd_data import inventory as INV
+    print(json.dumps(INV.run(cfg, data_root(cfg)), indent=1, default=str))
+
+
+def cmd_event_objects(cfg, a):
+    """Reader labels -> Day 0 price objects -> pooled cells -> counted odds + dashboard cards. Free, no AI."""
+    import json
+    from crowd_data import event_objects as EO, corpus as CORPUS
+    need(cfg, "driver_lab.event_objects.enabled")
+    root, S = data_root(cfg), EO.settings(cfg)
+    store = root / "store"
+    feed = RF.build(cfg, root)
+    if S.get("ai_only"):
+        feed = feed[feed["ticker"].isin(set(CORPUS.ai_race_tickers(cfg)))]
+    if (cfg["driver_lab"].get("good_events") or {}).get("enabled"):          # rule-based good side, not reader-validated
+        from crowd_data import good_events as GE
+        good = GE.build(cfg, root, sorted(set(CORPUS.ai_race_tickers(cfg)) if S.get("ai_only") else set(feed["ticker"])))
+        feed = pd.concat([feed, good], ignore_index=True)
+    macro, R, M, C = load_macro(cfg), reg_settings(cfg), MR.settings(cfg), DR.settings(cfg)
+    bench = _rets(store, C["benchmark"])
+    objs, gaps, frames, aux = [], [], {}, {}
+    for t, rows in feed.groupby("ticker"):
+        sp = store / "stocks" / f"{t}.parquet"
+        if not sp.exists():
+            gaps.append(f"{t}: no stock prices ({len(rows)} labelled events skipped)")
+            continue
+        stock = pd.read_parquet(sp)
+        ep = store / "earnings" / f"{t}.parquet"
+        earn = pd.read_parquet(ep) if ep.exists() else None
+        fil = read_filings(root, t)
+        earn = earnings_from_8k(fil, earn, cfg)
+        day = MR.daily_frame(stock, cfg)
+        day["abn"] = day["ret"] - (day["date"].map(bench) if bench is not None and t != C["benchmark"] else 0.0)
+        closes = pd.Series(pd.to_numeric(stock["close"], errors="coerce").values, index=pd.to_datetime(stock["date"]))
+        opt = MR.option_frame(read_options(store, t, cfg), closes, cfg)
+        day = day.merge(opt[["date", "iv_atm"]], on="date", how="left") if len(opt) else day.assign(iv_atm=np.nan)
+        q = day.merge(tag(day["date"], earn, macro, fil, cfg, macro_window=tuple(R["tight_macro_window"])), on="date")
+        q = q[q["regime"] == "QUIET"]
+        base = float(q["abn"].abs().mean()) if len(q) else np.nan
+        frames[t] = (day, base)
+        if (cfg["driver_lab"].get("chart_view") or {}).get("enabled"):
+            from crowd_data import chart_data as CH
+            CV = CH.settings(cfg)
+            aux[t] = (CH.volume_x(stock, CV["volume_window"]), CH.iv_percentile(day.set_index("date")["iv_atm"], CV["iv_min_prior"]), earn)
+        objs.append(EO.build(rows, day, base, fil, cfg, t))
+    objs = pd.concat(objs, ignore_index=True) if objs else pd.DataFrame(columns=EO.COLS)
+    cells = EO.cells(objs, cfg)
+    out = store / "driver_lab" / "events"
+    out.mkdir(parents=True, exist_ok=True)
+    objs.to_parquet(out / "event_objects.parquet", index=False)
+    cells.to_parquet(out / "event_cells.parquet", index=False)
+    dtypes = EO.day_types(objs, cfg)
+    dtypes.to_parquet(out / "event_day_types.parquet", index=False)
+    from crowd_data import timelines as TL, event_tickets as ETK, explainer as EX
+    reg_df = pd.DataFrame(columns=["date", "semis_up", "market_up", "rel20"])
+    if aux:
+        from crowd_data import chart_data as CH
+        _p = lambda k: (pd.read_parquet(store / "stocks" / f"{k}.parquet") if (store / "stocks" / f"{k}.parquet").exists() else None)
+        reg_df = CH.regime_series(_p("SMH"), _p("SPY"), cfg)
+    cards = []
+    for _, r in objs.sort_values("day0", ascending=False).iterrows():
+        cd = EO.card(r, objs, cells, cfg)
+        ex = EX.explain(cd)
+        bad = EX.validate(ex, cd)
+        cd["explain"] = None if bad else ex                # a text that fails its own check is never shown
+        if cd["ticker"] in aux:
+            from crowd_data import chart_data as CH
+            vx_, ivp_, earn_ = aux[cd["ticker"]]
+            cd["context"] = CH.context_at(cd["day0"], vx_, ivp_, reg_df, earn_)
+        if bad:
+            gaps.append(f"explainer refused {cd['ticker']} {cd['day0']}: {bad}")
+        cards.append(cd)
+    timelines = {}
+    if (cfg["driver_lab"].get("timelines") or {}).get("enabled"):
+        for t, (day, base) in frames.items():
+            tl = TL.build(day, objs[objs["ticker"] == t], base, cfg)
+            timelines[t] = {"gauge": TL.gauge(tl, cfg), "segments": TL.segments(tl, cfg["driver_lab"]["timelines"]["show_days"])}
+    tickets = None
+    if (cfg["driver_lab"].get("event_tickets") or {}).get("enabled"):
+        led = ETK.update(cfg, root, objs, calgary())
+        tickets = ETK.score(led)
+        tickets["recent"] = json.loads(led.sort_values("day0", ascending=False).head(30)[["ticker", "day0", "call", "reasons", "status", "realized_5d_pct", "implied_5d_pct", "min_expiry_days", "exit_rule"]].to_json(orient="records", date_format="iso"))
+    charts = {}
+    if aux and timelines:
+        from crowd_data import chart_data as CH
+        idx = {(c["ticker"], c["day0"], c["category"]): i for i, c in enumerate(cards)}
+        calls = {}
+        if (cfg["driver_lab"].get("event_tickets") or {}).get("enabled"):
+            calls = {(r.ticker, str(pd.Timestamp(r.day0).date())): r.call for r in led.itertuples()}
+        by_t = {}
+        for c in cards:
+            by_t.setdefault(c["ticker"], []).append(c)
+        for t, (day, base) in frames.items():
+            if t in aux and t in timelines:
+                tl = TL.build(day, objs[objs["ticker"] == t], base, cfg)
+                charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg)
+    patterns = CH.pattern_table(objs, frames, cfg, EO.settings(cfg)["min_n_odds"]) if aux else []
+    section_map = []
+    if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
+        from crowd_data import section_tests as ST
+        section_map = ST.run(cfg, objs, cells, timelines, tickets, cards)
+        if charts:
+            from crowd_data import chart_data as CH
+            section_map += CH.tests(cfg, charts, cards)
+        ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
+        section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
+                            "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
+                            "why": f"{len(ok)} AI-race categories have 30+ cases for a decay curve; stacking uses the step-0 measured 0.56 (not re-measured here); spillover tags from step 1 are not joined per event yet, parked",
+                            "numbers": {"curves": len(ok)}})
+        for s in section_map:
+            print(f"MAP {s['section']} {s['rating'].upper():6} {s['name']}: {s['why']}")
+    rep = root / "reports"
+    rep.mkdir(exist_ok=True)
+    (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
+                                                       "cells": json.loads(cells.to_json(orient="records")),
+                                                       "day_types": json.loads(dtypes.to_json(orient="records")),
+                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
+    lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
+             f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
+             md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",
+             "## Good vs bad vs mixed days (one row per ticker-day; good = rule-based, not reader-validated)", "",
+             md_table(dtypes.fillna("").to_dict("records"), list(dtypes.columns)), ""] + [f"- GAP {g}" for g in gaps]
+    (rep / "event_odds.md").write_text("\n".join(lines))
+    print(f"{len(objs)} event objects, {int(cells['earns_odds'].sum())} of {len(cells)} cells earn odds -> {rep / 'event_odds.md'}")
+    print(dtypes.to_string(index=False))
+    print(cells[["era", "pool", "tier", "events", "events_current_reader", "events_older_reader", "with_outcome", "median_move", "median_n", "note"]].to_string(index=False))
 
 
 def cmd_relations(cfg, a):
@@ -938,6 +1074,8 @@ if __name__ == "__main__":
     p.add_argument("--bench", default="SPY")
     sub.add_parser("tables")
     sub.add_parser("reader-feed")
+    sub.add_parser("inventory")
+    sub.add_parser("event-objects")
     p = sub.add_parser("daily-list")
     p.add_argument("--tickers", nargs="*")
     p = sub.add_parser("daily-ai")
@@ -960,6 +1098,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "inventory": cmd_inventory, "event-objects": cmd_event_objects, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

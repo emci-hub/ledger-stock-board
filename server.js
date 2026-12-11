@@ -8,6 +8,7 @@ const { createSiteGate } = require("./lib/siteGate");
 const signalChart = require("./lib/signalChart");
 const signalTickers = require("./lib/signalTickers");
 const crowdSignals = require("./services/crowdSignals");
+const eventDesk = require("./services/eventDesk");
 const crowdSignalSamples = require("./services/crowdSignalSamples");
 const cron = require("node-cron");
 
@@ -154,7 +155,9 @@ app.use(cors({ origin: siteGate.config.allowedOrigins }));
 // 2mb matches the paper-run snapshot ceiling in services/paperRun.js — a full
 // 10-day Practice Run document (curves, trades, picks, scorecards) outgrows the
 // 100kb express default.
-app.use(express.json({ limit: "2mb" }));
+const jsonSmall = express.json({ limit: "2mb" });
+const jsonEvents = express.json({ limit: "8mb" });   // the Event Desk snapshot carries the per-ticker charts
+app.use((req, res, next) => (req.path === "/api/events/sync" ? jsonEvents : jsonSmall)(req, res, next));
 
 app.get("/login", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "login.html"));
@@ -930,6 +933,38 @@ app.post("/api/signals/sync", async (req, res) => {
     console.error("[POST /api/signals/sync]", err.message);
     return res.status(500).json({ ok: false, error: "Failed to store the signal run." });
   }
+});
+
+/* ---------------------------------------------------------------------------
+ * Event Desk (counted odds, no AI). POST /api/events/sync = push from emci's PC (bearer CROWD_SIGNAL_SYNC_TOKEN).
+ * GET /api/events and /events need the site login (family or owner).
+ * ------------------------------------------------------------------------- */
+app.post("/api/events/sync", async (req, res) => {
+  const auth = bearerAuth(req, "CROWD_SIGNAL_SYNC_TOKEN");
+  if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+  try {
+    return res.status(201).json(await eventDesk.save(req.body));
+  } catch (err) {
+    if (err instanceof eventDesk.EventDeskError) return res.status(400).json({ ok: false, error: err.message, fields: err.errors });
+    console.error("[POST /api/events/sync]", err.message);
+    return res.status(500).json({ ok: false, error: "Failed to store the event desk snapshot." });
+  }
+});
+
+app.get("/api/events", async (req, res) => {
+  try {
+    const doc = await eventDesk.latest();
+    res.set("Cache-Control", "no-store");
+    if (!doc) return res.status(404).json({ ok: false, error: "No event snapshot has been pushed yet." });
+    return res.json(doc);
+  } catch (err) {
+    console.error("[GET /api/events]", err.message);
+    return res.status(500).json({ ok: false, error: "Failed to load the event desk." });
+  }
+});
+
+app.get("/events", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "events.html"));
 });
 
 /** Dial CROWD_SIGNAL_CHART (config/signalsChart.json): each open CALL/PUT ticket gets a `view` block for the pick chart. */

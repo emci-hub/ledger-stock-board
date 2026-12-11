@@ -81,3 +81,20 @@ def test_wrong_reader_version_refused(monkeypatch, tmp_path):
     assert not ok and any("expected" in l for l in lines)
     ok, _ = DY.gate(cfg_on(expect_prompt_id=FA.prompt_id(CFG)), tmp_path, ["ON"], reason="d", confirm=True, today="2026-12-11")
     assert ok
+
+
+def test_run_lock_exclusive_and_released(tmp_path):
+    import pytest
+    with DY.run_lock(tmp_path):
+        with pytest.raises(DY.Busy):
+            with DY.run_lock(tmp_path):
+                pass
+    with DY.run_lock(tmp_path):
+        pass
+
+
+def test_non_daily_run_does_not_use_up_the_day(tmp_path):
+    d = tmp_path / "store" / "filings_ai"
+    d.mkdir(parents=True)
+    (d / "_runs.json").write_text(json.dumps({"runs": [{"at": "2026-12-11T20:00:00+00:00", "reason": "exam"}]}))
+    assert not DY.ran_today(tmp_path, "2026-12-11")

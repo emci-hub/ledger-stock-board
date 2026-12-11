@@ -9,7 +9,10 @@
 """
 from __future__ import annotations
 
+import contextlib
 import copy
+import os
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -52,7 +55,8 @@ def ai_cfg(cfg: dict) -> dict:
 
 
 def ran_today(root: Path, today: str) -> bool:
-    return any(str(r.get("at", ""))[:10] == today for r in FA._read_manifest(root).get("runs", []))
+    return any(str(r.get("at", ""))[:10] == today and str(r.get("reason") or "").startswith("daily")
+               for r in FA._read_manifest(root).get("runs", []))              # backfill / exam runs do not use up the day
 
 
 def gate(cfg: dict, root: Path, tickers: list[str], reason: str | None, confirm: bool, today=None) -> tuple[bool, list[str]]:
@@ -74,3 +78,27 @@ def gate(cfg: dict, root: Path, tickers: list[str], reason: str | None, confirm:
         ok = False
         lines = [l for l in lines if not l.startswith("DRY RUN")] + extra
     return ok, lines
+
+
+class Busy(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def run_lock(root: Path, max_age_hours: float = 14.0):
+    """One label writer at a time. A lock older than max_age_hours is a crashed run and is replaced."""
+    p = root / "store" / "filings_ai" / "_run.lock"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists() and time.time() - p.stat().st_mtime > max_age_hours * 3600:
+        p.unlink()
+    try:
+        fd = os.open(str(p), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise Busy(f"another label run holds {p}")
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        yield
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            p.unlink()

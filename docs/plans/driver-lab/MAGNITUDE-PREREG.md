@@ -26,3 +26,8 @@ Question (emci): the direction of an event is often the same across companies bu
 - Per edge the follower is measured vs SPY (primary) and vs SMH (sector-adjusted), event-day windows only, lags -1..+3, with the sign (positive = moves with the source, negative = rotation) and capture, split by source direction (down vs up) and by regime block (inside vs outside).
 - Spillover layer: follower-day contribution = source dose x edge capture x decay (2 sessions for good, 5 for bad, 10-session horizon, capped at 1.5); only sourced edges with 8+ measured events. It is a display layer on the heatmap and does NOT enter any model (a model change would be a new trial).
 - Sharp-drop sample: NVDA Day 0 <= -3x normal -> MU, ORCL, AVGO, ANT. ANT has under 60 listed sessions and is marked thin.
+
+## Amendment 3 (2026-12-11, before any cell-model result)
+- One ticker-day cell table holds every factor (dose, category/grade pools, novelty, decay/stacking, anchors and chain step, mood, IV/put-call, volume, earnings surprise, sector/macro regime, layer/size/jumpiness/run-up/beta/key-person, graph spillover, similar-case cone median). The integration audit reports, per factor, linked yes/no, coverage of AI-race ticker-days, source, colour and the join made or why parked.
+- Trial 4 (`timeline_model.cells`): trial 1's model plus the cell features above and three frozen interactions, read ONLY from that table. Same split, embargo, baselines, bootstrap and gate as trial 1; quick test first (NVDA, AMD, SMCI), full run only if the quick test is not RED. Paper only, never default; a RED result stays on the map as is.
+- Parked as inputs: valuation, positioning, crowd/analyst/sentiment (no free source yet), signal vs options (an output).

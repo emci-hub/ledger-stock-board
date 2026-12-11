@@ -508,6 +508,57 @@ def cmd_inventory(cfg, a):
     print(json.dumps(INV.run(cfg, data_root(cfg)), indent=1, default=str))
 
 
+def cmd_event_objects(cfg, a):
+    """Reader labels -> Day 0 price objects -> pooled cells -> counted odds + dashboard cards. Free, no AI."""
+    import json
+    from crowd_data import event_objects as EO, corpus as CORPUS
+    need(cfg, "driver_lab.event_objects.enabled")
+    root, S = data_root(cfg), EO.settings(cfg)
+    store = root / "store"
+    feed = RF.build(cfg, root)
+    if S.get("ai_only"):
+        feed = feed[feed["ticker"].isin(set(CORPUS.ai_race_tickers(cfg)))]
+    macro, R, M, C = load_macro(cfg), reg_settings(cfg), MR.settings(cfg), DR.settings(cfg)
+    bench = _rets(store, C["benchmark"])
+    objs, gaps = [], []
+    for t, rows in feed.groupby("ticker"):
+        sp = store / "stocks" / f"{t}.parquet"
+        if not sp.exists():
+            gaps.append(f"{t}: no stock prices ({len(rows)} labelled events skipped)")
+            continue
+        stock = pd.read_parquet(sp)
+        ep = store / "earnings" / f"{t}.parquet"
+        earn = pd.read_parquet(ep) if ep.exists() else None
+        fil = read_filings(root, t)
+        earn = earnings_from_8k(fil, earn, cfg)
+        day = MR.daily_frame(stock, cfg)
+        day["abn"] = day["ret"] - (day["date"].map(bench) if bench is not None and t != C["benchmark"] else 0.0)
+        closes = pd.Series(pd.to_numeric(stock["close"], errors="coerce").values, index=pd.to_datetime(stock["date"]))
+        opt = MR.option_frame(read_options(store, t, cfg), closes, cfg)
+        day = day.merge(opt[["date", "iv_atm"]], on="date", how="left") if len(opt) else day.assign(iv_atm=np.nan)
+        q = day.merge(tag(day["date"], earn, macro, fil, cfg, macro_window=tuple(R["tight_macro_window"])), on="date")
+        q = q[q["regime"] == "QUIET"]
+        base = float(q["abn"].abs().mean()) if len(q) else np.nan
+        objs.append(EO.build(rows, day, base, fil, cfg, t))
+    objs = pd.concat(objs, ignore_index=True) if objs else pd.DataFrame(columns=EO.COLS)
+    cells = EO.cells(objs, cfg)
+    out = store / "driver_lab" / "events"
+    out.mkdir(parents=True, exist_ok=True)
+    objs.to_parquet(out / "event_objects.parquet", index=False)
+    cells.to_parquet(out / "event_cells.parquet", index=False)
+    cards = [EO.card(r, objs, cells, cfg) for _, r in objs.sort_values("day0", ascending=False).iterrows()]
+    rep = root / "reports"
+    rep.mkdir(exist_ok=True)
+    (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
+                                                       "cells": json.loads(cells.to_json(orient="records")), "cards": cards}, default=str))
+    lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
+             f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
+             md_table(cells.fillna("").to_dict("records"), list(cells.columns)), ""] + [f"- GAP {g}" for g in gaps]
+    (rep / "event_odds.md").write_text("\n".join(lines))
+    print(f"{len(objs)} event objects, {int(cells['earns_odds'].sum())} of {len(cells)} cells earn odds -> {rep / 'event_odds.md'}")
+    print(cells[["era", "pool", "tier", "events", "with_outcome", "note"]].to_string(index=False))
+
+
 def cmd_relations(cfg, a):
     need(cfg, "driver_lab.relations.enabled")
     _, gt = sec_filings.http_pair(cfg)
@@ -951,6 +1002,7 @@ if __name__ == "__main__":
     sub.add_parser("tables")
     sub.add_parser("reader-feed")
     sub.add_parser("inventory")
+    sub.add_parser("event-objects")
     p = sub.add_parser("daily-list")
     p.add_argument("--tickers", nargs="*")
     p = sub.add_parser("daily-ai")
@@ -973,6 +1025,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "inventory": cmd_inventory, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "inventory": cmd_inventory, "event-objects": cmd_event_objects, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

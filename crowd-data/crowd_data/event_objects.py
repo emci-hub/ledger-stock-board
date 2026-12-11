@@ -18,7 +18,7 @@ import pandas as pd
 from . import event_decay as ED
 from .regimes import settings as reg_settings
 
-COLS = ["ticker", "accession", "tier", "category", "pool", "grade", "filed", "day0", "i", "abn0", "x0", "fwd_1_5",
+COLS = ["ticker", "accession", "tier", "category", "pool", "era", "grade", "filed", "day0", "i", "abn0", "x0", "fwd_1_5",
         "fwd_6_20", "pre_drift", "iv_ratio0", "evidence", "label"]
 
 
@@ -31,6 +31,11 @@ def pool_of(category, cfg: dict) -> str:
         if category in cats:
             return name
     return settings(cfg).get("pool_other", "OTHER")
+
+
+def era_of(day, cfg: dict) -> str:
+    """ai_race = on/after race_start (primary, magnitude); pre_race = kept but demoted, never silently pooled."""
+    return "ai_race" if pd.Timestamp(day) >= pd.Timestamp(settings(cfg)["race_start"]) else "pre_race"
 
 
 def build(reader: pd.DataFrame, frame: pd.DataFrame, base_move: float, filings: pd.DataFrame | None,
@@ -57,7 +62,7 @@ def build(reader: pd.DataFrame, frame: pd.DataFrame, base_move: float, filings: 
         base_iv = float(np.nanmean(b0)) if len(b0) and np.isfinite(b0).any() else np.nan
         rows.append({
             "ticker": ticker, "accession": r.accession, "tier": r.tier, "category": r.category,
-            "pool": pool_of(r.category, cfg), "grade": r.grade, "filed": r.day0, "day0": days[i], "i": i,
+            "pool": pool_of(r.category, cfg), "era": era_of(days[i], cfg), "grade": r.grade, "filed": r.day0, "day0": days[i], "i": i,
             "abn0": a0 if np.isfinite(a0) else np.nan,
             "x0": a0 / base_move if np.isfinite(a0) and base_move and base_move > 0 else np.nan,
             "fwd_1_5": float(np.nansum(post)) if len(post) == 5 and np.isfinite(post).all() else np.nan,   # full window or unknown
@@ -84,13 +89,14 @@ def cells(objs: pd.DataFrame, cfg: dict, col: str = "fwd_1_5") -> pd.DataFrame:
     need = int(S["min_n_odds"])
     rows = []
     pools = list(S["pools"]) + [S.get("pool_other", "OTHER")]
-    for pool in pools:
+    for era in ("ai_race", "pre_race"):
+      for pool in pools:
         for tier in ("confirmed", "watch"):
-            d = objs[(objs["pool"] == pool) & (objs["tier"] == tier)]
+            d = objs[(objs["pool"] == pool) & (objs["tier"] == tier) & (objs["era"] == era)]
             n_all = len(d)
             m = d[d[col].notna()]
             n = len(m)
-            row = {"pool": pool, "tier": tier, "events": n_all, "with_outcome": n, "earns_odds": n >= need}
+            row = {"era": era, "pool": pool, "tier": tier, "events": n_all, "with_outcome": n, "earns_odds": n >= need}
             if n >= need:
                 up = int((m[col] > 0).sum())
                 lo, hi = wilson(up, n)
@@ -106,7 +112,7 @@ def cells(objs: pd.DataFrame, cfg: dict, col: str = "fwd_1_5") -> pd.DataFrame:
 
 def similar(event: pd.Series, objs: pd.DataFrame, cfg: dict, top: int = 5) -> pd.DataFrame:
     """Past events in the same pool and tier, any company, whose 5-day outcome had closed before this Day 0."""
-    d = objs[(objs["pool"] == event["pool"]) & (objs["tier"] == event["tier"])
+    d = objs[(objs["pool"] == event["pool"]) & (objs["tier"] == event["tier"]) & (objs["era"] == event["era"])
              & (objs["accession"] != event["accession"])]
     d = d[d["fwd_1_5"].notna() & (pd.to_datetime(d["day0"]) + pd.Timedelta(days=10) < pd.Timestamp(event["day0"]))]
     return d.sort_values("day0", ascending=False).head(top)[["ticker", "day0", "category", "x0", "fwd_1_5", "grade"]]
@@ -114,12 +120,13 @@ def similar(event: pd.Series, objs: pd.DataFrame, cfg: dict, top: int = 5) -> pd
 
 def card(event: pd.Series, objs: pd.DataFrame, cell_table: pd.DataFrame, cfg: dict) -> dict:
     """What the dashboard shows for one event: the label, what happened on Day 0, the cell's honest odds, similar past."""
-    c = cell_table[(cell_table["pool"] == event["pool"]) & (cell_table["tier"] == event["tier"])]
+    c = cell_table[(cell_table["pool"] == event["pool"]) & (cell_table["tier"] == event["tier"])
+                   & (cell_table["era"] == event["era"])]
     c = c.iloc[0].to_dict() if len(c) else {}
     odds = ({"p_up": c["p_up"], "p_down": c["p_down"], "band": [c["band_lo"], c["band_hi"]],
              "median_move": c["median_move"]} if c.get("earns_odds") else None)
     return {"ticker": event["ticker"], "day0": str(pd.Timestamp(event["day0"]).date()), "tier": event["tier"],
-            "label": event["label"], "pool": event["pool"], "category": event["category"],
+            "label": event["label"], "pool": event["pool"], "era": event["era"], "category": event["category"],
             "day0_move_x": None if pd.isna(event["x0"]) else round(float(event["x0"]), 2),
             "pre_drift_pct": None if pd.isna(event["pre_drift"]) else round(float(event["pre_drift"]), 2),
             "iv_ratio": None if pd.isna(event["iv_ratio0"]) else round(float(event["iv_ratio0"]), 2),

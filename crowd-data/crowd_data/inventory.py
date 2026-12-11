@@ -56,6 +56,30 @@ def run(cfg: dict, root: Path) -> dict:
             else:
                 reasons["not_a_candidate_8k_under_current_rules"] += 1
     out["unlabelled"] = reasons
+    # AI-race-era view (emci 2026-12-11): per AI ticker x tier counts since race_start, and unlabelled cached filings by ticker
+    from . import corpus as CORPUS
+    ai = set(CORPUS.ai_race_tickers(cfg))
+    start = pd.Timestamp(cfg["driver_lab"]["event_objects"]["race_start"])
+    if len(cur):
+        c2 = cur[cur["ticker"].isin(ai)].copy()
+        c2["filed"] = pd.to_datetime(c2["filed"])
+        c2["era"] = ["ai_race" if f >= start else "pre_race" for f in c2["filed"]]
+        out["ai_labelled_by_era_tier"] = {f"{e}/{t}": int(n) for (e, t), n in c2.groupby(["era", c2[tier].fillna("none")]).size().items()}
+        out["ai_pool_tier_ai_race"] = {}
+        pools = cfg["driver_lab"]["event_objects"]["pools"]
+        c3 = c2[(c2["era"] == "ai_race") & c2[tier].isin(["confirmed", "watch"])]
+        for _, r in c3.iterrows():
+            pool = next((k for k, v in pools.items() if r["category"] in v), "OTHER")
+            k = f"{pool}/{r[tier]}"
+            out["ai_pool_tier_ai_race"][k] = out["ai_pool_tier_ai_race"].get(k, 0) + 1
+        out["ai_ticker_confirmed_watch_ai_race"] = c3.groupby("ticker")[tier].value_counts().unstack(fill_value=0).to_dict("index")
+    un = {}
+    for t, accs in cached.items():
+        if t in ai:
+            n = len([a for a in accs if a not in have_cur])
+            if n:
+                un[t] = n
+    out["ai_unlabelled_cached_by_ticker"] = un
     out["unlabelled"]["total"] = sum(reasons.values())
     return out
 

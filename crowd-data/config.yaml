@@ -909,6 +909,8 @@ driver_lab:
     enabled: false                # dial (flipped on once the first PC run checks out)
     min_n_odds: 30                # a cell shows up/down odds only with at least this many events that have a closed 5-day outcome
     pool_other: OTHER
+    race_start: "2022-11-30"      # AI-race era starts (PREREGISTRATION); earlier events kept but shown as their own demoted era, never pooled in
+    ai_only: true                 # first pass = the AI-race universe (ai_race.tickers); other names later
     pools:                        # FROZEN before any result: coarse pools of the reader's `category` (8-K classes)
       RESULTS_OUTLOOK: [GUIDANCE_CUT, EARNINGS_MISS, EARNINGS, CAPITAL_RETURN]
       DISTRESS_AND_FUNDING: [BANKRUPTCY, FINANCING, LAYOFFS, DEAL_BROKEN]

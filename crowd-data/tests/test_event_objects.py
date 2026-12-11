@@ -57,23 +57,23 @@ def test_iv_missing_is_nan_not_zero():
     assert np.isnan(o["iv_ratio0"])
 
 
-def _objs(n, up_share, pool="RESULTS_OUTLOOK", tier="confirmed"):
+def _objs(n, up_share, pool="RESULTS_OUTLOOK", tier="confirmed", era="ai_race"):
     k = int(round(n * up_share))
     return pd.DataFrame({"ticker": "ON", "accession": [f"x{i}" for i in range(n)], "tier": tier, "category": "GUIDANCE_CUT",
-                         "pool": pool, "grade": 8, "day0": pd.bdate_range("2024-01-02", periods=n),
+                         "pool": pool, "era": era, "grade": 8, "day0": pd.bdate_range("2024-01-02", periods=n),
                          "x0": -2.0, "fwd_1_5": [1.0] * k + [-1.0] * (n - k), "pre_drift": -1.0, "iv_ratio0": np.nan,
                          "label": "L"})
 
 
 def test_thin_cell_says_too_few_and_no_odds():
     t = EO.cells(_objs(12, 0.5), CFG)
-    r = t[(t["pool"] == "RESULTS_OUTLOOK") & (t["tier"] == "confirmed")].iloc[0]
+    r = t[(t["pool"] == "RESULTS_OUTLOOK") & (t["tier"] == "confirmed") & (t["era"] == "ai_race")].iloc[0]
     assert not r["earns_odds"] and "too few cases (n=12" in r["note"] and "p_up" not in r or pd.isna(r.get("p_up"))
 
 
 def test_enough_cases_earn_odds_with_band():
     t = EO.cells(_objs(40, 0.75), CFG)
-    r = t[(t["pool"] == "RESULTS_OUTLOOK") & (t["tier"] == "confirmed")].iloc[0]
+    r = t[(t["pool"] == "RESULTS_OUTLOOK") & (t["tier"] == "confirmed") & (t["era"] == "ai_race")].iloc[0]
     assert r["earns_odds"] and r["p_up"] == 0.75 and r["band_lo"] < 0.75 < r["band_hi"]
 
 
@@ -92,3 +92,14 @@ def test_card_shows_odds_only_when_earned():
     o2 = _objs(10, 0.5)
     c2 = EO.card(o2.iloc[8], o2, EO.cells(o2, CFG), CFG)
     assert c2["odds"] is None and "too few cases" in c2["odds_note"]
+
+
+def test_eras_never_pooled_together():
+    o = pd.concat([_objs(20, 0.5, era="ai_race"), _objs(20, 0.5, era="pre_race").assign(accession=lambda d: "p" + d["accession"])])
+    t = EO.cells(o, CFG)
+    r = t[(t["pool"] == "RESULTS_OUTLOOK") & (t["tier"] == "confirmed")].set_index("era")
+    assert r.loc["ai_race", "events"] == 20 and r.loc["pre_race", "events"] == 20 and not r["earns_odds"].any()
+
+
+def test_era_boundary():
+    assert EO.era_of("2022-11-29", CFG) == "pre_race" and EO.era_of("2022-11-30", CFG) == "ai_race"

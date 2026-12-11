@@ -218,6 +218,36 @@
     box.appendChild(t);
   }
 
+  function renderModel(m) {
+    var box = $("model");
+    box.textContent = "";
+    if (!m || (!m.quick && !m.full)) return;
+    box.appendChild(el("h2", null, "Timeline model (paper only, never the default)"));
+    box.appendChild(el("p", "ev-thin", "One model reads each stock's whole news timeline (fading good and bad news by category, repeats, days to the next filing, quiet baseline, volume, earnings surprise, chip-sector backdrop, IV where it exists) and gives the chance of an up 5-day move versus the market. It was trained on Nov 2022 to 2024 and scored only on 2025 onward days it never saw, against a coin flip, the base rate and our counted odds. Lower log loss is better."));
+    var t = el("table", "ev-cells");
+    var hr = el("tr"); ["Test", "Rating", "Train rows", "Test rows", "Log loss: model", "coin", "base rate", "counted odds", "Confident-day hit rate"].forEach(function (h) { hr.appendChild(el("th", null, h)); }); t.appendChild(hr);
+    [["quick", "Quick: NVDA, AMD, SMCI"], ["full", "All AI-race tickers"]].forEach(function (p) {
+      var v = m[p[0]]; if (!v) return;
+      var ll = v.log_loss || {}, r = el("tr");
+      r.appendChild(el("td", null, p[1])); r.appendChild(el("td", null, v.rating)); r.appendChild(el("td", "n", String(v.n_train))); r.appendChild(el("td", "n", String(v.n_test)));
+      ["model", "coin", "base_rate", "counted_odds"].forEach(function (k) { r.appendChild(el("td", "n", ll[k] == null ? "unavailable" : String(ll[k]))); });
+      r.appendChild(el("td", null, v.confident_hit_rate == null ? "too few confident days" : Math.round(v.confident_hit_rate * 100) + "% on " + v.confident_days + " days" + (v.confident_band ? " (band " + Math.round(v.confident_band[0] * 100) + "–" + Math.round(v.confident_band[1] * 100) + "%)" : "")));
+      t.appendChild(r);
+      box.appendChild(t);
+      box.appendChild(el("p", "ev-thin", p[1] + ": " + v.why));
+    });
+    var lat = (m.full && m.full.latest) || {};
+    var names = Object.keys(lat).sort();
+    if (names.length) {
+      box.appendChild(el("h3", null, "Latest reading per stock (what is pushing it)"));
+      names.slice(0, 40).forEach(function (n) {
+        var x = lat[n];
+        box.appendChild(el("div", "ev-thin", n + " " + x.date + ": " + Math.round(x.p_up * 100) + "% chance up over 5 days. Biggest pushes: " +
+          x.top_contributions.map(function (c) { return c.feature + " " + (c.log_odds > 0 ? "+" : "") + c.log_odds; }).join(", ") + "."));
+      });
+    }
+  }
+
   function renderTickets(t) {
     var box = $("tickets");
     box.textContent = "";
@@ -281,6 +311,7 @@
       renderTickets(doc.tickets);
       renderCharts(doc.charts || {}, doc.cards || []);
       renderPatterns(doc.patterns || []);
+      renderModel(doc.timeline_model);
       var box = $("cards");
       box.appendChild(el("h2", null, "Events (newest first)"));
       (doc.cards || []).slice(0, 200).forEach(function (c) { box.appendChild(card(c)); });

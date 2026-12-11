@@ -10,7 +10,7 @@ import pandas as pd
 from . import event_objects as EO
 from . import timelines as TL
 
-OTHER = ["since_last", "to_next_earn", "recent_move_x", "volume_x", "surprise", "surprise_missing", "semis_up", "rel20"]
+OTHER = ["since_last", "to_next_earn", "recent_move_x", "volume_x", "surprise", "surprise_missing", "iv_pct", "iv_missing", "semis_up", "rel20"]
 
 
 def settings(cfg: dict) -> dict:
@@ -18,15 +18,22 @@ def settings(cfg: dict) -> dict:
 
 
 def dataset(t: str, day: pd.DataFrame, base: float, objs_t: pd.DataFrame, vx: pd.Series, earn: pd.DataFrame | None,
-            reg: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+            reg: pd.DataFrame, cfg: dict, ivp: pd.Series | None = None) -> pd.DataFrame:
     S, T = settings(cfg), TL.settings(cfg)
     n = len(day)
     if n < 60 or not base or base <= 0:
         return pd.DataFrame()
     dec, extra = T["decay_days"], T["stack_extra"]
     abn = day["abn"].to_numpy(dtype="float64")
-    items = [(int(r.i), float(r.grade) / 10.0, int(dec.get(r.pool, dec["default"])), r.pool, r.tier == "good", r.tier)
-             for r in objs_t.itertuples(index=False) if pd.notna(r.i) and pd.notna(r.grade)]
+    items, seen = [], {}
+    for r in objs_t.sort_values("i").itertuples(index=False):
+        if pd.isna(r.i) or pd.isna(r.grade):
+            continue
+        good = r.tier == "good"
+        d = int(dec[r.pool]) if r.pool in dec else int(S["prior_decay"]["good" if good else "bad"])   # measured first, emci prior as fallback
+        w = S["novelty_weight"] if (r.pool in seen and int(r.i) - seen[r.pool] <= S["novelty_days"]) else 1.0
+        seen[r.pool] = int(r.i)
+        items.append((int(r.i), float(r.grade) / 10.0 * w, d, r.pool, good, r.tier))
     out = {"ticker": t, "date": day["date"].to_numpy()}
     gp = TL._side_pressure(n, [(i, m, d) for i, m, d, _, g, _ in items if g], extra)
     bp = TL._side_pressure(n, [(i, m, d) for i, m, d, _, g, _ in items if not g], extra)
@@ -57,6 +64,19 @@ def dataset(t: str, day: pd.DataFrame, base: float, objs_t: pd.DataFrame, vx: pd
         out["surprise"] = sp.fillna(0.0).clip(-50, 50).to_numpy()
     else:
         out["to_next_earn"], out["surprise"], out["surprise_missing"] = np.full(n, 30.0), np.zeros(n), np.ones(n)
+    recent_gr = np.full(n, 10**6)
+    for i, _, _, pool, g, _ in items:
+        if g and pool == "GOOD_RESULTS":
+            for k in range(0, S["surprise_residual_days"] + 1):
+                if i + k < n:
+                    recent_gr[i + k] = min(recent_gr[i + k], k)
+    covered = recent_gr <= S["surprise_residual_days"]            # the good-results tag already carries the surprise: it enters once
+    out["surprise"] = np.where(covered, 0.0, out["surprise"])
+    out["surprise_missing"] = np.where(covered, 0.0, out["surprise_missing"])
+    ivs = ivp.reindex(dates.values) if ivp is not None and len(ivp) else pd.Series(np.nan, index=dates.values)
+    out["iv_missing"] = ivs.isna().astype(float).to_numpy()
+    out["iv_pct"] = ivs.fillna(0.0).to_numpy()
+    out["paper_vs_talk"] = np.full(n, np.nan)                       # slot for the paper-vs-talk tag; empty until it is built
     out["recent_move_x"] = (pd.Series(np.abs(abn)).rolling(5, min_periods=3).mean() / base).to_numpy()
     out["volume_x"] = (vx.reindex(dates.values).fillna(1.0).clip(0, 8).to_numpy() if len(vx) else np.ones(n))
     h = S["horizon"]
@@ -105,7 +125,7 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
             continue
         if t not in aux:
             continue
-        d = dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg, cfg)
+        d = dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg, cfg, aux[t][1])
         if len(d):
             ds.append(d)
     if not ds:
@@ -114,9 +134,9 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
     df = df[df["date"] >= pd.Timestamp(S["train_start"])].reset_index(drop=True)
     pool_cols = sorted(c for c in df.columns if c.startswith("p_"))
     scale_pool = 1.0 / np.sqrt(S["pool_penalty_x"])
-    test_start, gap = pd.Timestamp(S["test_start"]), pd.Timedelta(days=int(S["gap_days"] * 1.5))
+    test_start, gap = pd.Timestamp(S["test_start"]), pd.Timedelta(days=int(S["embargo_sessions"] * 1.45))
     test = df[(df["date"] >= test_start) & df["y"].notna()]
-    if test.empty or df[(df["date"] <= pd.Timestamp(S["train_end"])) & df["y"].notna()].empty:
+    if test.empty or df[(df["date"] <= pd.Timestamp(S["train_end"]) - gap) & df["y"].notna()].empty:
         return {"rating": "red", "why": "no train or no test rows", "n_train": 0, "n_test": int(len(test))}
     quarters = sorted(set(test["date"].dt.to_period("Q")))
     P, Pc, Pb, Pk, Y, SZ, SZhat, KEY = [], [], [], [], [], [], [], []
@@ -156,25 +176,41 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
     br = {"model": float(((p - y) ** 2).mean()), "coin": 0.25, "base_rate": float(((pb - y) ** 2).mean()), "counted_odds": float(((pc - y) ** 2).mean())}
     lo_b, hi_b = S["confident_band"]
     conf = (p < lo_b) | (p > hi_b)
-    key["pos"] = key.groupby("ticker").cumcount()
-    sel = conf & (key["pos"] % S["horizon"] == 0).to_numpy()          # non-overlapping 5-day labels
-    n_conf = int(sel.sum())
-    hits = int(((p[sel] > 0.5) == (y[sel] == 1)).sum())
-    lo, hi = EO.wilson(hits, n_conf) if n_conf else (np.nan, np.nan)
+    week = key["date"].dt.to_period("W").astype(str).to_numpy()
+    uw = np.unique(week)
+    wi = {w: np.where(week == w)[0] for w in uw}
+    pcl = lambda q: np.clip(q, 1e-4, 1 - 1e-4)
+    row_ll = lambda q: -(y * np.log(pcl(q)) + (1 - y) * np.log(1 - pcl(q)))
+    L = {"model": row_ll(p), "coin": row_ll(np.full(len(y), 0.5)), "base_rate": row_ll(pb), "counted_odds": row_ll(pc)}
+    hit = ((p > 0.5) == (y == 1)).astype(float)
+    rng = np.random.default_rng(S["bootstrap_seed"])
+    diffs, hr = [], []
+    for _ in range(S["bootstrap_resamples"]):
+        ix = np.concatenate([wi[w] for w in rng.choice(uw, size=len(uw), replace=True)])
+        diffs.append((L["model"][ix] - L["counted_odds"][ix]).mean())
+        c = conf[ix]
+        if c.sum():
+            hr.append(hit[ix][c].mean())
+    d_lo, d_hi = (float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5)))
+    n_conf = int(conf.sum())
+    hits = int(hit[conf].sum())
+    h_lo, h_hi = (float(np.percentile(hr, 2.5)), float(np.percentile(hr, 97.5))) if hr else (np.nan, np.nan)
     beats_all = ll["model"] < min(ll["coin"], ll["base_rate"], ll["counted_odds"])
     beats_two = ll["model"] < min(ll["coin"], ll["base_rate"])
-    band_ok = n_conf >= S["min_confident_days"] and np.isfinite(lo) and (lo > 0.5 or hi < 0.5)
+    band_ok = n_conf >= S["min_confident_days"] and np.isfinite(h_lo) and (h_lo > 0.5 or h_hi < 0.5)
     if ll["model"] >= ll["coin"]:
         rating, why = "red", "does not beat a coin flip on the test days"
-    elif beats_all and band_ok:
-        rating, why = "green", "beats coin, base rate and counted odds on log loss and the confident-day hit rate excludes 50%"
+    elif beats_all and d_hi < 0 and band_ok:
+        rating, why = "green", "beats coin, base rate and counted odds (weekly-bootstrap interval below 0) and the confident-day hit rate excludes 50%"
     else:
         rating = "yellow"
         why = ("beats coin and base rate" if beats_two else "beats the coin flip only") + ("" if beats_all else ", not the counted odds") + \
-              ("; confident days thin or band includes 50%" if not band_ok else "")
+              ("" if d_hi < 0 or not beats_all else ", but not clearly beyond week-to-week noise") + ("; confident days thin or band includes 50%" if not band_ok else "")
+    lo, hi = h_lo, h_hi
     mae = {"model": float(np.abs(sz - szh).mean()), "zero": float(np.abs(sz).mean())}
     return {"rating": rating, "why": why, "n_train": int(len(df[(df['date'] <= pd.Timestamp(S['train_end'])) & df['y'].notna()])), "n_test": int(len(y)),
             "tickers": int(df["ticker"].nunique()), "log_loss": {k: round(v, 4) for k, v in ll.items()}, "brier": {k: round(v, 4) for k, v in br.items()},
             "confident_days": n_conf, "confident_hit_rate": None if not n_conf else round(hits / n_conf, 3),
-            "confident_band": None if not n_conf else [round(float(lo), 3), round(float(hi), 3)],
+            "confident_band": None if not n_conf or not np.isfinite(lo) else [round(float(lo), 3), round(float(hi), 3)],
+            "vs_counted_odds_ci": [round(d_lo, 4), round(d_hi, 4)],
             "size_mae_x": {k: round(v, 3) for k, v in mae.items()}, "latest": lat}

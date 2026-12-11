@@ -657,7 +657,7 @@ def cmd_event_objects(cfg, a):
                 print(f"REGIME VIEWS {k}: " + "; ".join(f"{n} {w.get('days')} days {w.get('log_loss', w.get('note'))}" for n, w in v["regime_views"].items()))
             print(f"TIMELINE MODEL {k} {v['rating'].upper()}: {v['why']} | n_train {v['n_train']} n_test {v['n_test']} | log loss {v.get('log_loss')}")
     story = {}
-    exo, ex = pd.DataFrame(), None
+    exo, ex, lh = pd.DataFrame(), None, pd.DataFrame()
     if aux and (cfg["driver_lab"].get("story_chains") or {}).get("enabled"):
         from crowd_data import story_chains as SC, filing_text as FT
         SS = SC.settings(cfg)
@@ -741,6 +741,7 @@ def cmd_event_objects(cfg, a):
         case = {"categories": cats, "sample": sample, "proof": CP.proof(paths, exit_paths, cfg), "events_with_paths": int(len(paths)), "cones": cones}
         print(f"CASE PATHS {len(paths)} event paths, {len(cats)} category cells, {cones} cones, proof: {case['proof'].get('verdict', case['proof'].get('status'))}")
     uni, gr, hidden = {}, {}, []
+    spill_ = {}
     if (cfg["driver_lab"].get("universe") or {}).get("enabled"):
         from crowd_data import universe as UNI
         uni = UNI.table(cfg, root, sorted(UNI.shown(cfg)))
@@ -807,6 +808,35 @@ def cmd_event_objects(cfg, a):
                "coverage": {k: round(float(feat[c].notna().mean()), 3) for k, c in (("size", "mcap_usd_b"), ("pre_vol", "pre_vol20"), ("momentum", "momentum20"), ("beta", "beta_smh"))} | {"layer": round(float((feat["layer"] != "unavailable").mean()), 3)},
                "related_cones": rel, "parked": cfg["driver_lab"]["magnitude"]["parked"], "events": int(len(feat))}
         print("MAGNITUDE " + "; ".join(f"{k} {v.get('rating', '?').upper()} {v.get('why', '')}" for k, v in cond["sides"].items()) + f" | coverage {mag['coverage']} | related cones {rel}")
+    integration = []
+    if aux and tmodel and case and ((cfg["driver_lab"].get("timeline_model") or {}).get("cells") or {}).get("enabled"):
+        from crowd_data import day_cells as DC, timeline_model as TM4
+        T4 = TM4.settings(cfg)
+        smh_c = _rets(store, "SMH")
+        chain_ = DC.chain_table(lh, ex)
+        cone_ = DC.cone_medians(paths, cfg)
+        cellx = {t_: DC.extras(t_, frames[t_][0], cfg, root, smh_c, spill_.get(t_), chain_, cone_) for t_ in frames if t_ in aux}
+        blk_ = blocks_df if len(blocks_df) else None
+        q4 = TM4.run(cfg, frames, aux, objs, reg_df, names=T4["names"], blocks=blk_, mood=True, talk=True, use_cells=True, cellx=cellx)
+        base2_ = tmodel.get("quick2")
+        if base2_ and q4["rating"] != "red" and q4["log_loss"]["model"] >= base2_["log_loss"]["model"]:
+            q4["rating"], q4["why"] = "red", "does not beat trial 2 on the same rows (" + q4["why"] + ")"
+        tmodel["quick4"] = q4
+        if q4["rating"] != "red":
+            f4 = TM4.run(cfg, frames, aux, objs, reg_df, blocks=blk_, mood=True, talk=True, use_cells=True, cellx=cellx)
+            if f4["rating"] != "red" and tmodel.get("full2") and f4["log_loss"]["model"] >= tmodel["full2"]["log_loss"]["model"]:
+                f4["rating"], f4["why"] = "red", "does not beat trial 2 on the same rows (" + f4["why"] + ")"
+            tmodel["full4"] = f4
+        else:
+            tmodel["full4"] = {"rating": "red", "why": "quick test RED, full run parked (pre-registered)", "n_train": 0, "n_test": 0, "parked": True}
+        raw_, _bc = TM4.build_table(cfg, frames, aux, objs, reg_df, None, blk_, cellx)
+        if uni:
+            raw_ = raw_[raw_["ticker"].isin(UNI.shown(cfg))]
+        prep_ = TM4.prepare_cells(raw_, cfg)
+        inputs_ = set(TM4.OTHER) | set(TM4.MOOD) | set(TM4.TALK) | set(T4["mood"]["interactions"]) | {"good_p", "bad_p", "net_dose", "storm"} | \
+            set(c for c in prep_.columns if c in T4["cells"]["features"] or c.startswith("layer_") or c in T4["cells"]["interactions"])
+        integration = DC.audit(raw_, inputs_, cfg)
+        print("INTEGRATION " + "; ".join(f"{r_['factor']} {'linked' if r_['linked'] else 'NOT linked'} {r_['coverage']:.0%} {r_['rating'].upper()}" for r_ in integration))
     patterns = CH.pattern_table(objs, frames, cfg, EO.settings(cfg)["min_n_odds"]) if aux else []
     section_map = []
     if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
@@ -818,11 +848,12 @@ def cmd_event_objects(cfg, a):
         if tmodel:
             for k, name in (("quick", "Timeline model, quick test on NVDA/AMD/SMCI"), ("full", "Timeline model, all AI-race tickers"),
                             ("quick2", "Trial 2 (emotion layer), quick test on NVDA/AMD/SMCI"), ("full2", "Trial 2 (emotion layer), all AI-race tickers"),
-                            ("quick3", "Trial 3 (talk + analyst layer), quick test on NVDA/AMD/SMCI")):
+                            ("quick3", "Trial 3 (talk + analyst layer), quick test on NVDA/AMD/SMCI"),
+                            ("quick4", "Trial 4 (one unified cell table: every factor), quick test on NVDA/AMD/SMCI"), ("full4", "Trial 4 (one unified cell table), all AI-race tickers")):
                 if k not in tmodel:
                     continue
                 v = tmodel[k]
-                section_map.append({"section": {"quick": "8a", "full": "8b", "quick2": "9a", "full2": "9b", "quick3": "10g"}[k], "name": name + " (paper only, never default)", "rating": v["rating"],
+                section_map.append({"section": {"quick": "8a", "full": "8b", "quick2": "9a", "full2": "9b", "quick3": "10g", "quick4": "15a", "full4": "15b"}[k], "name": name + " (paper only, never default)", "rating": v["rating"],
                                     "why": f"{v['why']}. Test log loss {v.get('log_loss')}, confident-day hit rate {v.get('confident_hit_rate')} on {v.get('confident_days')} days",
                                     "numbers": {"n_train": v["n_train"], "n_test": v["n_test"]}})
         if tmodel and (cfg["driver_lab"].get("regime_blocks") or {}).get("enabled"):
@@ -971,16 +1002,30 @@ def cmd_event_objects(cfg, a):
             section_map.append({"section": "14c", "name": "Universe cut: only the AI tech complex is shown", "rating": "green",
                                 "why": f"{len(UNI.shown(cfg))} names shown; hidden from the page: {', '.join(hidden) if hidden else 'none'} (data and exam anchors kept)", "numbers": {"hidden": len(hidden)}})
         if gr:
-            ms_ = [m_ for m_ in gr["edges"] if m_.get("lags")]
+            has_ = lambda m_: bool(m_.get("lags")) or bool((m_.get("by_move_days") or {}).get("lags"))
+            ms_ = [m_ for m_ in gr["edges"] if has_(m_)]
+            gr_n = sum(1 for m_ in ms_ if m_.get("rating") == "green" or (m_.get("by_move_days") or {}).get("rating") == "green")
             section_map.append({"section": "14d", "name": f"Relationship graph v{gr['version']} (money, customer, supplier, investor, competitor edges)", "rating": "yellow",
-                                "why": f"{len(gr['edges'])} edges: {gr['counts']}; Oracle-Anthropic has no source and is unverified; Anthropic is a traded node, OpenAI and Nscale are non-traded", "numbers": gr["counts"]})
-            section_map.append({"section": "14e", "name": "Edge spillover measured from price history (direction, size, lag)", "rating": "green" if any(m_.get("rating") == "green" for m_ in ms_) else ("yellow" if ms_ else "red"),
-                                "why": f"{len(ms_)} of {len(gr['edges'])} edges have 8+ source events; {sum(1 for m_ in ms_ if m_.get('rating') == 'green')} have 30+ and a band excluding 50%", "numbers": {"measured": len(ms_)}})
+                                "why": f"{len(gr['edges'])} edges: {gr['counts']}; Oracle-Anthropic has no source and is unverified; Anthropic is a traded node (ANT, listed 2026-11-19), OpenAI and Nscale are non-traded", "numbers": gr["counts"]})
+            section_map.append({"section": "14e", "name": "Edge spillover measured from price history (direction, size, lag; reader-event days and any big-move day)", "rating": "green" if gr_n else ("yellow" if ms_ else "red"),
+                                "why": f"{len(ms_)} of {len(gr['edges'])} edges have 8+ source days; {gr_n} have 30+ and a band excluding 50%", "numbers": {"measured": len(ms_), "green": gr_n}})
             pf_ = gr["proof"]
-            section_map.append({"section": "14f", "name": "NVDA event spillover to MU, ORCL, AVGO (direction, %, lag, counts)", "rating": "yellow" if any(m_.get("lags") for m_ in pf_) else "red",
-                                "why": "; ".join(f"{m_['dst']}: " + (m_["why"] if m_.get("lags") else m_.get("why", "n/a")) for m_ in pf_), "numbers": {"edges": len(pf_)}})
+            def _pf(m_):
+                mv_ = m_.get("by_move_days") or {}
+                sd_ = (mv_.get("splits") or {}).get("source_sharp_drop") or {}
+                l0_ = next((l for l in (mv_.get("lags") or []) if l["lag"] == 0), {})
+                return (f"{m_['dst']}: " + (f"{mv_['n']} big-move days, lag 0 {l0_.get('median_pct_with_source')}% with the source, same direction {l0_.get('same_dir_share')} band {l0_.get('band')}, sign {mv_.get('sign')}; "
+                                            f"sharp drops n={sd_.get('n', 0)}" if mv_.get("lags") else (mv_.get("why") or m_.get("why") or "n/a")) + (" [thin history]" if m_.get("thin_history") else ""))
+            section_map.append({"section": "14f", "name": "NVDA event spillover to MU, ORCL, AVGO, ANT (direction, %, lag, counts, bands)", "rating": "yellow" if any(has_(m_) for m_ in pf_) else "red",
+                                "why": "; ".join(_pf(m_) for m_ in pf_), "numbers": {"edges": len(pf_)}})
             section_map.append({"section": "14g", "name": "Event propagation along the edges (latest big events)", "rating": "yellow" if gr["propagation"] else "red",
                                 "why": f"{len(gr['propagation'])} recent source events with linked-name moves shown on /events", "numbers": {"events": len(gr["propagation"])}})
+        if integration:
+            cnt_ = {c_: sum(1 for r_ in integration if r_["rating"] == c_) for c_ in ("green", "yellow", "red")}
+            section_map.append({"section": "15c", "name": "Integration audit: every factor in ONE ticker-day cell table, model reads only from it",
+                                "rating": "green" if cnt_["red"] == 0 else ("yellow" if cnt_["green"] + cnt_["yellow"] >= cnt_["red"] else "red"),
+                                "why": f"{len(integration)} factors: {cnt_['green']} green, {cnt_['yellow']} yellow, {cnt_['red']} red; {sum(1 for r_ in integration if r_['linked'])} linked into the cell model; reds are parked inputs or empty sources (table below)",
+                                "numbers": cnt_})
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
         section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
                             "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
@@ -993,7 +1038,7 @@ def cmd_event_objects(cfg, a):
     doc_out = ({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "story": story, "case_paths": case, "magnitude": mag, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards, "universe": uni, "graph": gr})
+                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "story": story, "case_paths": case, "magnitude": mag, "integration": integration, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards, "universe": uni, "graph": gr})
     hidden = UNI.hide_doc(doc_out, cfg) if uni else []
     doc_out["hidden_tickers"] = hidden
     (rep / "event_cards.json").write_text(json.dumps(doc_out, default=str))

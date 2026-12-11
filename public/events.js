@@ -396,6 +396,15 @@
       var SPL = { source_sharp_drop: "NVDA sharp drops (-3x normal or worse)", source_down: "NVDA down days", source_up: "NVDA up days", inside_regime_block: "inside a regime block", outside_regime_block: "outside regime blocks" };
       var ul0 = el("ul");
       g.proof.forEach(function (e) {
+        var mv = e.by_move_days;
+        if (mv && mv.lags) {
+          ul0.appendChild(el("li", null, e.dst + " on ALL big NVDA days (2x normal or more, event or not; " + mv.n + " days): sign " + (mv.sign || "unknown") + ", capture " + f(mv.capture_median) + "; vs SMH " + (mv.sign_vs_smh || "unknown") + "; lags " + mv.lags.map(function (l) { return l.median_pct_with_source == null ? "n/a" : (l.lag + ": " + l.median_pct_with_source + "%"); }).join(", ") + ". " + (mv.rating ? mv.rating.toUpperCase() + ": " : "") + (mv.why || "")));
+          Object.keys(SPL).forEach(function (k) {
+            var v = (mv.splits || {})[k]; if (!v) return;
+            var lg = (v.lags || []).map(function (l) { return l.median_pct_with_source == null ? "lag " + l.lag + " n/a" : "lag " + l.lag + " " + l.median_pct_with_source + "%"; }).join(", ");
+            ul0.appendChild(el("li", "ev-thin", "   " + e.dst + " after " + SPL[k] + " (" + v.n + " days" + (v.n < 30 ? ", thin" : "") + "): " + (v.sign || "too few days") + (v.capture_median != null ? ", capture " + v.capture_median : "") + " | " + lg));
+          });
+        } else if (mv && mv.why) ul0.appendChild(el("li", null, e.dst + " on big-move days: " + mv.why));
         if (e.thin_history) ul0.appendChild(el("li", null, e.dst + ": thin, only " + e.listed_sessions + " listed sessions of price history."));
         if (!e.splits) { if (e.why) ul0.appendChild(el("li", null, e.dst + ": " + e.why)); return; }
         ul0.appendChild(el("li", null, e.dst + ": sign " + (e.sign || "unknown") + "; versus the chip sector (SMH) instead of the market: " + (e.sign_vs_smh || "unknown") + "; lag 0 " + f(((e.lags_vs_smh || []).filter(function (l) { return l.lag === 0; })[0] || {}).median_pct_with_source) + "%."));
@@ -408,7 +417,9 @@
       box.appendChild(ul0);
     }
     var meas = g.edges.filter(function (e) { return e.lags; });
-    if (meas.length) { box.appendChild(el("h3", null, "Every edge with 8+ source events")); box.appendChild(edgeTable(meas)); }
+    var mvEdges = g.edges.filter(function (e) { return e.by_move_days && e.by_move_days.lags; }).map(function (e) { var m = e.by_move_days; return { src: e.src, dst: e.dst, type: e.type, status: e.status, n: m.n, lags: m.lags, capture_median: m.capture_median, rating: m.rating, why: m.why }; });
+    if (meas.length) { box.appendChild(el("h3", null, "Every edge with 8+ reader-event source days (strict)")); box.appendChild(edgeTable(meas)); }
+    if (mvEdges.length) { box.appendChild(el("h3", null, "Every edge with 8+ big-move source days (the source moved 2x normal or more, any cause)")); box.appendChild(edgeTable(mvEdges)); }
     var thin = g.edges.filter(function (e) { return !e.lags; });
     if (thin.length) { var d = el("details"); d.appendChild(el("summary", null, thin.length + " edges without enough events or prices")); var ul = el("ul"); thin.forEach(function (e) { ul.appendChild(el("li", null, e.src + " -> " + e.dst + " (" + e.type + ", " + e.status + "): " + (e.why || "") + (e.note ? " | " + e.note : ""))); }); d.appendChild(ul); box.appendChild(d); }
     if (g.propagation && g.propagation.length) {
@@ -417,6 +428,23 @@
       g.propagation.forEach(function (p) { ul3.appendChild(el("li", null, p.src + " " + p.day0 + " " + p.category.replace(/_/g, " ") + " (" + p.x0 + "x normal): " + p.targets.map(function (t) { return t.dst + " " + f(t.day0_pct) + " / " + f(t.day1_pct) + " (" + t.type + ", " + t.status + ")"; }).join("; "))); });
       box.appendChild(ul3);
     }
+  }
+
+  function renderIntegration(rows) {
+    var box = $("integration");
+    box.textContent = "";
+    if (!rows || !rows.length) return;
+    box.appendChild(el("h2", null, "No silos: every factor in one ticker-day table"));
+    box.appendChild(el("p", "ev-thin", "Each row is one factor. 'Linked' = it is an input of the one cell model (trial 4), which reads only from the one ticker-day table. Coverage = share of AI-race ticker-days where the factor is known. Red rows are parked inputs or sources that are still empty, with the reason."));
+    var t = el("table", "ev-cells"), hr = el("tr");
+    ["Factor", "Linked in the cell model", "Coverage", "Source", "Colour", "Join made, or why parked"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    t.appendChild(hr);
+    rows.forEach(function (r) {
+      var tr = el("tr");
+      [r.factor, r.linked ? "yes" : "no", Math.round(r.coverage * 100) + "%", r.source, r.rating.toUpperCase(), r.join].forEach(function (x, i) { tr.appendChild(el("td", i === 2 ? "n" : null, String(x))); });
+      t.appendChild(tr);
+    });
+    box.appendChild(t);
   }
 
   function renderPatterns(rows) {
@@ -673,6 +701,7 @@
       renderMagnitude(doc.magnitude);
       renderGraph(doc.graph);
       renderUniverse(doc.universe, doc.hidden_tickers);
+      renderIntegration(doc.integration);
       renderHeatmap(doc.charts || {});
       renderModel(doc.timeline_model);
       var box = $("cards");

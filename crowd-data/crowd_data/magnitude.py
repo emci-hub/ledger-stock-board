@@ -61,6 +61,22 @@ def shares_at(root: Path, t: str, day) -> float | None:
     return float(same["val"].astype(float).sum())
 
 
+def shares_series(root: Path, t: str, dates) -> pd.Series:
+    """Point-in-time cover-page share count for each date (latest fact FILED on or before it); NaN before the first filing or without a file."""
+    p = shares_path(root, t)
+    idx = pd.DatetimeIndex(dates)
+    if not p.exists():
+        return pd.Series(np.nan, index=idx)
+    f = pd.DataFrame(json.loads(p.read_text()).get("facts") or [])
+    if f.empty:
+        return pd.Series(np.nan, index=idx)
+    f["filed"] = pd.to_datetime(f["filed"], errors="coerce")
+    f["val"] = f["val"].astype(float)
+    g = f.dropna(subset=["filed"]).groupby(["filed", "end"], as_index=False)["val"].sum().sort_values(["filed", "end"]).drop_duplicates("filed", keep="last")
+    m = pd.merge_asof(pd.DataFrame({"date": idx}), g[["filed", "val"]], left_on="date", right_on="filed", direction="backward")
+    return pd.Series(m["val"].to_numpy(), index=idx)
+
+
 # ---- per-event features ---------------------------------------------------------------------------------------------------------
 def beta_to(abn_stock: np.ndarray, smh: np.ndarray, i: int, days: int, min_days: int) -> float:
     a, b = abn_stock[max(0, i - days):i], smh[max(0, i - days):i]

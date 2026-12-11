@@ -12,3 +12,6 @@ date,ticker,kind,detail,status,source_url,retrieved_on
 2027-01-05,ANT,lockup,Third release: up to 303M shares,reported,https://fourweekmba.com/ai-lock-up-expiry-explained-anthropics-4-dates-worth-117b/,2026-12-11
 2027-01-19,ANT,lockup,Fourth release: up to 353M shares,reported,https://fourweekmba.com/ai-lock-up-expiry-explained-anthropics-4-dates-worth-117b/,2026-12-11
 2027-02-02,ANT,lockup,Fifth release: up to 353M shares,reported,https://fourweekmba.com/ai-lock-up-expiry-explained-anthropics-4-dates-worth-117b/,2026-12-11
+2025-07-02,JNPR,acquired,HPE closed the Juniper acquisition (JNPR stops trading),verified,https://www.hpe.com/us/en/newsroom/press-release/2025/07/hewlett-packard-enterprise-closes-acquisition-of-juniper-networks-to-offer-industry-leading-comprehensive-cloud-native-ai-driven-portfolio.html,2026-12-11
+2026-04-17,PSTG,ticker_change,Pure Storage (now Everpure) trades as P on NYSE (press release: expected start),verified,https://www.nasdaq.com/press-release/everpure-change-ticker-symbol-p-2026-04-07,2026-12-11
+2026-10-05,QRVO,merger_close,Skyworks completes the Qorvo combination (SWKS survives),reported,https://www.morningstar.com/news/globe-newswire/9839525/skyworks-completes-combination-with-qorvo,2026-12-11

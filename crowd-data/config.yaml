@@ -964,6 +964,7 @@ driver_lab:
       chain_horizon_sessions: 60  # a legal-ladder or leader-exit step stays 'recent' this many sessions
       cone_hold_sessions: 5       # an event's cone median (similar CLOSED cases, same pool/tier/era, other companies) is carried this many sessions
       features: [log_mcap, size_missing, prevol20, momentum20, beta_smh, founder_led, spill, chain_step, chain_recent, cone_p50_d5, cone_missing]
+      small_usd_b: 10             # size flag for bad_x_small = market cap under $10B (same cut as the magnitude layer)
       layer_dummies: true         # one 0/1 column per AI Complex Map layer (unmapped = all zero)
       interactions: [net_x_prevol, bad_x_small, spill_x_fear]   # dose x jumpiness, poison x small-cap, spillover x fear percentile
       parked_inputs: {valuation: "needs trailing-12-month XBRL", positioning: "no free source", crowd_analyst_sentiment: "Finnhub key / forward-only collectors", signal_vs_options: "an OUTPUT of the cell odds and implied move; feeding it back would double count"}
@@ -1099,7 +1100,7 @@ driver_lab:
     corrections_file: calendars/universe_corrections.csv
     audit_report: reports/universe_audit.json
     sec_exchange_url: https://www.sec.gov/files/company_tickers_exchange.json   # one call: ticker, exchange, CIK, name for every SEC-listed ticker
-    audit_new_names: [ANT, CBRS, CRWV, NBIS, SPCX]   # submissions checked for the first filing dates (IPO anchors), ~5 calls
+    audit_new_names: [ANT, CBRS, CRWV, NBIS, SPCX, SWKS, HPE]   # submissions checked for the first filing dates (IPO anchors), ~5 calls
     rule: "every background fact carries a live source and a date, or is marked unverified; unverified facts feed nothing"
   graph:                          # relationship graph (emci 2026-12-11). Version frozen before any measurement; a change = a new version number
     enabled: false                # dial
@@ -1116,6 +1117,7 @@ driver_lab:
     sector_benchmark: SMH         # Amendment 2: follower moves are measured vs SPY (primary) AND vs SMH (sector-adjusted) so ordinary co-movement is not counted as spillover
     splits: [direction, regime]   # Amendment 2: per edge, source DOWN vs UP events, and events inside vs outside a regime block (COVID, rate shock, tariff war)
     sharp_drop_x: -3.0            # a 'sharp drop' = source Day 0 move <= -3x normal (the NVDA-crash sample)
+    move_days: {enabled: true, min_abs_x: 2.0, start: "2022-11-30"}   # Amendment 4: second source set = ANY day the source moved >= 2x its own normal vs the market (reader event or not); the reader-event set stays as the strict one
     thin_sessions: 60             # a follower with fewer than 60 listed sessions (e.g. ANT, listed 2026-11-19) is marked thin
     spill:                        # Amendment 2: spillover dose per follower-day = source dose x edge capture x decay (display layer on the heatmap, NOT a model input)
       enabled: true

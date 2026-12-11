@@ -58,6 +58,7 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     dl["magnitude"]["enabled"] = True
     dl["universe"].update({"enabled": True, "core": ["AAA", "BBB"], "show_layer_map": False})
     dl["graph"]["enabled"] = True
+    dl["timeline_model"]["cells"]["enabled"] = True
     dl["graph"]["min_abs_x0"] = 0.5
     dl["graph"]["edges"] = dl["graph"]["edges"] + [{"src": "AAA", "dst": "BBB", "type": "customer", "status": "verified", "note": "t"}]
     dl["magnitude"]["min_group"] = 3
@@ -90,3 +91,8 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     assert any(e["src"] == "AAA" and e.get("lags") for e in gr["edges"])
     assert {"14a", "14b", "14c", "14d", "14e", "14f", "14g"} <= {m["section"] for m in doc["map"]}
     assert doc["universe"]["corrections"] and doc["hidden_tickers"] == []
+    assert len(doc["integration"]) >= 20 and any(r["linked"] for r in doc["integration"])
+    assert "quick4" in doc["timeline_model"] and {"15a", "15b", "15c"} <= {m["section"] for m in doc["map"]}
+    by = {r["factor"]: r for r in doc["integration"]}
+    assert by["Valuation (P/S, P/E)"]["rating"] == "red" and not by["Signal vs options"]["linked"]
+    assert by["Company size (market cap)"]["linked"] and by["Jumpiness (pre-event volatility)"]["linked"]

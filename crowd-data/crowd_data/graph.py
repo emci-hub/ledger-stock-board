@@ -77,23 +77,15 @@ def _summ(rows: list[dict], lags: list[int], min_n: int, key: str) -> dict:
     return {"n": len(rows), "lags": out, "sign": sign, "capture_median": round(float(np.median(caps)), 2) if len(caps) >= min_n else None}
 
 
-def measure_edge(e: dict, objs: pd.DataFrame, frames: dict, cfg: dict, smh: pd.Series | None = None, block_days: set | None = None) -> dict:
-    """Source events = src's AI-race event days with |x0| >= min_abs_x0 (one per day). Follower's move at each lag vs SPY (primary) and vs SMH, in % WITH the
-    source's direction (so a rival that rises when the source falls shows negative), same-direction share with a Wilson band, capture = median(x_dst / x_src) at
-    lag 0. Splits: source down vs up, inside vs outside a regime block. Event-day windows only. Followers with a short listed history are marked thin."""
-    S = settings(cfg)
-    base = {"src": e["src"], "dst": e["dst"], "type": e["type"], "status": e["status"], "note": e.get("note"), "source": e.get("source")}
-    if e["src"] not in frames or e["dst"] not in frames:
-        return {**base, "n": 0, "why": "no price series for " + (e["src"] if e["src"] not in frames else e["dst"]) + " (non-traded or not downloaded yet)"}
-    ev = objs[(objs["ticker"] == e["src"]) & (objs["era"] == "ai_race") & objs["x0"].notna() & (objs["x0"].abs() >= S["min_abs_x0"])].drop_duplicates("day0")
-    dd, bd = frames[e["dst"]]
+def _pack(sources: list[tuple], dd: pd.DataFrame, bd: float, smh: pd.Series | None, S: dict, block_days: set | None) -> dict:
+    """sources = [(day0, x0)]. Follower lags vs SPY and SMH, same-direction share with bands, capture, splits (down / sharp drop / up, inside / outside regime block)."""
     dpos = {pd.Timestamp(d): i for i, d in enumerate(dd["date"])}
     a_dst = dd["abn"].to_numpy(dtype="float64")
     ret = dd["ret"].to_numpy(dtype="float64")
     sm = dd["date"].map(smh).to_numpy(dtype="float64") if smh is not None else np.full(len(dd), np.nan)
     rows = []
-    for r in ev.itertuples():
-        i0 = dpos.get(pd.Timestamp(r.day0))
+    for day0, x0 in sources:
+        i0 = dpos.get(pd.Timestamp(day0))
         if i0 is None:
             continue
         lag = {}
@@ -102,12 +94,10 @@ def measure_edge(e: dict, objs: pd.DataFrame, frames: dict, cfg: dict, smh: pd.S
             if 0 <= j < len(a_dst) and np.isfinite(a_dst[j]):
                 lag[k] = (float(a_dst[j]), float(ret[j] - sm[j]) if np.isfinite(sm[j]) and np.isfinite(ret[j]) else np.nan, float(a_dst[j]) / bd if bd and bd > 0 else np.nan)
         if 0 in lag:
-            rows.append({"x0": float(r.x0), "lag": lag, "day0": pd.Timestamp(r.day0)})
+            rows.append({"x0": float(x0), "lag": lag, "day0": pd.Timestamp(day0)})
     n, mn = len(rows), S["min_events"]
-    thin = len(dd) < S["thin_sessions"]
-    row = {**base, "n": n, "thin_history": bool(thin), "listed_sessions": int(len(dd))}
     if n < mn:
-        return {**row, "why": f"too few source events ({n}; need {mn})" + (f"; {e['dst']} has only {len(dd)} sessions of history" if thin else "")}
+        return {"n": n, "why": f"too few source events ({n}; need {mn})"}
     main = _summ(rows, S["lags"], mn, "spy")
     sect = _summ(rows, S["lags"], mn, "smh")
     l0 = next(x for x in main["lags"] if x["lag"] == 0)
@@ -120,9 +110,43 @@ def measure_edge(e: dict, objs: pd.DataFrame, frames: dict, cfg: dict, smh: pd.S
     if "regime" in S["splits"] and block_days is not None:
         splits["inside_regime_block"] = _summ([r for r in rows if r["day0"] in block_days], S["lags"], mn, "spy")
         splits["outside_regime_block"] = _summ([r for r in rows if r["day0"] not in block_days], S["lags"], mn, "spy")
-    rating = "green" if n >= S["green_events"] and sig and not thin else "yellow"
-    return {**row, "lags": main["lags"], "lags_vs_smh": sect["lags"], "sign": main["sign"], "sign_vs_smh": sect["sign"], "capture_median": main["capture_median"],
-            "splits": splits, "rating": rating, "why": f"{n} source events; same-direction share at lag 0 {l0.get('same_dir_share')} band {l0.get('band')}" + ("" if sig else " (band includes 50%)") + (" [thin history]" if thin else "")}
+    return {"n": n, "lags": main["lags"], "lags_vs_smh": sect["lags"], "sign": main["sign"], "sign_vs_smh": sect["sign"], "capture_median": main["capture_median"],
+            "splits": splits, "sig": sig, "same_dir_lag0": l0.get("same_dir_share"), "band_lag0": l0.get("band")}
+
+
+def move_sources(src: str, frames: dict, S: dict) -> list[tuple]:
+    """Amendment 4: every AI-race-era day the source moved >= min_abs_x of its own normal vs the market, reader event or not."""
+    d, b = frames[src]
+    M = S["move_days"]
+    if not b or b <= 0:
+        return []
+    x = d["abn"].to_numpy(dtype="float64") / b
+    ok = np.isfinite(x) & (np.abs(x) >= M["min_abs_x"]) & (pd.to_datetime(d["date"]).to_numpy() >= np.datetime64(M["start"]))
+    return [(pd.Timestamp(dt), float(v)) for dt, v in zip(d["date"][ok], x[ok])]
+
+
+def measure_edge(e: dict, objs: pd.DataFrame, frames: dict, cfg: dict, smh: pd.Series | None = None, block_days: set | None = None) -> dict:
+    """Two source sets per edge: (1) the source's reader-event days with |x0| >= min_abs_x0 (strict), (2) any day it moved >= 2x normal (Amendment 4).
+    Follower measured vs SPY (primary) and vs SMH, in % WITH the source's direction (a rival that rises when the source falls shows negative), same-direction
+    share with a Wilson band, capture = median(x_dst / x_src) at lag 0, splits down / sharp drop / up and inside / outside a regime block. Thin histories marked."""
+    S = settings(cfg)
+    base = {"src": e["src"], "dst": e["dst"], "type": e["type"], "status": e["status"], "note": e.get("note"), "source": e.get("source")}
+    if e["src"] not in frames or e["dst"] not in frames:
+        return {**base, "n": 0, "why": "no price series for " + (e["src"] if e["src"] not in frames else e["dst"]) + " (non-traded or not downloaded yet)"}
+    dd, bd = frames[e["dst"]]
+    thin = len(dd) < S["thin_sessions"]
+    ev = objs[(objs["ticker"] == e["src"]) & (objs["era"] == "ai_race") & objs["x0"].notna() & (objs["x0"].abs() >= S["min_abs_x0"])].drop_duplicates("day0")
+    strict = _pack([(r.day0, r.x0) for r in ev.itertuples()], dd, bd, smh, S, block_days)
+    moves = _pack(move_sources(e["src"], frames, S), dd, bd, smh, S, block_days) if S["move_days"]["enabled"] else {"n": 0, "why": "off"}
+    row = {**base, "n": strict["n"], "thin_history": bool(thin), "listed_sessions": int(len(dd)), "by_move_days": moves}
+    rate = lambda r: "green" if r.get("lags") and r["n"] >= S["green_events"] and r["sig"] and not thin else "yellow"
+    if moves.get("lags"):
+        moves["rating"] = rate(moves)
+        moves["why"] = f"{moves['n']} big-move days; same-direction share at lag 0 {moves['same_dir_lag0']} band {moves['band_lag0']}" + ("" if moves["sig"] else " (band includes 50%)") + (" [thin history]" if thin else "")
+    if not strict.get("lags"):
+        return {**row, "why": strict["why"] + (f"; {e['dst']} has only {len(dd)} sessions of history" if thin else "") + (f". Big-move days: {moves['n']}" if moves.get("n") else "")}
+    return {**row, **{k: strict[k] for k in ("lags", "lags_vs_smh", "sign", "sign_vs_smh", "capture_median", "splits")}, "rating": rate(strict),
+            "why": f"{strict['n']} source events; same-direction share at lag 0 {strict['same_dir_lag0']} band {strict['band_lag0']}" + ("" if strict["sig"] else " (band includes 50%)") + (" [thin history]" if thin else "")}
 
 
 def spill_series(objs: pd.DataFrame, frames: dict, measured: list[dict], cfg: dict) -> dict[str, pd.Series]:
@@ -135,7 +159,9 @@ def spill_series(objs: pd.DataFrame, frames: dict, measured: list[dict], cfg: di
         return out
     ev_by = {t: g for t, g in objs[objs["era"] == "ai_race"].groupby("ticker")}
     for m in measured:
-        if not m.get("lags") or m["status"] not in USED or m.get("capture_median") is None or m["n"] < P["min_events"]:
+        mv = m.get("by_move_days") or {}
+        cap = m.get("capture_median") if m.get("lags") else mv.get("capture_median")
+        if m["status"] not in USED or cap is None or (m["n"] if m.get("lags") else mv.get("n", 0)) < P["min_events"]:
             continue
         g = ev_by.get(m["src"])
         if g is None or m["dst"] not in frames:
@@ -153,7 +179,7 @@ def spill_series(objs: pd.DataFrame, frames: dict, measured: list[dict], cfg: di
             tau = P["decay_days"]["positive"] if dose > 0 else P["decay_days"]["negative"]
             for k in range(0, P["horizon_days"] + 1):
                 if i0 + k < len(dates):
-                    acc.iloc[i0 + k] += dose * m["capture_median"] * float(np.exp(-k / tau))
+                    acc.iloc[i0 + k] += dose * cap * float(np.exp(-k / tau))
         out[m["dst"]] = acc
     return {t: s.clip(-P["cap"], P["cap"]) for t, s in out.items()}
 
@@ -163,10 +189,11 @@ def propagation_latest(objs: pd.DataFrame, frames: dict, edges: list[dict], cfg:
     S = settings(cfg)
     out = []
     ev = objs[(objs["era"] == "ai_race") & objs["x0"].notna() & (objs["x0"].abs() >= S["min_abs_x0"])].sort_values("day0")
-    last = pd.Timestamp(ev["day0"].max()) if len(ev) else None
-    if last is None:
+    srcs = {e["src"] for e in edges}
+    ev = ev[ev["ticker"].isin(srcs)]
+    if ev.empty:
         return out
-    for r in ev[pd.to_datetime(ev["day0"]) >= last - pd.Timedelta(days=days)].drop_duplicates(["ticker", "day0"]).itertuples():
+    for r in ev.drop_duplicates(["ticker", "day0"]).tail(12).itertuples():
         tg = []
         for e in edges:
             if e["src"] != r.ticker or e["dst"] not in frames:

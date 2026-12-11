@@ -105,3 +105,31 @@ def test_audit_sec_reports_missing_names():
     out = UNI.audit_sec(cfg, lambda u: raw if "exchange" in u else sub, ["AAA", "ZZZ"], "now")
     assert out["tickers"]["AAA"]["exchange"] == "Nasdaq" and out["tickers"]["ZZZ"]["in_sec_list"] is False
     assert out["new_names"]["AAA"]["first_424b4"] == "2026-11-19" and out["new_names"]["ZZZ"]["status"].startswith("not in")
+
+
+def test_big_move_days_are_a_second_source_set():
+    fr, d, src = _frames()
+    cfg = _cfg()
+    cfg["driver_lab"]["graph"]["move_days"].update({"min_abs_x": 1.5, "start": "2023-01-01"})
+    cfg["driver_lab"]["graph"]["sharp_drop_x"] = -2.0
+    m = GR.measure_edge({"src": "S", "dst": "D", "type": "customer", "status": "verified"}, _objs(d, src, k=3), fr, cfg, None, set(d[:100]))
+    assert "lags" not in m and m["by_move_days"]["n"] >= 30                    # only 3 reader events, but many big-move days
+    mv = m["by_move_days"]
+    assert mv["sign"].startswith("positive") and mv["rating"] == "green" and mv["splits"]["source_sharp_drop"]["n"] >= 8
+    assert mv["splits"]["inside_regime_block"]["n"] > 0
+
+
+def test_spill_falls_back_to_move_day_capture():
+    fr, d, src = _frames()
+    cfg = _cfg()
+    cfg["driver_lab"]["graph"]["move_days"].update({"min_abs_x": 1.5, "start": "2023-01-01"})
+    m = GR.measure_edge({"src": "S", "dst": "D", "type": "customer", "status": "verified"}, _objs(d, src, k=3), fr, cfg)
+    assert "D" in GR.spill_series(_objs(d, src, k=30), fr, [m], cfg)
+
+
+def test_propagation_lists_latest_events_even_when_old():
+    fr, d, src = _frames()
+    cfg = _cfg()
+    o = _objs(d, src, k=20).assign(category="X")
+    out = GR.propagation_latest(o, fr, [{"src": "S", "dst": "D", "type": "customer", "status": "verified"}], cfg)
+    assert out and out[0]["targets"][0]["dst"] == "D"

@@ -164,6 +164,11 @@ filings:
   submissions_url: "https://data.sec.gov/submissions/CIK{cik}.json"
   max_per_second: 5               # SEC's limit is 10/second; stay well under
   timeout_seconds: 30
+  predecessor_ciks:               # older filings filed under an earlier CIK (fetched too, merged, de-duplicated)
+    XOM: [34088]                  # ExxonMobil redomiciled in 2026; SEC's ticker map now points at the new entity,
+                                  #   whose history starts 2026. 34088 = Exxon Mobil Corp's long-standing CIK.
+    MRVL: [1058057]               # Marvell Technology Group Ltd (filed to 2021) before the 2021 Delaware redomicile
+  history_warn_after: "2020-01-01"  # a ticker whose oldest filing is after this is reported as a data gap
 
 # ---- Chunk 1f: training scaffold. No result from this is a claim until Phase 2's gate. ----
 strategies:
@@ -440,3 +445,596 @@ signals:
     token_env: CROWD_SIGNAL_SYNC_TOKEN    # read from the environment, never stored
     timeout_seconds: 60
     failure_reason_max_chars: 300   # a failed daily run's note on /signals is cut to this length
+
+# ---- "What's driving it" Driver Lab, Step 0 mini test (emci master prompt 2026-12-10). Descriptive only:
+# no pass/fail, no trading rule, no model, does not count toward any trial limit. python crowd-data/mini_regime_test.py
+driver_lab:
+  regimes:                        # QUIET vs EVENT tags (Appendix C), only from what was known that morning
+    macro_calendar: calendars/macro_us.csv   # in the repo: public Fed/BLS dates, source per row
+    scheduled_window: [-5, 3]     # trading days around earnings, FOMC, CPI, jobs (the spec's window)
+    tight_macro_window: [0, 0]    # comparison only: macro = the release day itself (earnings keep the spec window)
+    unscheduled_days: 10          # trading days after an 8-K known that morning (accepted before the open)
+    market_open_et: "09:30"
+    eightk_items: ["1.01", "1.02", "1.05", "2.01", "2.05", "2.06", "3.01", "4.01", "4.02", "5.02", "8.01"]
+    earnings_proxy_days: 3        # filings without item codes: an 8-K this close to a report = the earnings 8-K, not news
+  mini_test:
+    enabled: false                # dial (default off)
+    ai_core: [NVDA, AMD, MSFT, MU, AVGO]
+    control: [JPM, XOM]
+    benchmark: [SPY, QQQ, SMH]
+    start: "2020-01-01"
+    end: "2025-11-30"
+    move_days: 10                 # "10-day move" = |close 10 trading days later / close - 1|
+    rv_days: 20                   # IV vs realised: ATM ~30-day IV minus realised vol of the NEXT this-many days
+    iv_target_dte: 30
+    spread_dte: [30, 45]          # option spread: ATM call+put of an expiry in this DTE window, % of mid
+    big_move_x: 2.0               # a QUIET day moving more than this x the ticker's median |move| = UNEXPLAINED
+    extrapolate_names: 70         # full version: about this many names (v3 core + control + benchmarks)
+  decay:                          # event decay curves (emci 2026-12-10): how hard each event type hits and how long
+    window: [-5, 20]              #   until the stock behaves like a QUIET day again. Descriptive, not a trial.
+    baseline_skip: [-10, -6]      # IV baseline = average ATM IV over these days before day 0
+    normal_ratio: 1.2             # "back to normal" = |abnormal move| <= this x the ticker's median QUIET-day move...
+    normal_run: 3                 #   ...for this many days in a row (on the average curve)
+    iv_normal: 1.05               # IV back to normal = IV / pre-event IV within this factor (up or down)
+    min_events: 5                 # event types with fewer events: listed, curve not drawn
+    eightk_types:                 # 8-K item -> event type (the first match wins, in this order)
+      "4.02": RESTATEMENT
+      "1.05": CYBER_INCIDENT
+      "5.02": LEADER_CHANGE
+      "2.01": ACQUISITION_DONE
+      "1.01": DEAL_SIGNED
+      "2.05": RESTRUCTURING
+      "2.06": IMPAIRMENT
+      "8.01": COMPANY_NEWS
+      "7.01": COMPANY_NEWS
+    late_filing_forms: ["NT 10-Q", "NT 10-K", "NT 10-Q/A", "NT 10-K/A"]
+    fold_202_into_earnings: false # dial: an 8-K with item 2.02 within earnings_fallback.match_days of a stored report
+                                  #   date is the earnings release itself (folded into EARNINGS, not also COMPANY_NEWS)
+    macro_types: [CPI, JOBS, FOMC]
+    chunk_fallback: [0, 3]
+    baseline_days: 20             # full cycle: pre-event baseline = 20 days ending before the window; post = 20 days after the fade
+    severity:                     # signed severity -3..+3, rules only, known at the Day-0 open (never from the move)
+      earnings_big_surprise_pct: 10   # EPS beat/miss vs estimate: >= this % = +/-2, smaller = +/-1, none = 0
+      by_type:                    # 8-K item / form -> severity. 0 = direction unknown from the filing type alone
+        RESTATEMENT: -3           #   4.02 non-reliance on past financials (fraud-type bad)
+        LATE_FILING: -2           #   NT 10-Q / NT 10-K
+        CYBER_INCIDENT: -2        #   1.05
+        IMPAIRMENT: -2            #   2.06
+        RESTRUCTURING: -1         #   2.05 exit / layoff costs
+        LEADER_CHANGE: 0          #   5.02 covers exits AND appointments: unsigned without the text
+        DEAL_SIGNED: 0            #   1.01
+        ACQUISITION_DONE: 0       #   2.01
+        COMPANY_NEWS: 0           #   7.01 / 8.01: needs the filing text (keyword layer, next step)
+        CPI: 0
+        JOBS: 0
+        FOMC: 0        # chunk view: window for event types with too few events to measure their decay
+    stack_days: 3                 # stacking (emci 2026-12-10): company events whose Day 0s are within this many
+    stack_move_days: 3            #   trading days form one stack; its move = sum of moves vs SPY from the first
+                                  #   Day 0 to the last Day 0 + stack_move_days - 1, in "x normal" units
+  # ---- Part 7 step 1 (emci go 2026-12-10 13:07Z): classifier, filing-text severity, frozen windows. All dials off.
+  corpus:                         # emci 19:23Z: keep every pulled filing locally; exams score from disk, only new filings pull
+    enabled: false                # dial: `driver_lab.py corpus-check [--fix]` and `corpus-labels` (needs filing_text.cache_text on)
+    min_chars: 200                # cached text under this = flagged "thin" (kept); zero chars = empty pull (removed by --fix)
+                                  # --fix removes ONLY corrupt / empty cache files and exact duplicate label rows; borderline
+                                  #   and disagreed rows are never removed: flagged + tiered (contested / borderline / clear)
+  ai_race:                        # emci 19:27Z: exam 8 specialises on AI-race tech first, branch out to general large caps later
+    enabled: false                # dial: exam sheets on these names skip the locked holdout days (filing-ai-sheet --holdout = final test only)
+    holdout_share: 0.30           # share of AI-race filing days locked away for the final pre-paper reader test
+    holdout_seed: 20261210        # fixed: the split never moves (seeded hash of ticker + day)
+    scope_label: "validated AI-race regime only (until the branch-out exam on general large caps passes)"
+    # Universe frozen 19:3xZ 2026-12-10 BEFORE reading any of their filing text: AI compute, semis + equipment, networking,
+    # servers/storage, AI power, hyperscalers/AI software, AI miners/neoclouds. Names with no 8-Ks (foreign filers) drop out.
+    tickers: [NVDA, AMD, AVGO, MU, MRVL, INTC, QCOM, AMAT, LRCX, KLAC, TXN, ADI, MCHP, "ON", NXPI, MPWR, TER, ENTG, WDC, STX,
+              SNPS, CDNS, ANET, CSCO, CIEN, COHR, LITE, CRDO, ALAB, DELL, HPE, SMCI, PSTG, NTAP, VRT, ETN, GEV, CEG, VST,
+              TLN, MSFT, GOOGL, AMZN, META, ORCL, IBM, CRM, NOW, PLTR, ADBE, SNOW, APP, TSLA, CRWV, CORZ, IREN]
+    # Exam 9 refill (emci card 03:40Z 2026-12-11, EXAM9-design Amendment 2): frozen BEFORE any of their days were read.
+    # Rule: US-listed AI-race supply-chain names in the 12 layers, not already above, not AMD/MU/NVDA, not in the 25
+    # reserved branch-out names (overlap is dropped at run time and logged), no 8-Ks (foreign filers) = drop out.
+    use_ext: false                # dial: the AI-race universe (sheets, holdout, layers) also takes tickers_ext
+    reserved_branch_out: []       # the 25 Amendment-2 branch-out names (set on the PC); never in a home-exam sheet
+    tickers_ext: [RMBS, LSCC, GFS, QRVO, SWKS, MTSI, CRUS, SLAB, ALGM, SITM, SNDK, ONTO, FORM, MKSI, ACLS, UCTT, ICHR, AEIS, KLIC, AMKR, FN, AAOI, JNPR, JBL, FLEX, SANM, CLS, NRG, PWR, EME, HUBB, NVT, MOD, POWL, OKLO, BE, EQIX, DLR, APLD, CIFR, WULF, HUT, NBIS, NET, DDOG, MDB, AI, PATH, SOUN, DOCN]
+  filing_text:                    # python crowd-data/driver_lab.py text  (runs on the PC: needs SEC_USER_AGENT)
+    enabled: false                # dial: fetch 8-K text and store ONLY keyword hits + severity (never the text)
+    use_severity: false           # dial: event severity of a scored 8-K = its keyword severity (else by_type above)
+    start: "2020-01-01"
+    end: "2025-11-30"
+    items: ["1.01", "1.02", "1.05", "2.01", "2.02", "2.05", "2.06", "3.01", "4.01", "4.02", "5.02", "7.01", "8.01"]
+    max_docs: 4                   # primary document + exhibits (.htm/.txt) per filing, smallest names first
+    max_doc_bytes: 1500000        # bigger documents (contracts, full reports) are skipped and counted
+    archive_index_url: "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/index.json"
+    # Keyword rules: a filing's severity = the hit with the largest |severity| (a tie goes to the NEGATIVE side).
+    # any = phrases (case-insensitive, whole words); with_any = a second list that must ALSO appear; items = only
+    # for filings carrying one of these 8-K items. driver = optional driver hint (D4 fear, D5 deal, D6 catalyst).
+    # Known limit: no negation handling ("no going concern doubt" still hits). No hit = severity null, not 0.
+    # PC run 2026-12-10: 110 filings scored -3 from boilerplate ("bankruptcy" default clauses in credit agreements,
+    # "Amended and Restated" bylaws, clawback "fraud"). Fixes: ignore_phrases are removed before scoring; a hit right
+    # after a negation word is dropped; skip_items keeps a rule off agreement / bylaw filings; restatement only on 4.02,
+    # bankruptcy only on 1.03. Changing rules changes rules_id, so every filing is re-scored (never silently).
+    ignore_phrases: ["amended and restated", "restated certificate", "restated bylaws", "restated articles",
+                     "restated charter", "event of default", "events of default", "clawback", "recovery of erroneously awarded",
+                     "in the event of bankruptcy", "bankruptcy or insolvency", "insolvency or bankruptcy",
+                     "forward-looking statements", "risk factors"]
+    negation_words: ["no", "not", "without", "neither", "nor", "none", "never"]
+    negation_chars: 30            # a negation word this close BEFORE the hit cancels it
+    rules:
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["non-reliance", "should no longer be relied upon"]}   # run 2: "non-reliance" is also contract wording
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["restatement", "restate"]}
+      - {severity: -3, driver: D4, items: ["1.03"], any: ["chapter 11", "bankruptcy"]}
+      - {severity: -3, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "substantial doubt about our ability to continue as a going concern"], with_any: ["alleged", "allegations", "charged", "charges", "indictment", "investigation", "complaint", "subpoena", "wells notice", "going concern"]}
+      - {severity: -3, driver: D4, items: ["4.01"], any: ["dismissed"], with_any: ["independent registered public accounting firm", "auditor"]}
+      - {severity: -2, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], any: ["recall", "data breach", "cybersecurity incident", "class action", "export control", "export controls", "export restrictions", "investigation by"]}
+      - {severity: -2, any: ["lowers guidance", "lowered guidance", "reduces guidance", "below expectations", "withdraws guidance", "withdrew guidance"]}
+      - {severity: -2, driver: D5, any: ["terminated the merger", "termination of the merger", "merger agreement was terminated", "terminate the merger agreement"]}
+      - {severity: -2, driver: D4, items: ["5.02"], any: ["chief executive officer", "ceo"], with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "will depart", "departure", "terminated", "leave of absence"]}
+      - {severity: -1, driver: D4, items: ["5.02"], any: ["resign", "resigned", "resignation", "retire", "retirement", "departure"]}
+      - {severity: -1, skip_items: ["1.01", "1.02", "2.03", "5.03"], any: ["layoff", "layoffs", "workforce reduction", "reduction in force"]}
+      - {severity: 1, items: ["5.02"], any: ["appointed", "appointment of", "elected"]}
+      - {severity: 1, skip_items: ["1.01", "2.03", "5.03"], any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}
+      - {severity: 2, any: ["raises guidance", "raised guidance", "raising its outlook", "raises outlook", "record revenue", "record quarterly revenue"]}
+      - {severity: 2, driver: D6, any: ["awarded a contract", "contract award", "added to the s&p 500", "join the s&p 500", "to join the s&p 500"]}
+      - {severity: 3, driver: D6, any: ["fda approval", "approved by the fda", "fda approves", "breakthrough therapy"]}
+      - {severity: 3, driver: D5, items: ["1.01", "8.01", "7.01"], any: ["definitive agreement to be acquired", "agreed to be acquired"]}
+    # ---- Rule set 2 (sample check 2026-12-10, judged on filing TEXT only, never on prices or returns). Dial rules_set
+    # (default 1 = the rules above, rules_id fe1ae86d65 as registered for E2). The sample (349 filings, 6 names) found
+    # 4/5 "-3" = "fraud" inside a for-cause definition in pay agreements, 10/12 "-2" = any 5.02 that names the CEO
+    # ("said ..., CEO", "CEO pay ratio") and 2/12 = "export controls" in risk lists. Set 2: with_any must sit NEAR the
+    # hit, contracts (EX-10) are skipped for the D4 rules, risk-factor / forward-looking paragraphs are blanked, and an
+    # auditor dismissal is -1 (a change of auditor, not by itself bad news). A new rules_id => every filing re-scored.
+    rules_set: 1                  # dial: 2 = rules_v2, 3 = rules_v3 (+ ignore_spans_v3) below
+    cache_text: false             # dial: keep each filing's stripped text (gzip) under store/filings_text/raw/ (data
+                                  #   root, never git) so a rules change re-scores from disk: `text --rescore`, no SEC calls
+    save_every: 25                # progress saved every N filings (a stop mid-ticker keeps finished work)
+    ignore_spans:                 # set 2: blank this many characters after each phrase (whitespace is collapsed, so a
+      - {after: ["forward-looking statements", "risk factors", "safe harbor", "cautionary statement", "cautionary note"], chars: 2500}
+    ignore_phrases_v2: ["amended and restated", "restated certificate", "restated bylaws", "restated articles",
+                        "restated charter", "event of default", "events of default", "clawback", "recovery of erroneously awarded",
+                        "in the event of bankruptcy", "bankruptcy or insolvency", "insolvency or bankruptcy",
+                        "pay ratio", "for cause", "termination for cause", "definition of cause"]
+    rules_v2:
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["non-reliance", "should no longer be relied upon"]}
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["restatement", "restate"]}
+      - {severity: -3, driver: D4, items: ["1.03"], any: ["chapter 11", "bankruptcy"]}
+      - {severity: -3, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.02", "5.03", "5.05"], skip_docs: "ex-?_?10|exhibit_?10", near: 200,
+         any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "substantial doubt about our ability to continue as a going concern"],
+         with_any: ["alleged", "allegations", "charged", "indictment", "investigation", "complaint", "subpoena", "wells notice", "going concern"],
+         unless_near: ["cause", "means"]}
+      - {severity: -1, driver: D4, items: ["4.01"], any: ["dismissed"], with_any: ["independent registered public accounting firm", "auditor"], near: 300}
+      - {severity: -2, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], skip_docs: "ex-?_?10|exhibit_?10",
+         any: ["recall", "data breach", "cybersecurity incident", "class action", "investigation by"]}
+      - {severity: -2, driver: D4, items: ["7.01", "8.01", "2.02"], near: 250, any: ["export control", "export controls", "export restrictions"],
+         with_any: ["informed", "notified", "license requirement", "new license", "interim final rule", "restrictions on", "will restrict", "new rules"]}
+      - {severity: -2, any: ["lowers guidance", "lowered guidance", "reduces guidance", "below expectations", "withdraws guidance", "withdrew guidance"]}
+      - {severity: -2, driver: D5, any: ["terminated the merger", "termination of the merger", "merger agreement was terminated", "terminate the merger agreement"]}
+      - {severity: -2, driver: D4, items: ["5.02"], skip_docs: "ex-?_?10|exhibit_?10", near: 150, same_sentence: true, any: ["chief executive officer", "ceo"],
+         with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "will depart", "departure from", "leave of absence"],
+         unless_near: ["pay ratio", "successor to"]}
+      - {severity: -1, driver: D4, items: ["5.02"], skip_docs: "ex-?_?10|exhibit_?10", any: ["resign", "resigned", "resignation", "retire", "retirement", "departure"]}
+      - {severity: -1, skip_items: ["1.01", "1.02", "2.03", "5.03"], any: ["layoff", "layoffs", "workforce reduction", "reduction in force"]}
+      - {severity: 1, items: ["5.02"], any: ["appointed", "appointment of", "elected"]}
+      - {severity: 1, skip_items: ["1.01", "2.03", "5.03"], any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}
+      - {severity: 2, any: ["raises guidance", "raised guidance", "raising its outlook", "raises outlook", "record revenue", "record quarterly revenue"]}
+      - {severity: 2, driver: D6, any: ["awarded a contract", "contract award", "added to the s&p 500", "join the s&p 500", "to join the s&p 500"]}
+      - {severity: 3, driver: D6, any: ["fda approval", "approved by the fda", "fda approves", "breakthrough therapy"]}
+      - {severity: 3, driver: D5, items: ["1.01", "8.01", "7.01"], any: ["definitive agreement to be acquired", "agreed to be acquired"]}
+    # ---- Rule set 3 (re-check 2026-12-10 of set 2 on 6 names + MRVL 2020, TEXT only): 17 of 18 "-2" rows still false:
+    # 11 = "termination of the merger" in the Inphi deal's risk list (the list ENDS with "the foregoing list of factors
+    # is not exhaustive", so the span is blanked BEFORE that marker) or in the merger agreement's own terms; 4 = the same
+    # "export restrictions" line in every quarter's guidance (first_only_days: a repeat within 200 days of the same
+    # rule's last hit on that ticker is not new news); 2 = planned CEO succession / an officer leaving to be CEO
+    # elsewhere; ECCN export news that is a restriction being LIFTED. "departure" alone (70 of 78 "-1") dropped.
+    ignore_spans_v3:
+      - {after: ["forward-looking statements", "risk factors", "safe harbor", "cautionary statement", "cautionary note"], chars: 2500}
+      - {before: ["the foregoing list of factors is not exhaustive", "the foregoing list of factors is not exclusive",
+                  "the foregoing list of important factors", "these factors are not exhaustive",
+                  "could cause actual results to differ materially"], chars: 3000}
+    rules_v3:
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["non-reliance", "should no longer be relied upon"]}
+      - {severity: -3, driver: D4, items: ["4.02"], any: ["restatement", "restate"]}
+      - {severity: -3, driver: D4, items: ["1.03"], any: ["chapter 11", "bankruptcy"]}
+      - {severity: -3, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.02", "5.03", "5.05"], skip_docs: "ex-?_?10|exhibit_?10", near: 200,
+         any: ["fraud", "wells notice", "sec subpoena", "subpoena from the sec", "substantial doubt about our ability to continue as a going concern"],
+         with_any: ["alleged", "allegations", "charged", "indictment", "investigation", "complaint", "subpoena", "wells notice", "going concern"],
+         unless_near: ["cause", "means"]}
+      - {severity: -1, driver: D4, items: ["4.01"], any: ["dismissed"], with_any: ["independent registered public accounting firm", "auditor"], near: 300}
+      - {severity: -2, driver: D4, skip_items: ["1.01", "1.02", "2.03", "5.03", "5.05"], skip_docs: "ex-?_?10|exhibit_?10",
+         any: ["recall", "data breach", "cybersecurity incident", "class action", "investigation by"]}
+      - {severity: -2, driver: D4, items: ["7.01", "8.01", "2.02"], near: 250, first_only_days: 200,
+         any: ["export control", "export controls", "export restrictions", "export control classification"],
+         with_any: ["informed", "notified", "license requirement", "new license", "interim final rule", "restrictions on", "will restrict", "new rules", "export restrictions"],
+         unless_near: ["rescind", "rescinded", "lifted", "removed the", "no longer require", "takes into account"]}
+      - {severity: -2, any: ["lowers guidance", "lowered guidance", "reduces guidance", "below expectations", "withdraws guidance", "withdrew guidance"]}
+      - {severity: -2, driver: D5, items: ["1.02", "8.01", "7.01"], skip_docs: "ex-?_?2|exhibit_?2",
+         any: ["terminated the merger agreement", "merger agreement was terminated", "agreed to terminate the merger", "mutually agreed to terminate", "has terminated the merger"]}
+      - {severity: -2, driver: D4, items: ["5.02"], skip_docs: "ex-?_?10|exhibit_?10", near: 150, same_sentence: true, any: ["chief executive officer", "ceo"],
+         with_any: ["resign", "resigned", "resignation", "step down", "stepped down", "will depart", "departure from", "leave of absence", "terminated"],
+         unless_near: ["pay ratio", "successor to", "succession", "succeed", "to become", "another company", "retire", "retirement", "transition"]}
+      - {severity: -1, driver: D4, items: ["5.02"], skip_docs: "ex-?_?10|exhibit_?10", any: ["resign", "resigned", "resignation", "retire", "retirement"]}
+      - {severity: -1, skip_items: ["1.01", "1.02", "2.03", "5.03"], any: ["layoff", "layoffs", "workforce reduction", "reduction in force"]}
+      - {severity: 1, items: ["5.02"], any: ["appointed", "appointment of", "elected"]}
+      - {severity: 1, skip_items: ["1.01", "2.03", "5.03"], any: ["share repurchase", "stock repurchase", "buyback", "increase in the quarterly dividend", "increased its quarterly dividend", "partnership", "collaboration"]}
+      - {severity: 2, any: ["raises guidance", "raised guidance", "raising its outlook", "raises outlook", "record revenue", "record quarterly revenue"]}
+      - {severity: 2, driver: D6, any: ["awarded a contract", "contract award", "added to the s&p 500", "join the s&p 500", "to join the s&p 500"]}
+      - {severity: 3, driver: D6, any: ["fda approval", "approved by the fda", "fda approves", "breakthrough therapy"]}
+      - {severity: 3, driver: D5, items: ["1.01", "8.01", "7.01"], any: ["definitive agreement to be acquired", "agreed to be acquired"]}
+  pilot:                          # python crowd-data/driver_lab.py pilot  (emci 2026-12-10: descriptive calendar pilot)
+    enabled: false                # dial. The pilot window is SPENT for testing (PREREGISTRATION); never tunes a rule.
+    tickers: [NVDA, AMD, MU, MRVL, SMCI]
+    start: "2023-01-01"
+    end: "2023-12-31"
+    extra: [{ticker: NVDA, start: "2026-10-01", end: "2026-12-10"}]   # the lived chain (already seen)
+    band_x: [2.0, 3.0]            # DRAFT transition band in x-normal (quiet days); frozen properly in phase 5
+    chain_gap_days: 10            # DRAFT chain rule: next company event within this many trading days joins the story
+    max_chain_rows: 25
+    window_name: ai_race_2023
+    compare_windows:              # pre-race comparison (emci 2026-12-10). 2021-22 were already used to freeze the decay
+      - {name: pre_race, start: "2021-01-01", end: "2022-11-29"}   #   windows, so no new year is spent; ends the day before ChatGPT
+    min_n: 5                      # cells under this are described, never compared
+  filing_ai:                      # python crowd-data/driver_lab.py filing-ai / filing-ai-check  (PC; Anthropic sign-in)
+    # Keyword rule sets 1-3 stayed at 34% real bad news on the hand check (2026-12-10): one model reads the CACHED 8-K
+    # text (filing_text.cache_text) and says if it is NEW, material bad news. Text only; size measured from prices later.
+    enabled: false                # dial
+    use_as_severity: false        # dial: E2 / tags use these labels instead of keyword severity (only after the gold check)
+    model: claude-sonnet-5-5      # exam 2 (2026-12-10): Sonnet 91% / 3 false alarms vs Haiku 84% / 9; `--model` to compare
+    price_in_per_mtok: {claude-haiku-5-5: 0.10, claude-sonnet-5-5: 2.0}    # USD list price per 1M tokens (cost line only;
+    price_out_per_mtok: {claude-haiku-5-5: 0.50, claude-sonnet-5-5: 10.0}  #   Haiku's rate is for prompts <= 100k tokens)
+    negatives_list:               # prompt v4 (exam 3: 9 of 11 misses = bad news seen, then called 'mixed')
+      enabled: false              # dial: the reader lists every material negative; any listed = at least negatives_severity
+      negatives_severity: -1
+      floor_kinds: [GUIDANCE_BELOW_PRIOR, GUIDANCE_WITHDRAWN, CHARGE_OR_WRITEDOWN, MATERIAL_WEAKNESS,   # v5 (exam 4: 26 of 29
+                    LIQUIDITY_OR_DEBT_STRESS, LEGAL_OR_REGULATORY_COST, OTHER_MATERIAL]  #   false alarms = routine declines/margins);
+                                  #   RESULTS_DECLINE, MARGIN_PRESSURE, KEY_PERSON_EXIT are kept as info, never lift the floor
+      kinds: [GUIDANCE_BELOW_PRIOR, GUIDANCE_WITHDRAWN, CHARGE_OR_WRITEDOWN, MATERIAL_WEAKNESS, RESULTS_DECLINE_OR_LOSS,
+              LIQUIDITY_OR_DEBT_STRESS, MARGIN_PRESSURE, LEGAL_OR_REGULATORY_COST, KEY_PERSON_EXIT, OTHER_MATERIAL]
+    two_stage:                    # emci 17:42Z: if exam 5 overshoots. Flag + severity bin + confidence; only high/high = event
+      enabled: false              # dial (overrides tone / negatives severity when on)
+      bins: [none, watch, moderate, high]   # watch = ordinary weather: kept as a label, never an event object
+      event_bins: [high]
+      min_confidence: 0.7
+      event_severity: -2
+    critic:                       # exam 7 design (emci 18:25Z, docs/plans/driver-lab/EXAM7-design.md); stage 1 = v5 flagger
+      enabled: false              # dial: stage-1 positives go through code pre-filters, then a defence-role critic
+      model: null                 # null = same model as the reader
+      conf_hi: 0.8                # critic upholds at >= this = event; [conf_lo, conf_hi) = abstain (watch tier, no event)
+      conf_lo: 0.6
+      min_quote_chars: 20         # evidence quote must appear word for word in the text sent, at least this long
+      quote_match: exact          # dial: exact | ordered. Exam 8 (2026-12-10): 4 of 12 misses were 7+ grades whose quote
+      quote_max_span: 1.6         #   dropped "(1)" markers, bullets, an "Inc. ('X')" aside or table cells. ordered = same words +
+                                  #   numbers, same order, within max_span x the quote length (never a missing word or number)
+      exit_items: ["5.02", "9.01", "7.01"]   # pre-filter: exit-only filings ...
+      successor_regex: "(?:appointed|named|elected|promoted)[^.]{0,120}(?:successor|to succeed|as (?:the )?(?:new )?(?:chief|president|cfo|ceo))|will succeed|has been appointed"   # ... that name a successor = watch
+      cascade:                    # exam 8 arm B (EXAM8-design.md, 18:31Z) + emci 19:10Z amendment: 0-10 anchored grade
+        enabled: false            # dial: the critic also grades badness; tiers come from the grade (arm A = `tier` column)
+        confirm_min_grade: 7      # CONFIRMED = upheld + grade >= this + verbatim quote + confidence >= critic.conf_hi
+        watch_min_grade: 4        # WATCH = upheld with grade 4-6, or 7+ missing quote / confidence; <= 3 = CLEAN
+        veto_tier: clean          # a critic veto (exam 7: 23 of 23 vetoes right) -> CLEAN, not WATCH (19:10Z amendment)
+        prefilter_tier: clean     # exit-only filing that names a successor = decoy (grade 1-2)
+        unreviewed_tier: watch    # no critic answer / no grade = cannot confirm, cannot clear
+        gold_bad_min_grade: 7     # hand grade >= this = real bad (event class: emci 17:42Z slumps = watch-tier)
+        bars: {confirmed_precision: 0.90, cw_recall: 0.90, watch_max_share: 0.30,   # pre-registered (EXAM8-design.md)
+               watch_junk_max_share: 0.20}   # emci 03:04Z 2026-12-11, post-exam-8 amendment (EXAM9-design Amendment 1)
+        watch_bar: share          # dial: share = pre-registered WATCH share of flags; junk = hand-clean days inside WATCH
+        anchors:                  # frozen 19:2xZ 2026-12-10 before any exam 8 row was drawn; prompt + hand rubric share them
+          "0": "no new bad news (routine, neutral or good)"
+          "1-2": "decoy: looks bad but is not new or not the company's problem (exit with a named successor, known settlement or case step, chosen sale or exit, scheduled change)"
+          "3-4": "borderline: a real but small or unquantified negative (deal partner walks with no dollar figure, one-off cost inside a kept outlook)"
+          "5-6": "contained bad: an ordinary slump or margin squeeze in line with the outlook, guidance withheld for macro reasons, a soft quarter with no cut"
+          "7-8": "event: guidance cut or withdrawn for company reasons, a clear miss vs the company's own guide, a large new charge or write-down not from a chosen exit"
+          "9-10": "severe: going-concern doubt, missed debt payments, bankruptcy risk, material weakness or restatement, a massive charge that resets the business"
+    budget:                       # exam 10 gate: printed before any run; the run stops at the cap
+      usd_per_1000: 25.09         # measured exam 8 (Sonnet reader + critic), USD per 1,000 filings
+      cap_usd: 20.0               # hard cap for one run
+    redact:                       # EXAM10 anchor calibration (emci 15:17Z 2026-12-11): judge the text, not a remembered outcome
+      enabled: false              # dial: blank company name, ticker, filing date and dates/years in every filing sent
+      min_body_chars: 300         # a body shorter than this is skipped and reported, never sent
+      body_only: true             # send only the 8-K body + exhibit bodies (no cover, file names, XBRL, URLs, emails, signature)
+      years: true                 # also blank bare years (2019-2026 style) inside the text
+      extra_names:                # cover-page names the parser missed (PC leak scan 15:5xZ); any case, longest first
+        BBBY: ["Bed Bath & Beyond", "Bed Bath and Beyond", "Bed Bath", "BBBY", "buybuy Baby"]
+        PFE: ["Pfizer"]
+        NXPI: ["NXP Semiconductors", "NXP"]
+        RMBS: ["Rambus"]
+        HTZ: ["Hertz"]
+        SMCI: ["Super Micro", "Supermicro"]
+        UNH: ["UnitedHealthcare", "UnitedHealth", "United Health", "Optum"]
+        NVT: ["nVent"]
+        CRUS: ["Cirrus Logic", "Cirrus"]
+        HPE: ["Hewlett Packard Enterprise", "Hewlett-Packard Enterprise", "Hewlett Packard", "HPE"]
+        KLIC: ["Kulicke and Soffa", "Kulicke & Soffa", "Kulicke", "K&S"]
+        AMZN: ["Amazon.com", "Amazon Web Services", "Amazon", "AWS"]
+        CRM: ["Salesforce.com", "Salesforce", "Slack Technologies"]
+        NXT: ["Nextracker"]
+        ATC: ["Atotech"]
+        ALTR: ["Altera"]
+        # PC scan take 2 (2026-12-11, before any AI call): own names, brands and subsidiaries, keyed by the FILER's ticker
+        AAP: ["Carquest", "Worldpac"]
+        AMD: ["Xilinx"]
+        AVGO: ["VMware"]
+        CEG: ["Constellation Energy", "Constellation"]
+        CIEN: ["Ciena"]
+        CIFR: ["Cipher Mining", "Cipher Digital"]
+        COHR: ["II-VI"]
+        FLEX: ["Nextracker"]
+        GOOGL: ["Google", "YouTube", "Alphabet"]
+        HE: ["Hawaiian Electric", "American Savings Bank", "HEI"]
+        HUT: ["Hut 8", "New Hut"]
+        IBM: ["Red Hat"]
+        ILMN: ["Illumina", "GRAIL"]
+        INTC: ["Altera", "Mobileye"]
+        JCP: ["J. C. Penney", "J.C. Penney", "JCPenney", "Penney"]
+        MKSI: ["Atotech"]
+        MSFT: ["Microsoft", "Azure"]
+        NKE: ["Converse"]
+        NRG: ["Vivint"]
+        "ON": ["ON Semiconductor", "onsemi"]   # quoted: unquoted ON is a YAML boolean
+        ONTO: ["Nanometrics", "Rudolph"]
+        SIVB: ["Silicon Valley Bank"]
+        SOUN: ["SoundHound"]
+        VFC: ["V.F. Corporation", "VF Corporation", "The North Face", "Timberland", "Vans"]
+        WBD: ["HBO"]
+        WULF: ["TeraWulf"]
+    anchors:                      # EXAM10-design.md: known disasters (recall) + held blind exam 9 days (false alarms)
+      bars: {anchor_confirmed: 0.90, blind_false_confirmed_max: 0.01, watch_junk_max_share: 0.20}   # frozen before any AI call
+    layers:                       # emci 19:32Z: layer-aware reader (AI Complex Map). Frozen 19:4xZ before any exam 8 row was graded
+      enabled: false              # dial: the reader + critic get the ticker's layer, its bad-news taxonomy and like-for-like
+                                  #   0-10 anchors (same scale as critic.cascade.anchors); checks report precision/recall per layer
+      # Generic examples only (no real dated events: a real event in the prompt could leak into an exam row).
+      map:
+        anchor_chips:
+          tickers: [NVDA, AMD, INTC]
+          taxonomy: "export-control licence denial or new restriction with a revenue or inventory charge; China/region revenue lost; product delay or yield problem; guide cut; big customer moving to its own silicon; antitrust or trade probe"
+          anchors: {"9-10": "export ban wiping a region's sales with a multi-billion charge, or a flagship delay that resets the roadmap", "7-8": "guide cut or charge from a new licence rule or a product slip", "5-6": "gross margin squeeze or slower data-center growth inside the outlook", "3-4": "a probe disclosed with no finding or number", "1-2": "known rule restated, an exec swap with a named successor"}
+        custom_chips:
+          tickers: [AVGO, MRVL, QCOM]
+          tickers_ext: [RMBS, LSCC, GFS]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
+          taxonomy: "lost hyperscaler design win or socket; customer concentration loss; program pushed out; export restriction; guide cut"
+          anchors: {"9-10": "largest custom-silicon customer lost or program cancelled with a guide reset", "7-8": "a named program delayed or a socket lost with a guide cut", "5-6": "lumpy custom revenue inside the outlook", "3-4": "customer diversification risk mentioned, no number", "1-2": "planned product transition, successor named"}
+        memory:
+          tickers: [MU, WDC, STX]
+          tickers_ext: [SNDK]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
+          taxonomy: "pricing collapse or inventory write-down; HBM or high-end qualification failure; export ban by a country; utilisation cuts; guide cut"
+          anchors: {"9-10": "inventory write-down plus sharp guide cut in a price collapse", "7-8": "a country bans the products, or a qualification lost, with a revenue hit", "5-6": "cycle softness, lower bit shipments inside the outlook", "3-4": "pricing pressure mentioned, no change to guide", "1-2": "planned capacity timing"}
+        chip_tools:
+          tickers: [AMAT, LRCX, KLAC, TER, ENTG, SNPS, CDNS]
+          tickers_ext: [ONTO, FORM, MKSI, ACLS, UCTT, ICHR, AEIS, KLIC, AMKR]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
+          taxonomy: "new export-control rule or entity-listed customers cutting China sales; government probe or subpoena on shipments; order push-outs; guide cut"
+          anchors: {"9-10": "a rule bars a large share of sales with a guide reset", "7-8": "subpoena or probe on export shipments, or a guide cut from new rules", "5-6": "digestion or order timing inside the outlook", "3-4": "rule under review, impact not quantified", "1-2": "known rule restated"}
+        analog_semis:
+          tickers: [TXN, ADI, MCHP, "ON", NXPI, MPWR]   # "ON" quoted: YAML reads bare ON as true
+          tickers_ext: [QRVO, SWKS, MTSI, CRUS, SLAB, ALGM, SITM]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
+          taxonomy: "inventory correction with a guide cut; distributor destocking; large customer loss; restructuring charge from falling demand"
+          anchors: {"9-10": "guide cut far below the company's own range with a large charge", "7-8": "guide cut for company-specific reasons", "5-6": "cyclical softness inside the outlook", "3-4": "cautious commentary, no number", "1-2": "planned site consolidation"}
+        networking:
+          tickers: [ANET, CSCO, CIEN, COHR, LITE, CRDO, ALAB]
+          tickers_ext: [FN, AAOI, JNPR]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
+          taxonomy: "hyperscaler customer concentration loss; order push-outs; component shortage capping supply; guide cut; product transition stall"
+          anchors: {"9-10": "a top customer stops buying, guide reset", "7-8": "push-outs or shortage cut the guide", "5-6": "lumpy orders inside the outlook", "3-4": "concentration risk mentioned, no number", "1-2": "planned product transition"}
+        servers_storage:
+          tickers: [DELL, HPE, SMCI, PSTG, NTAP]
+          tickers_ext: [JBL, FLEX, SANM, CLS]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
+          taxonomy: "late filing, auditor resignation, restatement or internal-control weakness; export-compliance probe; AI-server margin collapse; delisting notice; guide cut"
+          anchors: {"9-10": "auditor resigns or filings late with a delisting notice", "7-8": "margin collapse or a probe with a guide cut", "5-6": "thin AI-server margins inside the outlook", "3-4": "a review opened, no finding", "1-2": "planned auditor rotation"}
+        power_cooling:
+          tickers: [VRT, ETN, GEV, CEG, VST, TLN]
+          tickers_ext: [NRG, PWR, EME, HUBB, NVT, MOD, POWL, OKLO, BE]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
+          taxonomy: "regulator rejects a data-center power deal or co-location; plant outage or extreme-weather loss; project or order cancelled; guide cut"
+          anchors: {"9-10": "storm or outage loss that resets the year with buybacks halted", "7-8": "a regulator blocks a key deal, or a guide cut", "5-6": "weather or timing noise inside the outlook", "3-4": "a regulatory filing pending, no ruling", "1-2": "planned maintenance outage"}
+        landlords:
+          tickers: [CRWV, CORZ, IREN]
+          tickers_ext: [EQIX, DLR, APLD, CIFR, WULF, HUT, NBIS]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
+          taxonomy: "financing stress: missed payments, covenant breach, going-concern doubt, emergency dilution; anchor tenant or GPU contract lost or delayed; bankruptcy"
+          anchors: {"9-10": "missed debt payments or going-concern doubt", "7-8": "anchor tenant delays or cancels, or an emergency raise on harsh terms", "5-6": "slower ramp inside the plan", "3-4": "financing terms tighter, no breach", "1-2": "routine at-the-market equity programme"}
+        model_labs:
+          tickers: []             # no listed pure model lab in the universe yet (the big labs are private)
+          taxonomy: "safety incident or regulator action on a model; compute contract shortfall; key researcher exodus; licensing loss"
+          anchors: {"9-10": "regulator halts a flagship model", "7-8": "compute or licensing deal lost with a revenue hit", "5-6": "slower adoption inside the outlook", "3-4": "a safety review opened", "1-2": "planned leadership change, successor named"}
+        ai_software:
+          tickers: [PLTR, SNOW, NOW, CRM, ADBE, APP]
+          tickers_ext: [NET, DDOG, MDB, AI, PATH, SOUN, DOCN]   # exam 9 refill (EXAM9 Amendment 2), frozen before any day was read
+          taxonomy: "guide cut; seat or usage compression blamed on AI; regulator or SEC probe; large customer loss; accounting questions"
+          anchors: {"9-10": "SEC probe into revenue accounting with a guide withdrawal", "7-8": "company-specific guide cut or a probe disclosed", "5-6": "slower growth inside the outlook", "3-4": "short-seller claims denied, no probe", "1-2": "planned CFO handover with a successor"}
+        buyers:
+          tickers: [MSFT, GOOGL, AMZN, META, ORCL, IBM, TSLA]
+          taxonomy: "capex overrun with financing strain; cloud or AI revenue miss vs own guide; antitrust ruling or remedy; large charge; debt or rating stress"
+          anchors: {"9-10": "an antitrust remedy forces a breakup, or a rating cut on AI capex debt", "7-8": "cloud miss vs own guide or a large new charge", "5-6": "higher capex inside a kept outlook", "3-4": "a lawsuit filed, no ruling", "1-2": "known case step"}
+    gate:                         # exam gate (emci 2026-12-10): agreement % alone never passes
+      min_real_bad: 20
+      min_precision: 0.75         # false alarms under 1 in 4 flags
+      min_recall: 0.8
+    effort: low
+    max_tokens: 1024
+    max_chars: 24000
+    doc_order_last: "ex-?_?10|exhibit_?10|ex-?_?3|exhibit_?3|ex-?_?4|exhibit_?4"   # contracts, bylaws, indentures go last
+    doc_order_first: "ex-?_?99|exhibit_?99|press"                                 # the press release right after the 8-K              # ~6k tokens of the filing sent (primary document first; news sits at the top)
+    max_per_second: 4
+    save_every: 25
+    candidates: all               # all = every scored 8-K; negative_hits = only those with a negative keyword hit
+    gold_file: docs/plans/driver-lab/gold_8k_labels.csv   # hand-checked rows (repo root relative)
+    min_agreement: 0.8            # gold agreement needed before use_as_severity may be switched on
+    severity_of_tone: {clear_bad: -2, mild_bad: -1, good: 1}   # neutral / mixed / not new info = null
+    categories: [CEO_EXIT_SURPRISE, CEO_EXIT_PLANNED, CFO_EXIT_SURPRISE, CFO_EXIT_PLANNED, OTHER_EXEC_EXIT,
+                 DIRECTOR_CHANGE, ACCOUNTING_RESTATEMENT, LATE_FILING, BANKRUPTCY,
+                 REGULATOR_OR_LEGAL_ACTION, LAWSUIT_SETTLEMENT, GUIDANCE_CUT, EARNINGS_MISS, EARNINGS, CYBER_INCIDENT,
+                 PRODUCT_RECALL, POLICY_HIT, DEAL_SIGNED, DEAL_BROKEN, FINANCING, LAYOFFS, CAPITAL_RETURN,
+                 AUDITOR_CHANGE, ROUTINE, OTHER]
+  earnings_fallback:              # missing earnings dates (e.g. MSFT/AVGO gaps) from the 8-K Item 2.02 itself
+    enabled: false                # dial
+    match_days: 5                 # a 2.02 within this many calendar days of a stored report date = same report
+    after_close_et: "16:00"       # accepted at/after this = after-close report; before market_open_et = before-open;
+                                  #   in between = timing unknown -> skipped (never guessed)
+  freeze:                         # decay windows measured on early years only, then applied to later years
+    enabled: false                # dial: chunk windows come from store/driver_lab/windows.json, never re-measured
+    measure_start: "2020-01-01"
+    measure_end: "2022-12-31"     # windows measured here; the classifier's report covers dates after this
+    file: driver_lab/windows.json # under <data_root>/store; never overwritten without --refreeze (old copy kept)
+  classifier:                     # python crowd-data/driver_lab.py tag  (rules table, not ML)
+    enabled: false                # dial
+    scheduled_types: [EARNINGS, CPI, JOBS, FOMC]   # only these may tag the day BEFORE Day 0 (known in advance)
+    driver_of_type:               # event type -> driver (a filing's keyword driver hint wins over this)
+      EARNINGS: D1
+      CPI: D3
+      JOBS: D3
+      FOMC: D3
+      LEADER_CHANGE: D4
+      RESTATEMENT: D4
+      CYBER_INCIDENT: D4
+      LATE_FILING: E1
+      DEAL_SIGNED: D5
+      ACQUISITION_DONE: D5
+      COMPANY_NEWS: NEWS          # unclassified company news until its text says more
+      RESTRUCTURING: NEWS
+      IMPAIRMENT: NEWS
+      SPILLOVER: SPILL
+      POLICY: POLICY              # government (step 1b); scope per event: SECTOR when sector-targeted, else WORLD
+      WORLD_EVENT: WORLD          # calendars/world_events.csv (hand-picked, sourced; tagging only)
+      # AI news types (step 1c) map through driver_lab.news_ai.event_types
+    scope_of_type:                # emci 13:10Z: WORLD (whole market) / SECTOR / COMPANY (internal)
+      CPI: WORLD
+      JOBS: WORLD
+      FOMC: WORLD
+      SPILLOVER: SECTOR
+      default: COMPANY
+    big_move_x: 2.0               # a QUIET day moving more than this x the ticker's average QUIET-day move = UNEXPLAINED
+    tickers: [NVDA, AMD, MSFT, MU, AVGO, JPM, XOM]
+    benchmark: SPY
+    spillover:                    # emci 13:10Z: a pillar name's own event spills onto related names
+      enabled: false              # dial
+      pillars: [NVDA, MSFT]       # names whose company events are checked for spillover
+      corr_days: 120              # relation = correlation of daily moves over this many days ENDING the day before Day 0
+      min_corr: 0.6               #   (dated, no look-ahead); related when >= this
+      source_types: [LEADER_CHANGE, RESTATEMENT, CYBER_INCIDENT, LATE_FILING, DEAL_SIGNED, ACQUISITION_DONE, COMPANY_NEWS, EARNINGS]
+  reader_feed:                    # python crowd-data/driver_lab.py reader-feed (app build piece 1, emci 2026-12-11)
+    enabled: false                # dial: stored filing-reader labels -> store/driver_lab/events/filing_reader_feed.parquet (no AI)
+    include_watch: true           # WATCH rows ride along, always labelled "soft list, not graded"
+  daily:                          # app build piece 2: daily-list (free) and daily-ai (capped, one run per UTC day)
+    enabled: false                # dial; nothing here is scheduled until emci says so
+    lookback_days: 5              # 8-Ks filed this recently and not yet labelled under the current reader version
+    max_filings: 40               # a longer list is refused, never silently cut (about $1 at the measured price)
+    cap_usd: null                 # hard cap per daily run in API credit; null = daily-ai refuses until emci sets it
+  event_tables:                   # empty tables (Appendix B fields) for the desks; filled only with verified cases
+    enabled: false                # dial: driver_lab.py tables writes empty parquet files under store/driver_lab/events
+  # ---- Part 7 step 1b (emci 13:16-13:17Z): relationship map + government POLICY events. All dials off. ----
+  relations:                      # python crowd-data/driver_lab.py relations  (PC: needs SEC_USER_AGENT)
+    enabled: false                # dial: read each 10-K's main document, store only who-mentions-whom
+    use_in_spillover: false       # dial: spillover table split by 10-K link (linked / not linked)
+    start: "2019-01-01"
+    end: "2025-11-30"
+    forms: ["10-K", "10-K/A"]
+    max_doc_bytes: 25000000       # 10-Ks are big; the text is read once and never stored
+    context_chars: 250            # relation word looked for this close to the company's name
+    aliases:                      # names as written in filings (lower case, whole words)
+      NVDA: ["nvidia"]
+      AMD: ["advanced micro devices", "amd"]
+      MSFT: ["microsoft"]
+      MU: ["micron"]
+      AVGO: ["broadcom"]
+      JPM: ["jpmorgan", "jp morgan"]
+      XOM: ["exxon", "exxonmobil", "exxon mobil"]
+    relation_words:               # the relation word NEAREST the company's name wins
+      competitor: ["compete", "competes", "competitor", "competitors", "competition", "competing"]
+      customer: ["customer", "customers", "sell to", "sales to"]
+      supplier: ["supplier", "suppliers", "supply", "vendor", "foundry", "purchase from", "manufactured by"]
+      partner: ["partner", "partnership", "collaboration", "alliance"]
+    share_pattern: "(\\d{1,2}(?:\\.\\d)?)\\s?%\\s+of\\s+(?:our\\s+)?(?:total\\s+)?(?:net\\s+)?(?:revenue|revenues|sales)"
+  world_events:
+    calendar: calendars/world_events.csv
+    use_in_tags: false            # dial: tag these days (scope + sectors per row; sectors via policy.ticker_sectors)
+  policy:                         # python crowd-data/driver_lab.py policy  (PC: federalregister.gov, free, no key)
+    enabled: false                # dial: fetch dated US policy documents
+    use_in_tags: false            # dial: POLICY events tag the tickers in the matching sector
+    signing_day_is_day0: true     # run 2: tariff EOs moved stocks the day they were SIGNED (published ~5 days later).
+                                  #   Day 0 = signing day (marked "intraday: not known at the open"); a regime test
+                                  #   must use the next session instead. false = next session after signing.
+    api_url: "https://www.federalregister.gov/api/v1/documents.json"
+    start: "2019-01-01"
+    end: "2025-11-30"
+    max_per_second: 2
+    queries:                      # one search per line; results de-duplicated by document number
+      - {name: bis_semis, "conditions[agencies][]": industry-and-security-bureau, "conditions[type][]": RULE, "conditions[term]": semiconductor}
+      - {name: bis_computing, "conditions[agencies][]": industry-and-security-bureau, "conditions[type][]": RULE, "conditions[term]": "advanced computing"}
+      - {name: eo_ai, "conditions[presidential_document_type][]": executive_order, "conditions[term]": "artificial intelligence"}
+      - {name: eo_semis, "conditions[presidential_document_type][]": executive_order, "conditions[term]": semiconductor}
+      - {name: tariffs, "conditions[presidential_document_type][]": proclamation, "conditions[term]": tariff}
+      - {name: eo_tariffs, "conditions[presidential_document_type][]": executive_order, "conditions[term]": tariff}
+    sector_words:                 # title + abstract -> sectors hit (several allowed); none = WORLD
+      SEMIS: ["semiconductor", "semiconductors", "integrated circuit", "advanced computing", "chip", "chips", "artificial intelligence"]
+      AI_SOFTWARE: ["artificial intelligence", "cloud", "data center", "data centers"]
+      FINANCIALS: ["bank", "banks", "banking", "financial institution", "financial institutions"]
+      ENERGY: ["oil", "petroleum", "crude", "natural gas", "energy"]
+    world_words: ["tariff", "tariffs", "duties", "reciprocal"]   # market-wide
+    sign_words:                   # tailwind (+1) vs headwind (-1); both or neither = unknown (null), never guessed
+      tailwind: ["rescind", "rescinding", "revoke", "revocation", "removal of", "incentive", "incentives", "award", "promote", "promoting", "accelerate", "accelerating", "removing barriers", "exemption", "exclusion", "leadership"]
+      headwind: ["export controls", "restrict", "restriction", "restrictions", "entity list", "tariff", "tariffs", "duties", "prohibit", "prohibition", "ban"]
+    ticker_sectors:               # which tickers a sector-targeted policy event tags
+      NVDA: [SEMIS, AI_SOFTWARE]
+      AMD: [SEMIS]
+      MU: [SEMIS]
+      AVGO: [SEMIS]
+      SMH: [SEMIS]
+      MSFT: [AI_SOFTWARE]
+      JPM: [FINANCIALS]
+      XOM: [ENERGY]
+  # ---- Part 7 step 1c (emci 13:25-13:29Z): AI news reader. The AI says WHAT and WHICH WAY; HOW BIG is measured. ----
+  news_ai:
+    enabled: false                # dial: driver_lab.py news-fetch / news-tag
+    use_in_tags: false            # dial: AI-tagged headlines become events in driver_lab.py tag
+    av_function: NEWS_SENTIMENT   # Alpha Vantage news (key alphavantage.key_env; counts toward its daily budget)
+    av_limit: 1000
+    start: "2022-03-01"           # Alpha Vantage news history starts about here
+    end: "2025-11-30"
+    window_days: 90               # one request per ticker per this many days of history
+    daily_budget: 20              # Alpha Vantage calls per run (plan allows 25/day; the site needs a few)
+    model: claude-haiku-5-5       # one model first; a second model + judge only if agreement < min_agreement
+    effort: low
+    max_tokens: 2048
+    api_key_env: ANTHROPIC_API_KEY   # or an `ant auth login` profile; never stored or printed
+    max_per_second: 4
+    min_confidence: 0.6           # tags below this are kept but not used as events
+    min_agreement: 0.8            # hand-check agreement needed before use_in_tags means anything
+    # Look-ahead risk: the model's training data includes what happened after old headlines. It only labels the
+    # text (never prices or sizes), sizes are measured, and the report must compare hit rates before vs after the
+    # model's training cutoff (leakage audit) before any test uses these tags.
+    check_sample: 150
+    event_types:                  # the AI picks ONE; type -> driver for the classifier
+      EARNINGS: D1
+      GUIDANCE: D1
+      BUYBACK: NEWS               # BUYBACK..CLINICAL_TRIAL borrowed from the EDT corporate-event set (Zhou et al. 2021)
+      DIVIDEND_CHANGE: NEWS
+      STOCK_SPLIT: NEWS
+      CLINICAL_TRIAL: D6
+      MACRO: D3
+      LEADER_CHANGE: D4
+      SCANDAL: D4
+      LEGAL_PROBE: D4
+      ACCOUNTING: D4
+      CYBER_INCIDENT: D4
+      DEAL: D5
+      PRODUCT_LAUNCH: D6
+      CONTRACT_WIN: D6
+      INDEX_CHANGE: D6
+      REGULATOR_DECISION: D6
+      POLICY: POLICY
+      ANALYST_CALL: NEWS
+      SUPPLY_CHAIN: NEWS
+      OTHER: NEWS
+      NOT_NEWS: null              # market recaps, listicles: no event
+  dip_test:                       # PREREGISTRATION.md dated entry E2 (2026-12-10, emci yes 13:57Z). FROZEN: do not edit.
+    enabled: false                # dial: python crowd-data/driver_lab.py dip-test
+    rules_id: fe1ae86d65          # keyword rules the events must be scored with (PR #75 ec22ba3)
+    max_severity: -2              # event = 8-K with keyword severity <= this
+    horizons: [5, 20]             # 2 trials
+    cost_round_trip_pct: 0.10
+    start: "2020-01-01"
+    end: "2025-11-30"
+    holdout: ["2025-12-01", "2026-11-30"]
+    min_years: 3
+    groups: [map, story, rocket_watch]
+    control: [JPM, BAC, WFC, C, GS, XOM, CVX, COP, OXY, SLB, PG, KO, PEP, WMT, COST, JNJ, PFE, MRK, UNH, ABBV,
+              CAT, BA, GE, HON, DE, HD, LOW, TGT, NKE, MCD]
+    exclude: [NVDA, AMD, MSFT, MU, AVGO, JPM, XOM]   # discovery names
+    t_bar: 3.0
+    min_independent_bets: 400
+    placebo_runs: 1000
+    bootstrap_draws: 2000
+    seed: 20261210
+    dsr_min: 0.95
+    kill_upper_pct: 0.20

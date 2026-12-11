@@ -4,7 +4,8 @@ notices (NT 10-Q / NT 10-K) as dated facts, used by cp_news_shock.
     python crowd-data/fetch_filings.py                 (whole watch list)
     python crowd-data/fetch_filings.py --tickers NVDA
 
-Writes store/filings/<TICKER>.parquet: ticker, form, filed (date), accepted (timestamp), source.
+Writes store/filings/<TICKER>.parquet: ticker, form, filed (date), accepted (timestamp), source, items, and
+(Driver Lab step 1) cik, accession, primary_doc so a filing can be linked and its text scored.
 Only the filing's form and dates are kept, never its text. A ticker the SEC doesn't list (most ETFs) is
 "skipped", not failed. SEC asks automated clients for a User-Agent with a contact; it is read from the
 environment variable filings.user_agent_env and never stored or printed.
@@ -21,10 +22,20 @@ import requests
 from ..tickers import build_ticker_table
 
 SOURCE = "sec_edgar"
-COLS = ["ticker", "form", "filed", "accepted", "source"]
+COLS = ["ticker", "form", "filed", "accepted", "source", "items",    # items: 8-K item codes ("2.02,9.01"); null when SEC gives none
+        "cik", "accession", "primary_doc"]
+ARCHIVE = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/"
 
 
-def http_json(cfg: dict):
+def filing_url(cik, accession) -> str | None:
+    """EDGAR folder of one filing (evidence link). None when either part is missing."""
+    if cik is None or accession is None or (isinstance(cik, float) and cik != cik) or not str(accession).strip():
+        return None
+    return ARCHIVE.format(cik=int(cik), acc=str(accession).replace("-", ""))
+
+
+def http_pair(cfg: dict):
+    """(get_json, get_text) sharing one rate limit (filings.max_per_second, under SEC's 10/s)."""
     f = cfg["filings"]
     ua = os.environ.get(f["user_agent_env"], "").strip()
     if not ua:
@@ -33,7 +44,7 @@ def http_json(cfg: dict):
     gap = 1.0 / max(1, f["max_per_second"])
     last = [0.0]
 
-    def get(url: str) -> dict | None:
+    def fetch(url: str):
         wait = gap - (time.monotonic() - last[0])
         if wait > 0:
             time.sleep(wait)
@@ -42,9 +53,21 @@ def http_json(cfg: dict):
         if r.status_code == 404:
             return None
         r.raise_for_status()
-        return r.json()
+        return r
 
-    return get
+    def get_json(url: str) -> dict | None:
+        r = fetch(url)
+        return None if r is None else r.json()
+
+    def get_text(url: str) -> str | None:
+        r = fetch(url)
+        return None if r is None else r.text
+
+    return get_json, get_text
+
+
+def http_json(cfg: dict):
+    return http_pair(cfg)[0]
 
 
 def cik_map(raw: dict) -> dict[str, int]:
@@ -52,20 +75,32 @@ def cik_map(raw: dict) -> dict[str, int]:
     return {str(v["ticker"]).upper(): int(v["cik_str"]) for v in (raw or {}).values() if v.get("ticker")}
 
 
-def _rows(block: dict, ticker: str) -> list[dict]:
+def _rows(block: dict, ticker: str, cik: int | None = None) -> list[dict]:
     forms, filed = block.get("form") or [], block.get("filingDate") or []
-    acc = block.get("acceptanceDateTime") or [None] * len(forms)
-    return [{"ticker": ticker, "form": f, "filed": d, "accepted": a, "source": SOURCE}
-            for f, d, a in zip(forms, filed, acc)]
+    n = len(forms)
+    acc = block.get("acceptanceDateTime") or [None] * n
+    items = block.get("items") or [None] * n
+    accn = block.get("accessionNumber") or [None] * n
+    prim = block.get("primaryDocument") or [None] * n
+    return [{"ticker": ticker, "form": f, "filed": d, "accepted": a, "source": SOURCE, "items": it or None,
+             "cik": cik, "accession": an or None, "primary_doc": pd_ or None}
+            for f, d, a, it, an, pd_ in zip(forms, filed, acc, items, accn, prim)]
 
 
-def filings_frame(sub: dict, ticker: str, get, base: str) -> pd.DataFrame:
-    """Recent filings plus the older pages the submissions file points to."""
+def filings_frame(sub: dict, ticker: str, get, base: str, cik: int | None = None, log=None) -> pd.DataFrame:
+    """Recent filings plus the older pages the submissions file points to. A listed page that does not come back
+    raises (it used to be skipped silently, which would cut the history short without saying so)."""
     fl = (sub or {}).get("filings") or {}
-    rows = _rows(fl.get("recent") or {}, ticker)
-    for extra in fl.get("files") or []:
+    rows = _rows(fl.get("recent") or {}, ticker, cik)
+    pages = fl.get("files") or []
+    for extra in pages:
         page = get(base.rsplit("/", 1)[0] + "/" + extra["name"])
-        rows += _rows(page or {}, ticker)
+        if page is None:
+            raise RuntimeError(f"older filings page {extra['name']} missing (404); history would be cut short")
+        rows += _rows(page, ticker, cik)
+    if log is not None:
+        log(f"{ticker}: {len(fl.get('recent', {}).get('form') or [])} recent + {len(pages)} older page(s) "
+            f"{[(p.get('name'), p.get('filingFrom'), p.get('filingTo')) for p in pages]}")
     df = pd.DataFrame(rows, columns=COLS)
     if df.empty:
         return df
@@ -89,12 +124,24 @@ def run(cfg: dict, root: Path, get, tickers: list[str] | None = None, log=print)
             continue
         try:
             url = f["submissions_url"].format(cik=f"{cik:010d}")
-            df = filings_frame(get(url), t, get, url)
+            df = filings_frame(get(url), t, get, url, cik, log)
+            for old in (f.get("predecessor_ciks") or {}).get(t, []):
+                if int(old) == cik:
+                    continue
+                u2 = f["submissions_url"].format(cik=f"{int(old):010d}")
+                prev = filings_frame(get(u2), t, get, u2, int(old), log)
+                df = pd.concat([prev, df], ignore_index=True).drop_duplicates(["form", "filed", "accession"]) \
+                    .sort_values("filed").reset_index(drop=True)
+                log(f"{t}: + {len(prev)} filings under predecessor CIK {old}")
             tmp = out_dir / f"{t}.parquet.tmp"
             df.to_parquet(tmp, index=False)
             tmp.replace(out_dir / f"{t}.parquet")
-            results[t] = {"ok": True, "rows": len(df)}
-            log(f"{t}: {len(df)} filings")
+            oldest = str(df["filed"].min().date()) if len(df) else None
+            warn = f.get("history_warn_after")
+            gap = bool(warn and (oldest is None or oldest > warn))
+            results[t] = {"ok": True, "rows": len(df), "oldest": oldest, "short_history": gap}
+            log(f"{t}: {len(df)} filings, oldest {oldest}" + (f"  WARNING: history starts after {warn} "
+                                                              "(new CIK? add filings.predecessor_ciks)" if gap else ""))
         except Exception as e:  # noqa: BLE001 - one ticker failing never stops the rest
             results[t] = {"ok": False, "error": str(e)[:200]}
             log(f"{t}: FAILED {e}")

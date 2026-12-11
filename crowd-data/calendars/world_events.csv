@@ -1,0 +1,5 @@
+# World / sector shock days that no filing or calendar dates (emci 13:10Z scope idea; PC run 2026-12-10 found them
+# as the biggest UNEXPLAINED days). Each row needs a public source. Hand-picked AFTER the fact: use for tagging
+# and description only, never as a tested signal. Day 0 = first session that could react.
+date,name,kind,scope,sectors,source
+2025-01-27,DeepSeek R1 low-cost AI model sparks AI/chip selloff,tech_shock,SECTOR,"SEMIS,AI_SOFTWARE",https://techcrunch.com/2025/01/27/nvidia-drops-600bn-off-its-market-cap-amid-the-rise-of-deepseek

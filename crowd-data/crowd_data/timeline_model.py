@@ -37,7 +37,7 @@ def dataset(t: str, day: pd.DataFrame, base: float, objs_t: pd.DataFrame, vx: pd
     out = {"ticker": t, "date": day["date"].to_numpy()}
     gp = TL._side_pressure(n, [(i, m, d) for i, m, d, _, g, _ in items if g], extra)
     bp = TL._side_pressure(n, [(i, m, d) for i, m, d, _, g, _ in items if not g], extra)
-    out["good_p"], out["bad_p"] = gp, bp
+    out["good_p"], out["bad_p"], out["net_dose"] = gp, bp, gp - bp       # net dose: antidote (good) minus poison (bad)
     for pool in sorted({p for _, _, _, p, _, _ in items}):
         out[f"p_{pool}"] = TL._side_pressure(n, [(i, m, d) for i, m, d, p, _, _ in items if p == pool], extra)
     last = np.full(n, 20.0)
@@ -105,14 +105,14 @@ def _loss(p, y):
 
 
 def _design(df, pool_cols, scale_pool, mu=None, sd=None):
-    cols = ["good_p", "bad_p"] + pool_cols + OTHER
+    cols = ["good_p", "bad_p", "net_dose"] + pool_cols + OTHER
     X = df.reindex(columns=cols).fillna(0.0).to_numpy(dtype="float64")
-    k = 2 + len(pool_cols)
+    k = 3 + len(pool_cols)
     if mu is None:
         mu, sd = X[:, k:].mean(0), X[:, k:].std(0)
         sd[sd == 0] = 1.0
     X[:, k:] = (X[:, k:] - mu) / sd
-    X[:, 2:k] *= scale_pool
+    X[:, 3:k] *= scale_pool
     return X, cols, mu, sd
 
 

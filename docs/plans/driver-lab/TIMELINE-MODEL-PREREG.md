@@ -36,3 +36,7 @@ Question: does putting the reader's tagged timeline into a model beat the counte
 - **IV percentile** enters as a value plus a missing flag (0 when missing, never imputed); the flag carries the information.
 - **Paper-vs-talk slot:** column exists, empty, not in the model until the paper/talk tag is built.
 - Predictions also reported for the 20-session horizon (not gated).
+
+## Amendment 2 (2026-12-11, before any result): poison / antidote framing (emci)
+- Bad event dose = grade x decay (poison); stacked poison saturates (0.56 rule, same cap as timelines); a good event is an antidote that cancels net pressure; both present = a fight; quiet = poison fully faded.
+- Adds ONE feature: `net_dose` = good pressure minus bad pressure per day (sign level, not pooled down). Nothing else changes; bars unchanged.

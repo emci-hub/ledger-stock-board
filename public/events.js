@@ -218,12 +218,15 @@
     box.appendChild(t);
   }
 
+  var FEAT = { net_dose: "net dose (poison minus antidote)", bad_p: "bad-news poison", good_p: "good-news antidote", since_last: "sessions since last event",
+    to_next_earn: "sessions to next earnings", recent_move_x: "recent move vs quiet", volume_x: "volume vs normal", surprise: "earnings surprise",
+    iv_pct: "IV percentile", iv_missing: "IV unknown", semis_up: "chip-sector trend", rel20: "chips vs market" };
   function renderModel(m) {
     var box = $("model");
     box.textContent = "";
     if (!m || (!m.quick && !m.full)) return;
     box.appendChild(el("h2", null, "Timeline model (paper only, never the default)"));
-    box.appendChild(el("p", "ev-thin", "One model reads each stock's whole news timeline (fading good and bad news by category, repeats, days to the next filing, quiet baseline, volume, earnings surprise, chip-sector backdrop, IV where it exists) and gives the chance of an up 5-day move versus the market. It was trained on Nov 2022 to 2024 and scored only on 2025 onward days it never saw, against a coin flip, the base rate and our counted odds. Lower log loss is better."));
+    box.appendChild(el("p", "ev-thin", "One model reads each stock's whole news timeline (fading good news (antidote) and bad news (poison) by category, netted into one daily dose, repeats, days to the next filing, quiet baseline, volume, earnings surprise, chip-sector backdrop, IV where it exists) and gives the chance of an up 5-day move versus the market. It was trained on Nov 2022 to 2024 and scored only on 2025 onward days it never saw, against a coin flip, the base rate and our counted odds. Lower log loss is better."));
     var t = el("table", "ev-cells");
     var hr = el("tr"); ["Test", "Rating", "Train rows", "Test rows", "Log loss: model", "coin", "base rate", "counted odds", "Confident-day hit rate"].forEach(function (h) { hr.appendChild(el("th", null, h)); }); t.appendChild(hr);
     [["quick", "Quick: NVDA, AMD, SMCI"], ["full", "All AI-race tickers"]].forEach(function (p) {
@@ -243,7 +246,7 @@
       names.slice(0, 40).forEach(function (n) {
         var x = lat[n];
         box.appendChild(el("div", "ev-thin", n + " " + x.date + ": " + Math.round(x.p_up * 100) + "% chance up over 5 days. Biggest pushes: " +
-          x.top_contributions.map(function (c) { return c.feature + " " + (c.log_odds > 0 ? "+" : "") + c.log_odds; }).join(", ") + "."));
+          x.top_contributions.map(function (c) { return (FEAT[c.feature] || c.feature) + " " + (c.log_odds > 0 ? "+" : "") + c.log_odds; }).join(", ") + "."));
       });
     }
   }

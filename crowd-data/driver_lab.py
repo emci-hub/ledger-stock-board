@@ -28,7 +28,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from crowd_data import filing_ai as FA  # noqa: E402
-from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT  # noqa: E402
+from crowd_data import drivers as DR, event_decay as ED, event_tables as ET, filing_text as FT, reader_feed as RF  # noqa: E402
 from crowd_data import dip_test as DT, news_ai as NA, policy as PO, relations as RL  # noqa: E402
 from crowd_data import mini_regime as MR  # noqa: E402
 from crowd_data.clean_options import read_options  # noqa: E402
@@ -458,6 +458,14 @@ def cmd_tables(cfg, a):
     need(cfg, "driver_lab.event_tables.enabled")
     for line in ET.write_empty(data_root(cfg)):
         print(line)
+
+
+def cmd_reader_feed(cfg, a):
+    need(cfg, "driver_lab.reader_feed.enabled")
+    df = RF.build(cfg, data_root(cfg))
+    p = RF.write(cfg, data_root(cfg))
+    print(f"{len(df)} rows -> {p}")
+    print(df.groupby("tier").size().to_string() if len(df) else "no CONFIRMED / WATCH rows yet")
 
 
 def cmd_relations(cfg, a):
@@ -901,6 +909,7 @@ if __name__ == "__main__":
     p.add_argument("--tickers", nargs="+", required=True)
     p.add_argument("--bench", default="SPY")
     sub.add_parser("tables")
+    sub.add_parser("reader-feed")
     p = sub.add_parser("relations")
     p.add_argument("--tickers", nargs="*")
     sub.add_parser("policy")
@@ -917,6 +926,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

@@ -902,6 +902,9 @@ driver_lab:
       corr_days: 120              # relation = correlation of daily moves over this many days ENDING the day before Day 0
       min_corr: 0.6               #   (dated, no look-ahead); related when >= this
       source_types: [LEADER_CHANGE, RESTATEMENT, CYBER_INCIDENT, LATE_FILING, DEAL_SIGNED, ACQUISITION_DONE, COMPANY_NEWS, EARNINGS]
+  reader_feed:                    # python crowd-data/driver_lab.py reader-feed (app build piece 1, emci 2026-12-11)
+    enabled: false                # dial: stored filing-reader labels -> store/driver_lab/events/filing_reader_feed.parquet (no AI)
+    include_watch: true           # WATCH rows ride along, always labelled "soft list, not graded"
   event_tables:                   # empty tables (Appendix B fields) for the desks; filled only with verified cases
     enabled: false                # dial: driver_lab.py tables writes empty parquet files under store/driver_lab/events
   # ---- Part 7 step 1b (emci 13:16-13:17Z): relationship map + government POLICY events. All dials off. ----

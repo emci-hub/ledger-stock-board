@@ -906,6 +906,17 @@ driver_lab:
     enabled: false                # dial: stored filing-reader labels -> store/driver_lab/events/filing_reader_feed.parquet (no AI)
     include_watch: true           # WATCH rows ride along, always labelled "soft list, not graded"
     include_older_versions: true  # tiered rows from earlier cascade readers (exam 8/9) count too, labelled as older; old no-tier versions never
+  section_tests:                  # FAST small-sample test per map section (emci 2026-12-11 lock). Criteria frozen BEFORE running.
+    enabled: false                # dial (flipped on with the first PC run)
+    names: [NVDA, AMD, SMCI]      # the sample: 3 AI names, AI-race era, data already cached, minutes, $0
+    # GREEN = pass, YELLOW = thin (works, not enough cases or no clear signal), RED = fail (section parked on the map)
+    s1_grading:   {green_min_events: 30, green_min_each_sign: 5, red_max_missing_day0_share: 0.2}
+    s2_shading:   {green_min_shaded_days: 10, names_with_timeline: 3}
+    s3_fear_iv:   {green_min_iv_share: 0.6, yellow_min_iv_share: 0.2}
+    s4_quiet:     {green_max_unexplained_share: 0.15, green_min_quiet_days: 60}
+    s5_pooled:    {green_min_n: 30, need_band_excludes_50: true}
+    s6_signals:   {green_min_closed_calls: 30}      # closed CALL/PUT paper tickets (NO TRADE tickets alone are YELLOW)
+    s7_page:      {green_min_explained_share: 0.95, yellow_min_explained_share: 0.7}
   timelines:                      # shades, regime gauge, quiet baseline, transition band (counted; frozen 2026-12-11 before results)
     enabled: false                # dial (flipped on with the first PC run)
     decay_days: {default: 4, LEADERSHIP: 14, DISTRESS_AND_FUNDING: 8}   # step 0 measured: earnings/8-K news ~4 sessions, leader change ~14
@@ -940,6 +951,7 @@ driver_lab:
   event_objects:                  # unified app (emci 2026-12-11): reader labels joined to Day 0 price; counted odds. NO AI, no spend.
     enabled: false                # dial (flipped on once the first PC run checks out)
     count_older_toward_odds: false  # older-reader rows show beside the current count but never count toward min_n_odds unless this is true (set before results)
+    prior_strength: 20            # shrinkage: a thin cell shows its own n plus a pooled estimate that borrows this many cases from its tier-wide parent
     min_n_odds: 30                # a cell shows up/down odds only with at least this many events that have a closed 5-day outcome
     pool_other: OTHER
     race_start: "2022-11-30"      # AI-race era starts (PREREGISTRATION); earlier events kept but shown as their own demoted era, never pooled in

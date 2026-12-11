@@ -573,12 +573,18 @@ def cmd_event_objects(cfg, a):
         led = ETK.update(cfg, root, objs, calgary())
         tickets = ETK.score(led)
         tickets["recent"] = json.loads(led.sort_values("day0", ascending=False).head(30)[["ticker", "day0", "call", "reasons", "status", "realized_5d_pct", "implied_5d_pct"]].to_json(orient="records", date_format="iso"))
+    section_map = []
+    if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
+        from crowd_data import section_tests as ST
+        section_map = ST.run(cfg, objs, cells, timelines, tickets, cards)
+        for s in section_map:
+            print(f"MAP {s['section']} {s['rating'].upper():6} {s['name']}: {s['why']}")
     rep = root / "reports"
     rep.mkdir(exist_ok=True)
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "tickets": tickets, "cards": cards}, default=str))
+                                                       "timelines": timelines, "tickets": tickets, "map": section_map, "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",

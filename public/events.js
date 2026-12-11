@@ -37,7 +37,8 @@
         r.appendChild(el("td", "n", c.median_n ? num(c.median_move, "%") + " (n=" + c.median_n + ")" : "unavailable"));
         r.appendChild(el("td", c.earns_odds ? "" : "ev-thin", c.earns_odds
           ? Math.round(c.p_up * 100) + "% up / " + Math.round(c.p_down * 100) + "% down (band " + Math.round(c.band_lo * 100) + "–" + Math.round(c.band_hi * 100) + "%)"
-          : (c.note || "too few cases")));
+          : (c.note || "too few cases") + (c.pooled_estimate_p_up != null
+            ? " · pooled estimate (borrows from all " + c.tier + " events, n=" + c.parent_n + "): " + Math.round(c.pooled_estimate_p_up * 100) + "% up, band " + Math.round(c.pooled_estimate_lo * 100) + "–" + Math.round(c.pooled_estimate_hi * 100) + "%" : "")));
         t.appendChild(r);
       });
       box.appendChild(t);
@@ -69,6 +70,22 @@
     box.appendChild(t);
   }
 
+  var MAPC = { green: ["#5fbf8f", "Pass"], yellow: ["#d6a84a", "Thin"], red: ["#e0645c", "Failed: parked"] };
+  function renderMap(rows) {
+    var box = $("map");
+    box.textContent = "";
+    if (!rows || !rows.length) return;
+    box.appendChild(el("h2", null, "Build map"));
+    box.appendChild(el("p", "ev-thin", "Each section got a fast test on NVDA, AMD and SMCI (AI-race era, cached data, $0). Green = passed, yellow = works but thin, red = failed and parked."));
+    rows.forEach(function (m) {
+      var c = MAPC[m.rating] || MAPC.yellow;
+      var r = el("div", "ev-map");
+      var dot = el("span", "ev-dot"); dot.style.background = c[0]; r.appendChild(dot);
+      r.appendChild(el("strong", null, m.section + ". " + m.name + " — " + c[1]));
+      r.appendChild(el("span", "ev-thin", " " + m.why));
+      box.appendChild(r);
+    });
+  }
   var SHADE = { good: "#5fbf8f", bad: "#e0645c", mixed: "#d6a84a", band: "#4a5a78", quiet: "#1a2233" };
   function renderTimelines(tls) {
     var box = $("timelines");
@@ -149,6 +166,7 @@
       if (!doc) { $("state-msg").textContent = "No events yet: the first snapshot has not been pushed."; return; }
       $("state-msg").textContent = "";
       $("asof").textContent = "Event Desk · updated " + String(doc.received_at || "").slice(0, 16).replace("T", " ") + " UTC · " + (doc.scope || "");
+      renderMap(doc.map || []);
       renderCells(doc.cells || []);
       renderDayTypes(doc.day_types || []);
       renderTimelines(doc.timelines || {});

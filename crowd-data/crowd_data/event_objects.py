@@ -19,7 +19,7 @@ from . import event_decay as ED
 from .regimes import settings as reg_settings
 
 COLS = ["ticker", "accession", "tier", "category", "pool", "era", "grade", "filed", "day0", "i", "abn0", "x0", "fwd_1_5",
-        "fwd_6_20", "pre_drift", "iv_ratio0", "iv0", "evidence", "label", "current_version"]
+        "fwd_6_20", "pre_drift", "iv_ratio0", "iv0", "base", "fwd_z", "evidence", "label", "current_version"]
 
 
 def settings(cfg: dict) -> dict:
@@ -69,7 +69,8 @@ def build(reader: pd.DataFrame, frame: pd.DataFrame, base_move: float, filings: 
             "fwd_1_5": float(np.nansum(post)) if len(post) == 5 and np.isfinite(post).all() else np.nan,   # full window or unknown
             "fwd_6_20": float(np.nansum(late)) if len(late) == 15 and np.isfinite(late).all() else np.nan,
             "pre_drift": float(np.nansum(pre)) if len(pre) == 5 and np.isfinite(pre).all() else np.nan,
-            "iv0": iv[i] if np.isfinite(iv[i]) else np.nan,
+            "iv0": iv[i] if np.isfinite(iv[i]) else np.nan, "base": base_move,
+            "fwd_z": (float(np.nansum(post)) / (base_move * np.sqrt(5))) if len(post) == 5 and np.isfinite(post).all() and base_move and base_move > 0 else np.nan,
             "iv_ratio0": iv[i] / base_iv if np.isfinite(iv[i]) and np.isfinite(base_iv) and base_iv > 0 else np.nan,
             "evidence": getattr(r, "reason", None), "label": r.label,
             "current_version": bool(getattr(r, "current_version", True))})
@@ -145,7 +146,39 @@ def cells(objs: pd.DataFrame, cfg: dict, col: str = "fwd_1_5") -> pd.DataFrame:
             else:
                 row.update({"note": f"too few cases (n={n}, need {need})"})
             rows.append(row)
-    return pd.DataFrame(rows)
+    out = pd.DataFrame(rows)
+    return _shrink(out, objs, cfg, col)
+
+
+def _shrink(cells_df: pd.DataFrame, objs: pd.DataFrame, cfg: dict, col: str) -> pd.DataFrame:
+    """A thin cell keeps its own n and 'too few cases', and ALSO shows a pooled estimate that borrows prior_strength cases
+    from its tier-wide parent (same era and tier, every pool). Labelled as a pooled estimate; never shown as the cell's own odds."""
+    S = settings(cfg)
+    m, need = float(S["prior_strength"]), int(S["min_n_odds"])
+    parent = {}
+    for era in ("ai_race", "pre_race"):
+        for tier in ("confirmed", "watch", "good"):
+            d = objs[(objs["era"] == era) & (objs["tier"] == tier)]
+            cur = d["current_version"].fillna(True).astype(bool) if "current_version" in d else pd.Series(True, index=d.index)
+            d = d if S.get("count_older_toward_odds") else d[cur]
+            d = d[d[col].notna()]
+            parent[(era, tier)] = (len(d), float((d[col] > 0).mean()) if len(d) else np.nan)
+    pe_p, pe_lo, pe_hi, pe_n = [], [], [], []
+    for r in cells_df.itertuples():
+        pn, pp = parent[(r.era, r.tier)]
+        if r.earns_odds or pn < need or not np.isfinite(pp):
+            pe_p.append(np.nan); pe_lo.append(np.nan); pe_hi.append(np.nan); pe_n.append(pn)
+            continue
+        n = r.with_outcome
+        up = (pp * m) + (0 if n == 0 else 0)                  # prior pseudo-ups; own ups added below
+        own = objs[(objs["pool"] == r.pool) & (objs["tier"] == r.tier) & (objs["era"] == r.era) & objs[col].notna()]
+        own_up = int((own[col] > 0).sum()) if n else 0
+        k, nn = own_up + pp * m, n + m
+        lo, hi = wilson(int(round(k)), int(round(nn)))
+        pe_p.append(round(k / nn, 3)); pe_lo.append(round(lo, 3)); pe_hi.append(round(hi, 3)); pe_n.append(pn)
+    cells_df["pooled_estimate_p_up"], cells_df["pooled_estimate_lo"] = pe_p, pe_lo
+    cells_df["pooled_estimate_hi"], cells_df["parent_n"] = pe_hi, pe_n
+    return cells_df
 
 
 def similar(event: pd.Series, objs: pd.DataFrame, cfg: dict, top: int = 5) -> pd.DataFrame:

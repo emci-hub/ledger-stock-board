@@ -169,9 +169,10 @@ def _shrink(cells_df: pd.DataFrame, objs: pd.DataFrame, cfg: dict, col: str) -> 
         if r.earns_odds or pn < need or not np.isfinite(pp):
             pe_p.append(np.nan); pe_lo.append(np.nan); pe_hi.append(np.nan); pe_n.append(pn)
             continue
-        n = r.with_outcome
-        up = (pp * m) + (0 if n == 0 else 0)                  # prior pseudo-ups; own ups added below
         own = objs[(objs["pool"] == r.pool) & (objs["tier"] == r.tier) & (objs["era"] == r.era) & objs[col].notna()]
+        if not S.get("count_older_toward_odds") and "current_version" in own:   # same rows the cell's n counts
+            own = own[own["current_version"].fillna(True).astype(bool)]
+        n = len(own)
         own_up = int((own[col] > 0).sum()) if n else 0
         k, nn = own_up + pp * m, n + m
         lo, hi = wilson(int(round(k)), int(round(nn)))

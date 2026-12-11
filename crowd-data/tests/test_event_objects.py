@@ -121,3 +121,13 @@ def test_all_thin_card_has_counts_and_median_with_n_but_no_odds():
     o = _objs(8, 0.5)
     c = EO.card(o.iloc[7], o, EO.cells(o, CFG), CFG)
     assert c["odds"] is None and c["descriptive"]["n"] == 8 and "too few cases" in c["odds_note"]
+
+
+def test_pooled_estimate_ignores_older_reader_rows():
+    # 20 current rows at 50% up; 20 older rows all up must not pull the pooled estimate toward 1.
+    old = _objs(20, 1.0).assign(current_version=False, accession=lambda d: "o" + d["accession"])
+    cur = _objs(20, 0.5).assign(current_version=True)
+    other = _objs(40, 0.5, pool="OTHER").assign(current_version=True, accession=lambda d: "z" + d["accession"])
+    r = EO.cells(pd.concat([cur, old, other]), CFG)
+    r = r[(r["pool"] == "RESULTS_OUTLOOK") & (r["tier"] == "confirmed") & (r["era"] == "ai_race")].iloc[0]
+    assert abs(r["pooled_estimate_p_up"] - 0.5) < 0.02

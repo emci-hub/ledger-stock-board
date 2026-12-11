@@ -59,8 +59,10 @@
     d.appendChild(g);
     var o = el("div", "ev-odds");
     if (c.odds) {
+      var lean = c.odds.band[0] <= 0.5 && c.odds.band[1] >= 0.5 ? " The band includes 50%, so there is no clear lean." : "";
+      var soft = c.tier === "watch" ? " This group is the soft WATCH list (not graded)." : "";
       o.textContent = "Counted odds from " + c.cell_with_outcome + " similar past events: " + Math.round(c.odds.p_up * 100) + "% rose, " +
-        Math.round(c.odds.p_down * 100) + "% fell over the next 5 days (95% band " + Math.round(c.odds.band[0] * 100) + "–" + Math.round(c.odds.band[1] * 100) + "%).";
+        Math.round(c.odds.p_down * 100) + "% fell over the next 5 days (95% band " + Math.round(c.odds.band[0] * 100) + "–" + Math.round(c.odds.band[1] * 100) + "%)." + lean + soft;
     } else {
       o.className = "ev-odds ev-thin";
       o.textContent = (c.odds_note || "too few cases") + ". No odds shown." +

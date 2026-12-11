@@ -102,3 +102,13 @@
 - **Later:**
   - Layer discovery: roadmap "Layer discovery and Parking Lot"; Step 0 plan only on emci's go.
   - The text fetcher misses Ex-99.1 on some earnings days (IBM 2020-10-19, NTAP 2025-11-25, TSLA 2022-10-19 = chart headings).
+
+## Exam 10 stop (2026-12-11, same-error rule)
+Redaction leaked three times before any AI call ($0 spent):
+1. Ticker/date in file names and XBRL. Fixed in 2ea51a0.
+2. Company names the cover parser missed: `&`, `Inc .`, N.V., caps. Fixed in bef9b95.
+3. Joined-up names in URLs, emails, exhibit file names and XBRL members, plus brand names (Supermicro,
+   UnitedHealthcare, nVent): 126 filings, 19 anchors.
+
+Stopped per the rule; a decision card asks emci for one bounded fix with an unredacted fallback. The PC holds the
+`exam10_gold.csv` (659 rows: 23 scored anchors, 7 seen, 629 blind) and scan scripts in its scratchpad.

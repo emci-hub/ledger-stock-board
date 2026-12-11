@@ -44,6 +44,7 @@
   }
 
   addLink("/desk", "Stock Desk");
+  addLink("/events", "Event Desk");
   markCurrent();
 
   if (!window.fetch) return;

@@ -1,0 +1,14 @@
+.ev-card{border:1px solid var(--bg-line);border-radius:12px;padding:14px 16px;margin:12px 0;background:#0d1320}
+.ev-head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline}
+.ev-head h3{margin:0;font-size:1.1rem}
+.ev-tag{font-size:.75rem;padding:2px 8px;border-radius:999px;border:1px solid var(--bg-line);color:var(--muted)}
+.ev-tag.confirmed{border-color:#5fbf8f;color:#5fbf8f}
+.ev-tag.watch{border-color:#d6a84a;color:#d6a84a}
+.ev-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 16px;margin:10px 0}
+.ev-grid div span{display:block;font-size:.72rem;color:var(--muted-dim)}
+.ev-odds{margin:8px 0;padding:8px 10px;border-radius:8px;background:#121a2b}
+.ev-thin{color:var(--muted-dim)}
+.ev-similar{font-size:.85rem;color:var(--muted)}
+table.ev-cells{border-collapse:collapse;width:100%;font-size:.85rem;margin:8px 0}
+table.ev-cells th,table.ev-cells td{padding:4px 8px;border-bottom:1px solid var(--bg-line);text-align:left}
+table.ev-cells td.n{font-variant-numeric:tabular-nums}

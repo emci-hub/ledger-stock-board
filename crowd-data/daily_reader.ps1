@@ -7,7 +7,7 @@
 param([switch]$Ai, [string]$Python = "python", [string]$AlertFile = "FILINGS READER - daily run FAILED.txt")
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
-foreach ($name in @("CROWD_DATA_ROOT", "SEC_USER_AGENT", "ANTHROPIC_API_KEY")) {
+foreach ($name in @("CROWD_DATA_ROOT", "SEC_USER_AGENT", "ANTHROPIC_API_KEY", "CROWD_SIGNAL_SYNC_TOKEN")) {
     if (-not [Environment]::GetEnvironmentVariable($name, "Process")) {
         $v = [Environment]::GetEnvironmentVariable($name, "User")
         if ($v) { [Environment]::SetEnvironmentVariable($name, $v, "Process") }
@@ -38,6 +38,8 @@ try {
     Step "new 8-Ks list" @($Python, "crowd-data\driver_lab.py", "daily-list")
     if ($Ai) { Step "capped AI run" @($Python, "crowd-data\driver_lab.py", "daily-ai", "--reason", "daily run $day", "--confirm") }
     Step "reader feed" @($Python, "crowd-data\driver_lab.py", "reader-feed")
+    Step "event objects (labels -> Day 0 price, free)" @($Python, "crowd-data\driver_lab.py", "event-objects")
+    Step "push Event Desk" @($Python, "crowd-data\push_events.py")
     "== done $day" | Tee-Object -FilePath $log -Append
     if (Test-Path $alert) { Remove-Item $alert -Force }
     exit 0

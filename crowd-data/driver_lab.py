@@ -556,7 +556,7 @@ def cmd_event_objects(cfg, a):
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), ""] + [f"- GAP {g}" for g in gaps]
     (rep / "event_odds.md").write_text("\n".join(lines))
     print(f"{len(objs)} event objects, {int(cells['earns_odds'].sum())} of {len(cells)} cells earn odds -> {rep / 'event_odds.md'}")
-    print(cells[["era", "pool", "tier", "events", "with_outcome", "note"]].to_string(index=False))
+    print(cells[["era", "pool", "tier", "events", "events_current_reader", "events_older_reader", "with_outcome", "median_move", "median_n", "note"]].to_string(index=False))
 
 
 def cmd_relations(cfg, a):

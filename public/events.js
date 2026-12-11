@@ -1,0 +1,91 @@
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function num(v, suffix) { return v == null || v !== v ? "unavailable" : (Math.round(v * 100) / 100) + (suffix || ""); }
+  var POOLS = { RESULTS_OUTLOOK: "Results and outlook", DISTRESS_AND_FUNDING: "Distress and funding",
+    ACCOUNTING_LEGAL_RISK: "Accounting, legal, risk", LEADERSHIP: "Leadership", OTHER: "Other" };
+  var ERAS = { ai_race: "AI-race era (from 30 Nov 2022)", pre_race: "Before the AI race (shown apart, never pooled)" };
+  function pool(p) { return POOLS[p] || p; }
+
+  function renderCells(cells) {
+    var box = $("cells");
+    box.textContent = "";
+    box.appendChild(el("h2", null, "How many cases each group has"));
+    ["ai_race", "pre_race"].forEach(function (era) {
+      var rows = cells.filter(function (c) { return c.era === era; });
+      if (!rows.length) return;
+      box.appendChild(el("h3", null, ERAS[era]));
+      var t = el("table", "ev-cells");
+      var hr = el("tr");
+      ["Group", "Reader", "Cases (current / older reader)", "With a closed 5-day result", "Middle 5-day move", "Odds"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+      t.appendChild(hr);
+      rows.forEach(function (c) {
+        var r = el("tr");
+        r.appendChild(el("td", null, pool(c.pool)));
+        r.appendChild(el("td", null, c.tier === "confirmed" ? "Confirmed bad" : "Watch (soft list)"));
+        r.appendChild(el("td", "n", c.events + " (" + c.events_current_reader + " / " + c.events_older_reader + ")"));
+        r.appendChild(el("td", "n", String(c.with_outcome)));
+        r.appendChild(el("td", "n", c.median_n ? num(c.median_move, "%") + " (n=" + c.median_n + ")" : "unavailable"));
+        r.appendChild(el("td", c.earns_odds ? "" : "ev-thin", c.earns_odds
+          ? Math.round(c.p_up * 100) + "% up / " + Math.round(c.p_down * 100) + "% down (band " + Math.round(c.band_lo * 100) + "–" + Math.round(c.band_hi * 100) + "%)"
+          : (c.note || "too few cases")));
+        t.appendChild(r);
+      });
+      box.appendChild(t);
+    });
+  }
+
+  function card(c) {
+    var d = el("article", "ev-card");
+    var h = el("div", "ev-head");
+    h.appendChild(el("h3", null, c.ticker + " · " + c.day0));
+    h.appendChild(el("span", "ev-tag " + c.tier, c.tier === "confirmed" ? "Confirmed bad news" : "Watch: soft list, not graded"));
+    h.appendChild(el("span", "ev-tag", pool(c.pool)));
+    h.appendChild(el("span", "ev-tag", c.era === "ai_race" ? "AI-race era" : "Before the AI race"));
+    d.appendChild(h);
+    var g = el("div", "ev-grid");
+    [["Day 0 move (× normal)", c.day0_move_x == null ? "unavailable" : c.day0_move_x + "×"],
+     ["5 days before (vs market)", num(c.pre_drift_pct, "%")],
+     ["Option IV vs before", c.iv_ratio == null ? "unavailable" : c.iv_ratio + "×"],
+     ["Cases in this group", c.cell_events + " (" + c.cell_current_reader + " current / " + c.cell_older_reader + " older reader)"]].forEach(function (p) {
+      var x = el("div"); x.appendChild(el("span", null, p[0])); x.appendChild(el("strong", null, p[1])); g.appendChild(x);
+    });
+    d.appendChild(g);
+    var o = el("div", "ev-odds");
+    if (c.odds) {
+      o.textContent = "Counted odds from " + c.cell_with_outcome + " similar past events: " + Math.round(c.odds.p_up * 100) + "% rose, " +
+        Math.round(c.odds.p_down * 100) + "% fell over the next 5 days (95% band " + Math.round(c.odds.band[0] * 100) + "–" + Math.round(c.odds.band[1] * 100) + "%).";
+    } else {
+      o.className = "ev-odds ev-thin";
+      o.textContent = (c.odds_note || "too few cases") + ". No odds shown." +
+        (c.descriptive ? " Middle move after similar events: " + num(c.descriptive.median_move_5d_pct, "%") + " (n=" + c.descriptive.n + ")." : "");
+    }
+    d.appendChild(o);
+    if (c.similar && c.similar.length) {
+      var s = el("div", "ev-similar", "Similar past events: " + c.similar.map(function (x) {
+        return x.ticker + " " + x.day0 + " (" + num(x.fwd_1_5, "%") + " over 5 days)";
+      }).join("; "));
+      d.appendChild(s);
+    }
+    return d;
+  }
+
+  fetch("/api/events", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+    .then(function (r) { return r.status === 404 ? null : r.json(); })
+    .then(function (doc) {
+      if (!doc) { $("state-msg").textContent = "No events yet: the first snapshot has not been pushed."; return; }
+      $("state-msg").textContent = "";
+      $("asof").textContent = "Event Desk · updated " + String(doc.received_at || "").slice(0, 16).replace("T", " ") + " UTC · " + (doc.scope || "");
+      renderCells(doc.cells || []);
+      var box = $("cards");
+      box.appendChild(el("h2", null, "Events (newest first)"));
+      (doc.cards || []).slice(0, 200).forEach(function (c) { box.appendChild(card(c)); });
+    })
+    .catch(function () { $("state-msg").textContent = "Could not load the event desk."; });
+}());

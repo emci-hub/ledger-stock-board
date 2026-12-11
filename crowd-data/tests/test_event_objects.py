@@ -103,3 +103,21 @@ def test_eras_never_pooled_together():
 
 def test_era_boundary():
     assert EO.era_of("2022-11-29", CFG) == "pre_race" and EO.era_of("2022-11-30", CFG) == "ai_race"
+
+
+def test_older_reader_rows_never_count_toward_odds():
+    o = pd.concat([_objs(20, 0.5).assign(current_version=True),
+                   _objs(20, 0.5).assign(current_version=False, accession=lambda d: "o" + d["accession"])])
+    r = EO.cells(o, CFG)
+    r = r[(r["pool"] == "RESULTS_OUTLOOK") & (r["tier"] == "confirmed") & (r["era"] == "ai_race")].iloc[0]
+    assert r["events_current_reader"] == 20 and r["events_older_reader"] == 20 and r["with_outcome"] == 20 and not r["earns_odds"]
+    cfg = copy.deepcopy(CFG)
+    cfg["driver_lab"]["event_objects"]["count_older_toward_odds"] = True
+    r2 = EO.cells(o, cfg)
+    assert r2[(r2["pool"] == "RESULTS_OUTLOOK") & (r2["tier"] == "confirmed") & (r2["era"] == "ai_race")].iloc[0]["earns_odds"]
+
+
+def test_all_thin_card_has_counts_and_median_with_n_but_no_odds():
+    o = _objs(8, 0.5)
+    c = EO.card(o.iloc[7], o, EO.cells(o, CFG), CFG)
+    assert c["odds"] is None and c["descriptive"]["n"] == 8 and "too few cases" in c["odds_note"]

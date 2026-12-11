@@ -13,12 +13,18 @@ from . import timelines as TL
 OTHER = ["since_last", "to_next_earn", "recent_move_x", "volume_x", "surprise", "surprise_missing", "iv_pct", "iv_missing", "semis_up", "rel20"]
 
 
+MOOD = ["iv_runup", "iv_runup_missing", "pcr", "pcr_missing", "filing_burst", "novelty_first"]
+INTER = {"bad_x_fear": lambda d: d["bad_p"] * d["_fear"], "good_x_calm": lambda d: d["good_p"] * (1 - d["_fear"]),
+         "net_x_fear": lambda d: d["net_dose"] * d["_fear"], "bad_x_storm": lambda d: d["bad_p"] * d["storm"],
+         "net_x_sector": lambda d: d["net_dose"] * (d["semis_up"] - 0.5) * 2}
+
+
 def settings(cfg: dict) -> dict:
     return cfg["driver_lab"]["timeline_model"]
 
 
 def dataset(t: str, day: pd.DataFrame, base: float, objs_t: pd.DataFrame, vx: pd.Series, earn: pd.DataFrame | None,
-            reg: pd.DataFrame, cfg: dict, ivp: pd.Series | None = None) -> pd.DataFrame:
+            reg: pd.DataFrame, cfg: dict, ivp: pd.Series | None = None, extras: dict | None = None) -> pd.DataFrame:
     S, T = settings(cfg), TL.settings(cfg)
     n = len(day)
     if n < 60 or not base or base <= 0:
@@ -76,6 +82,42 @@ def dataset(t: str, day: pd.DataFrame, base: float, objs_t: pd.DataFrame, vx: pd
     ivs = ivp.reindex(dates.values) if ivp is not None and len(ivp) else pd.Series(np.nan, index=dates.values)
     out["iv_missing"] = ivs.isna().astype(float).to_numpy()
     out["iv_pct"] = ivs.fillna(0.0).to_numpy()
+    ex = extras or {}
+    M = S.get("mood", {})
+    iv = ex.get("iv_atm")
+    iv = pd.Series(np.nan, index=dates.values) if iv is None else iv.reindex(dates.values)
+    ivv = iv.to_numpy(dtype="float64")
+    back = int(M.get("iv_runup_days", 10))
+    runup = np.full(n, np.nan)
+    for j in range(back, n):
+        if np.isfinite(ivv[j]) and np.isfinite(ivv[j - back]) and ivv[j - back] > 0:
+            runup[j] = ivv[j] / ivv[j - back] - 1.0
+    near = out["to_next_earn"] <= int(M.get("iv_runup_window", 10))
+    ok_ru = np.isfinite(runup) & near                     # only the run-up INTO an anchor counts
+    out["iv_runup_missing"] = (~ok_ru).astype(float)
+    out["iv_runup"] = np.where(ok_ru, np.clip(runup, -1, 2), 0.0)
+    pc = ex.get("pcr")
+    pcs = pd.Series(np.nan, index=dates.values) if pc is None else pc.reindex(dates.values)
+    out["pcr_missing"] = pcs.isna().astype(float).to_numpy()
+    out["pcr"] = np.log(pcs.clip(0.05, 20)).fillna(0.0).to_numpy()
+    fd = ex.get("filed")
+    if fd is not None and len(fd):
+        counts = pd.Series(1.0, index=pd.DatetimeIndex(fd)).groupby(level=0).sum().reindex(dates, fill_value=0.0)
+        out["filing_burst"] = counts.rolling(int(M.get("filing_burst_days", 5)), min_periods=1).sum().clip(0, 10).to_numpy()
+        out["fil_have"] = np.ones(n)
+    else:
+        out["filing_burst"], out["fil_have"] = np.zeros(n), np.zeros(n)
+    nov = np.zeros(n)
+    firsts = {}
+    for i, _, _, pool, _, _ in sorted(items, key=lambda x: x[0]):
+        if pool not in firsts:
+            firsts[pool] = i
+    for pool, i in firsts.items():
+        for k in range(int(M.get("novelty_days", 5))):
+            if i + k < n:
+                nov[i + k] = 1.0
+    out["novelty_first"] = nov
+    out["vol_have"] = np.full(n, 1.0 if len(vx) else 0.0)
     out["paper_vs_talk"] = np.full(n, np.nan)                       # slot for the paper-vs-talk tag; empty until it is built
     out["recent_move_x"] = (pd.Series(np.abs(abn)).rolling(5, min_periods=3).mean() / base).to_numpy()
     out["volume_x"] = (vx.reindex(dates.values).fillna(1.0).clip(0, 8).to_numpy() if len(vx) else np.ones(n))
@@ -117,7 +159,7 @@ def _design(df, pool_cols, scale_pool, mu=None, sd=None, extra=()):
 
 
 def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFrame, names: list[str] | None = None,
-        blocks: pd.DataFrame | None = None) -> dict:
+        blocks: pd.DataFrame | None = None, mood: bool = False) -> dict:
     from sklearn.linear_model import LogisticRegression, Ridge
     S = settings(cfg)
     ds = []
@@ -126,7 +168,8 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
             continue
         if t not in aux:
             continue
-        d = dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg, cfg, aux[t][1])
+        d = dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg, cfg, aux[t][1],
+                    {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3] if len(aux[t]) > 3 else None, "filed": aux[t][4] if len(aux[t]) > 4 else None})
         if len(d):
             ds.append(d)
     if not ds:
@@ -139,6 +182,14 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
         df = df.merge(blocks, on="date", how="left")
         for c in blk_cols:
             df[c] = df[c].fillna(0.0)
+    df["storm"] = df[blk_cols].max(axis=1) if blk_cols else 0.0
+    df["_fear"] = np.where(df["iv_missing"] == 0, df["iv_pct"], 0.5)
+    for k, f in INTER.items():
+        df[k] = f(df)
+    cover = {"fear_iv_percentile": float((df["iv_missing"] == 0).mean()), "put_call_ratio": float((df["pcr_missing"] == 0).mean()),
+             "iv_runup_into_anchor": float((df["iv_runup_missing"] == 0).mean()), "abnormal_volume": float(df["vol_have"].mean()),
+             "filing_bursts": float(df["fil_have"].mean()), "sector_mood": float(df["semis_up"].ne(0.5).mean()),
+             "storm_days": float((df["storm"] > 0).mean()), "novelty_first_days": float((df["novelty_first"] > 0).mean())}
     pool_cols = sorted(c for c in df.columns if c.startswith("p_"))
     RB_min = cfg["driver_lab"].get("regime_blocks", {}).get("min_train_days_for_covariate", 60)
     used_cov = set()
@@ -158,6 +209,8 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
             continue
         extra = [c for c in blk_cols if tr[c].sum() >= RB_min]       # a block flag enters only with 60+ training sessions
         used_cov.update(extra)
+        if mood:
+            extra = extra + MOOD + [k for k in settings(cfg)["mood"]["interactions"]] + (["storm"] if tr["storm"].sum() >= RB_min else [])
         Xtr, cols, mu, sd = _design(tr, pool_cols, scale_pool, extra=extra)
         ytr = (tr["y"] > 0).astype(int).to_numpy()
         clf = LogisticRegression(C=S["C"], max_iter=500).fit(Xtr, ytr)
@@ -239,5 +292,5 @@ def run(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFram
             "tickers": int(df["ticker"].nunique()), "log_loss": {k: round(v, 4) for k, v in ll.items()}, "brier": {k: round(v, 4) for k, v in br.items()},
             "confident_days": n_conf, "confident_hit_rate": None if not n_conf else round(hits / n_conf, 3),
             "confident_band": None if not n_conf or not np.isfinite(lo) else [round(float(lo), 3), round(float(hi), 3)],
-            "vs_counted_odds_ci": [round(d_lo, 4), round(d_hi, 4)], "regime_views": views, "block_covariates_used": sorted(used_cov),
+            "vs_counted_odds_ci": [round(d_lo, 4), round(d_hi, 4)], "trial": 2 if mood else 1, "mood_coverage": {k: round(v, 3) for k, v in cover.items()}, "regime_views": views, "block_covariates_used": sorted(used_cov),
             "size_mae_x": {k: round(v, 3) for k, v in mae.items()}, "latest": lat}

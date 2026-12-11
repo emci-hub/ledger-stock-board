@@ -71,3 +71,28 @@ def test_regime_views_and_covariate_rule():
     v = r["regime_views"]
     assert v["all_days"]["days"] == v["block_days"]["days"] + v["excluding_block_days"]["days"]
     assert "RATE_SHOCK" not in r["block_covariates_used"]      # only 14 flagged sessions ever: reported, not modelled
+
+
+def test_mood_columns_missing_flags_and_no_imputation():
+    frames, aux, objs, reg = _world(n=200, tickers=("AAA",))
+    day, base = frames["AAA"]
+    ex = {"iv_atm": None, "pcr": None, "filed": pd.DatetimeIndex([day["date"].iloc[50], day["date"].iloc[51]])}
+    d = TM.dataset("AAA", day, base, objs, aux["AAA"][0], aux["AAA"][2], reg, CFG, aux["AAA"][1], ex)
+    assert (d["pcr_missing"] == 1).all() and (d["pcr"] == 0).all() and (d["iv_runup_missing"] == 1).all()
+    assert d.loc[51, "filing_burst"] == 2 and d.loc[100, "filing_burst"] == 0
+
+
+def test_iv_runup_only_counts_into_an_anchor():
+    frames, aux, objs, reg = _world(n=200, tickers=("AAA",))
+    day, base = frames["AAA"]
+    iv = pd.Series(np.linspace(0.3, 0.6, 200), index=day["date"])
+    d = TM.dataset("AAA", day, base, objs, aux["AAA"][0], aux["AAA"][2], reg, CFG, aux["AAA"][1], {"iv_atm": iv})
+    near = d["to_next_earn"] <= 10
+    assert ((d["iv_runup_missing"] == 0) <= (near & (np.arange(len(d)) >= 10))).all()
+    assert (d.loc[near & (np.arange(len(d)) >= 10), "iv_runup"] > 0).all()
+
+
+def test_trial_two_runs_and_is_not_green_on_noise():
+    frames, aux, objs, reg = _world()
+    r = TM.run(CFG, frames, aux, objs, reg, mood=True)
+    assert r["trial"] == 2 and r["rating"] in ("red", "yellow") and "fear_iv_percentile" in r["mood_coverage"]

@@ -235,10 +235,12 @@
     if (!m || (!m.quick && !m.full)) return;
     box.appendChild(el("h2", null, "Timeline model (paper only, never the default)"));
     box.appendChild(el("p", "ev-thin", "One model reads each stock's whole news timeline (fading good news (antidote) and bad news (poison) by category, netted into one daily dose, repeats, days to the next filing, quiet baseline, volume, earnings surprise, chip-sector backdrop, IV where it exists) and gives the chance of an up 5-day move versus the market. It was trained on Nov 2022 to 2024 and scored only on 2025 onward days it never saw, against a coin flip, the base rate and our counted odds. Lower log loss is better."));
+    box.appendChild(el("p", "ev-thin", "Trial 2 adds the emotion layer (fear from option prices, attention, storm, sector mood, novelty, and how dose and mood interact). It was registered before its result, uses the same split, and looks at the same 2025+ days trial 1 did, so treat it as a second look, not a fresh test."));
     var t = el("table", "ev-cells");
     var hr = el("tr"); ["Test", "Rating", "Train rows", "Test rows", "Log loss: model", "coin", "base rate", "counted odds", "Confident-day hit rate"].forEach(function (h) { hr.appendChild(el("th", null, h)); }); t.appendChild(hr);
-    [["quick", "Quick: NVDA, AMD, SMCI"], ["full", "All AI-race tickers"]].forEach(function (p) {
+    [["quick", "Trial 1 quick: NVDA, AMD, SMCI"], ["full", "Trial 1 all AI-race tickers"], ["quick2", "Trial 2 (emotion layer) quick"], ["full2", "Trial 2 (emotion layer) all tickers"]].forEach(function (p) {
       var v = m[p[0]]; if (!v) return;
+      if (v.parked) { box.appendChild(el("p", "ev-thin", p[1] + ": " + v.why)); return; }
       var ll = v.log_loss || {}, r = el("tr");
       r.appendChild(el("td", null, p[1])); r.appendChild(el("td", null, v.rating)); r.appendChild(el("td", "n", String(v.n_train))); r.appendChild(el("td", "n", String(v.n_test)));
       ["model", "coin", "base_rate", "counted_odds"].forEach(function (k) { r.appendChild(el("td", "n", ll[k] == null ? "unavailable" : String(ll[k]))); });
@@ -262,6 +264,75 @@
           x.top_contributions.map(function (c) { return (FEAT[c.feature] || c.feature) + " " + (c.log_odds > 0 ? "+" : "") + c.log_odds; }).join(", ") + "."));
       });
     }
+  }
+
+  function wilson(k, n) {
+    var z = 1.96, p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+    return [(c - m) / d, (c + m) / d];
+  }
+  function renderHeatmap(charts) {
+    var box = $("heatmap");
+    box.textContent = "";
+    var names = Object.keys(charts || {}).filter(function (t) { return charts[t] && charts[t].net; }).sort();
+    if (!names.length) return;
+    box.appendChild(el("h2", null, "Calendar heatmap: dose and mood, day by day"));
+    box.appendChild(el("p", "ev-thin", "Left half of each day = net dose: green is good news (antidote) still in the price, red is bad news (poison), pale is neither. Right half = fear: purple is stronger the higher the option-implied fear percentile; grey means unknown. A white ring marks volume of at least 2x normal. Click a day for its factors and for similar earlier days across all the AI stocks (counted only with 30+ closed cases)."));
+    var sel = el("select", "ev-sel");
+    names.forEach(function (t) { var o = el("option", null, t); o.value = t; sel.appendChild(o); });
+    box.appendChild(sel);
+    var grid = el("div", "ev-heat"); box.appendChild(grid);
+    var info = el("div", "ev-detail"); box.appendChild(info);
+    function bucketNet(v) { return v == null ? null : v > 0.15 ? "good" : v < -0.15 ? "bad" : "flat"; }
+    function bucketFear(v) { return v == null ? "unknown" : v >= 0.66 ? "high" : v <= 0.33 ? "low" : "mid"; }
+    function similar(t, i) {
+      var c = charts[t], bn = bucketNet(c.net[i]), bf = bucketFear(c.fear ? c.fear[i] : null), day = new Date(c.dates[i]);
+      var ups = 0, n = 0, xs = [];
+      Object.keys(charts).forEach(function (u) {
+        var d = charts[u]; if (!d.net || !d.fwd5) return;
+        for (var k = 0; k < d.dates.length; k++) {
+          if (d.fwd5[k] == null || bucketNet(d.net[k]) !== bn || bucketFear(d.fear ? d.fear[k] : null) !== bf) continue;
+          if ((day - new Date(d.dates[k])) / 86400000 < 10) continue;          // its 5-day outcome had to be closed before this day
+          n++; xs.push(d.fwd5[k]); if (d.fwd5[k] > 0) ups++;
+        }
+      });
+      xs.sort(function (a, b) { return a - b; });
+      return { n: n, bn: bn, bf: bf, ups: ups, med: n ? xs[Math.floor(n / 2)] : null };
+    }
+    function show(t, i) {
+      var c = charts[t], s = similar(t, i);
+      info.textContent = "";
+      info.appendChild(el("p", null, t + " " + c.dates[i] + ": net dose " + (c.net[i] == null ? "unavailable" : c.net[i]) + " (" + (s.bn || "unknown") + "), fear percentile " +
+        (c.fear && c.fear[i] != null ? Math.round(c.fear[i] * 100) + "%" : "unknown (no option history)") + ", volume " + (c.vol && c.vol[i] != null ? c.vol[i] + "x normal" : "unavailable") +
+        ", SEC filings in the last 5 sessions " + (c.burst && c.burst[i] != null ? c.burst[i] : "unavailable") + ", regime blocks that day: see the strips on the chart."));
+      if (s.bn == null) return;
+      if (s.n >= 30) {
+        var w = wilson(s.ups, s.n);
+        info.appendChild(el("p", null, "Similar earlier days across all stocks (dose " + s.bn + ", fear " + s.bf + "): " + s.n + " cases, " + Math.round(s.ups / s.n * 100) + "% were up over the next 5 days versus the market (95% band " +
+          Math.round(w[0] * 100) + "–" + Math.round(w[1] * 100) + "%), middle move " + s.med + "x normal." + (w[0] <= 0.5 && w[1] >= 0.5 ? " The band includes 50%, so no clear lean." : "")));
+      } else {
+        info.appendChild(el("p", "ev-thin", "Similar earlier days (dose " + s.bn + ", fear " + s.bf + "): too few cases (n=" + s.n + "). No odds shown."));
+      }
+    }
+    function draw(t) {
+      grid.textContent = ""; info.textContent = "";
+      var c = charts[t], hdr = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+      hdr.forEach(function (h) { grid.appendChild(el("span", "ev-hh", h)); });
+      var first = new Date(c.dates[0]); var pad = (first.getUTCDay() + 6) % 7;
+      for (var k = 0; k < pad && pad < 5; k++) grid.appendChild(el("span", "ev-hc"));
+      c.dates.forEach(function (d, i) {
+        var cell = el("button", "ev-hc"); cell.type = "button";
+        var n = c.net[i], f = c.fear ? c.fear[i] : null;
+        var left = n == null ? "#222b40" : n >= 0 ? "rgba(95,191,143," + Math.min(1, 0.1 + Math.abs(n)) + ")" : "rgba(224,100,92," + Math.min(1, 0.1 + Math.abs(n)) + ")";
+        var right = f == null ? "#2a3248" : "rgba(160,120,230," + (0.15 + 0.85 * f) + ")";
+        cell.style.background = "linear-gradient(90deg," + left + " 50%," + right + " 50%)";
+        if (c.vol && c.vol[i] != null && c.vol[i] >= 2) cell.style.outline = "2px solid #fff";
+        cell.title = d; cell.appendChild(el("small", null, d.slice(8)));
+        cell.addEventListener("click", function () { show(t, i); });
+        grid.appendChild(cell);
+      });
+    }
+    sel.addEventListener("change", function () { draw(sel.value); });
+    draw(names[0]);
   }
 
   function renderTickets(t) {
@@ -327,6 +398,7 @@
       renderTickets(doc.tickets);
       renderCharts(doc.charts || {}, doc.cards || [], doc.regime_spans || []);
       renderPatterns(doc.patterns || []);
+      renderHeatmap(doc.charts || {});
       renderModel(doc.timeline_model);
       var box = $("cards");
       box.appendChild(el("h2", null, "Events (newest first)"));

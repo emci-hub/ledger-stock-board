@@ -538,7 +538,8 @@ def cmd_event_objects(cfg, a):
         day = MR.daily_frame(stock, cfg)
         day["abn"] = day["ret"] - (day["date"].map(bench) if bench is not None and t != C["benchmark"] else 0.0)
         closes = pd.Series(pd.to_numeric(stock["close"], errors="coerce").values, index=pd.to_datetime(stock["date"]))
-        opt = MR.option_frame(read_options(store, t, cfg), closes, cfg)
+        raw_o = read_options(store, t, cfg)
+        opt = MR.option_frame(raw_o, closes, cfg)
         day = day.merge(opt[["date", "iv_atm"]], on="date", how="left") if len(opt) else day.assign(iv_atm=np.nan)
         q = day.merge(tag(day["date"], earn, macro, fil, cfg, macro_window=tuple(R["tight_macro_window"])), on="date")
         q = q[q["regime"] == "QUIET"]
@@ -547,7 +548,14 @@ def cmd_event_objects(cfg, a):
         if (cfg["driver_lab"].get("chart_view") or {}).get("enabled") or (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
             from crowd_data import chart_data as CH
             CV = CH.settings(cfg)
-            aux[t] = (CH.volume_x(stock, CV["volume_window"]), CH.iv_percentile(day.set_index("date")["iv_atm"], CV["iv_min_prior"]), earn)
+            pcr = None
+            if raw_o is not None and len(raw_o) and {"type", "volume", "date"} <= set(raw_o.columns):
+                vv = raw_o.assign(date=pd.to_datetime(raw_o["date"]), volume=pd.to_numeric(raw_o["volume"], errors="coerce"))
+                pv = vv[vv["type"].astype(str).str.upper().str.startswith("P")].groupby("date")["volume"].sum(min_count=1)
+                cv_ = vv[vv["type"].astype(str).str.upper().str.startswith("C")].groupby("date")["volume"].sum(min_count=1)
+                pcr = (pv / cv_).where(cv_ > 0).dropna()
+            filed = pd.DatetimeIndex(pd.to_datetime(fil["filed"])) if fil is not None and len(fil) else None
+            aux[t] = (CH.volume_x(stock, CV["volume_window"]), CH.iv_percentile(day.set_index("date")["iv_atm"], CV["iv_min_prior"]), earn, pcr, filed)
         objs.append(EO.build(rows, day, base, fil, cfg, t))
     objs = pd.concat(objs, ignore_index=True) if objs else pd.DataFrame(columns=EO.COLS)
     cells = EO.cells(objs, cfg)
@@ -599,7 +607,12 @@ def cmd_event_objects(cfg, a):
         for t, (day, base) in frames.items():
             if t in aux and t in timelines:
                 tl = TL.build(day, objs[objs["ticker"] == t], base, cfg)
-                charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg)
+                heat = None
+                if (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
+                    from crowd_data import timeline_model as TM
+                    heat = TM.dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg_df, cfg, aux[t][1],
+                                      {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3], "filed": aux[t][4]})
+                charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg, heat)
     tmodel = {}
     regime_spans = []
     if aux and (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
@@ -613,6 +626,19 @@ def cmd_event_objects(cfg, a):
             regime_spans = RB.spans(blocks_df, cfg) if len(blocks_df) else []
         tmodel = {"quick": TM.run(cfg, frames, aux, objs, reg_df, names=TMS["names"], blocks=blocks_df if len(blocks_df) else None),
                   "full": TM.run(cfg, frames, aux, objs, reg_df, blocks=blocks_df if len(blocks_df) else None)}
+        if (TMS.get("mood") or {}).get("enabled"):
+            q2 = TM.run(cfg, frames, aux, objs, reg_df, names=TMS["names"], blocks=blocks_df if len(blocks_df) else None, mood=True)
+            q1 = tmodel["quick"]
+            if q2["rating"] != "red" and q2["log_loss"]["model"] >= q1["log_loss"]["model"]:
+                q2["rating"], q2["why"] = "red", "does not beat trial 1 on the same rows (" + q2["why"] + ")"
+            tmodel["quick2"] = q2
+            if q2["rating"] != "red":
+                f2 = TM.run(cfg, frames, aux, objs, reg_df, blocks=blocks_df if len(blocks_df) else None, mood=True)
+                if f2["rating"] != "red" and f2["log_loss"]["model"] >= tmodel["full"]["log_loss"]["model"]:
+                    f2["rating"], f2["why"] = "red", "does not beat trial 1 on the same rows (" + f2["why"] + ")"
+                tmodel["full2"] = f2
+            else:
+                tmodel["full2"] = {"rating": "red", "why": "quick test RED, full run parked (pre-registered)", "n_train": 0, "n_test": 0, "parked": True}
         for k, v in tmodel.items():
             if v.get("regime_views"):
                 print(f"REGIME VIEWS {k}: " + "; ".join(f"{n} {w.get('days')} days {w.get('log_loss', w.get('note'))}" for n, w in v["regime_views"].items()))
@@ -626,9 +652,12 @@ def cmd_event_objects(cfg, a):
             from crowd_data import chart_data as CH
             section_map += CH.tests(cfg, charts, cards)
         if tmodel:
-            for k, name in (("quick", "Timeline model, quick test on NVDA/AMD/SMCI"), ("full", "Timeline model, all AI-race tickers")):
+            for k, name in (("quick", "Timeline model, quick test on NVDA/AMD/SMCI"), ("full", "Timeline model, all AI-race tickers"),
+                            ("quick2", "Trial 2 (emotion layer), quick test on NVDA/AMD/SMCI"), ("full2", "Trial 2 (emotion layer), all AI-race tickers")):
+                if k not in tmodel:
+                    continue
                 v = tmodel[k]
-                section_map.append({"section": "8" + ("a" if k == "quick" else "b"), "name": name + " (paper only, never default)", "rating": v["rating"],
+                section_map.append({"section": {"quick": "8a", "full": "8b", "quick2": "9a", "full2": "9b"}[k], "name": name + " (paper only, never default)", "rating": v["rating"],
                                     "why": f"{v['why']}. Test log loss {v.get('log_loss')}, confident-day hit rate {v.get('confident_hit_rate')} on {v.get('confident_days')} days",
                                     "numbers": {"n_train": v["n_train"], "n_test": v["n_test"]}})
         if tmodel and (cfg["driver_lab"].get("regime_blocks") or {}).get("enabled"):
@@ -651,6 +680,32 @@ def cmd_event_objects(cfg, a):
             section_map.append({"section": "8c", "name": "Regime blocks (COVID, rate shock, tariff war) as parent state, AI race primary",
                                 "rating": r8, "why": w8 + ". Blocks: " + ", ".join(f"{x['label']} {x['start']}" + (f" to {x['end']}" if x['end'] else " (running)") for x in regime_spans) +
                                 "; block flags enter the model only with 60+ training sessions", "numbers": {"views": {k: v.get("days") for k, v in vs.items()}}})
+        if tmodel:
+            cov = (tmodel["full"].get("mood_coverage") or {})
+            def _r(c):
+                return "green" if c >= 0.8 else ("yellow" if c >= 0.2 else "red")
+            facs = [("9c", "Fear: IV percentile", "fear_iv_percentile", "our option store; thin outside names with options history"),
+                    ("9d", "Fear: put/call tilt", "put_call_ratio", "our stored option volumes (same store the Crowd Signal model reads)"),
+                    ("9e", "Fear: IV run-up into the next anchor ('priced in')", "iv_runup_into_anchor", "only counted in the 10 sessions before earnings, so thin by design"),
+                    ("9f", "Attention: abnormal volume", "abnormal_volume", "stored prices"),
+                    ("9g", "Attention: filing bursts", "filing_bursts", "stored SEC filing dates"),
+                    ("9h", "Sector mood: SMH trend and chips vs market", "sector_mood", "stored SMH/SPY prices"),
+                    ("9i", "Novelty: first vs repeat event type", "novelty_first_days", "reader tags (share of days inside a first-of-type window)")]
+            for sec, nm, key, src in facs:
+                c = cov.get(key)
+                if c is None:
+                    continue
+                rt = _r(c) if key not in ("iv_runup_into_anchor", "novelty_first_days") else ("yellow" if key == "iv_runup_into_anchor" else "green")
+                section_map.append({"section": sec, "name": "Emotion factor: " + nm, "rating": rt, "why": f"live on {c:.0%} of ticker-days; source: {src}", "numbers": {"coverage": c}})
+            sd = cov.get("storm_days")
+            if sd is not None:
+                section_map.append({"section": "9j", "name": "Emotion factor: storm (regime block)", "rating": "yellow",
+                                    "why": f"{sd:.1%} of ticker-days sit inside a block; blocks are short, only a flag, and enter the model only with 60+ training sessions", "numbers": {"coverage": sd}})
+            for sec, nm in (("9k", "crowd bullish %"), ("9l", "analyst Buy %"), ("9m", "sentiment momentum"), ("9n", "paper vs talk")):
+                section_map.append({"section": sec, "name": "Emotion factor: " + nm, "rating": "red",
+                                    "why": "no free source (or the tag is not built); parked, column slot kept empty" if nm != "paper vs talk" else "tag not built; empty slot in the model", "numbers": {}})
+            section_map.append({"section": "9o", "name": "Calendar heatmap: net dose and mood per day, click for factors and similar days", "rating": "green" if charts else "red",
+                                "why": f"{len(charts)} tickers drawn" if charts else "no chart data", "numbers": {"tickers": len(charts)}})
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
         section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
                             "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),

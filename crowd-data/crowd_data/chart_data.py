@@ -71,7 +71,7 @@ def context_at(day0, vx: pd.Series, ivp: pd.Series, reg: pd.DataFrame, earn: pd.
 
 
 def build(t: str, day: pd.DataFrame, tl: pd.DataFrame, cards: list[dict], card_index: dict, vx: pd.Series, earn: pd.DataFrame | None,
-          macro: pd.DataFrame | None, calls: dict, cfg: dict) -> dict:
+          macro: pd.DataFrame | None, calls: dict, cfg: dict, heat: pd.DataFrame | None = None) -> dict:
     """day: date, adj_close, abn. tl: timelines frame (date, state, good_p, bad_p, unexplained). cards: this ticker's cards
     (each already carries explain/odds/similar). card_index: (ticker, day0, category) -> index in the doc's card list."""
     S = settings(cfg)
@@ -103,7 +103,13 @@ def build(t: str, day: pd.DataFrame, tl: pd.DataFrame, cards: list[dict], card_i
             md = pd.Timestamp(r.date)
             if first <= md <= last + pd.Timedelta(days=S["upcoming_days"]):
                 anchors.append({"date": str(md.date()), "kind": "macro", "upcoming": bool(md > last), "name": str(getattr(r, "event", getattr(r, "kind", "macro")))})
-    return {"from": str(first.date()), "dates": [str(x.date()) for x in d["date"]], "close": [None if pd.isna(x) else round(float(x), 2) for x in d["adj_close"]],
+    hm = {}
+    if heat is not None and len(heat):
+        h = heat.set_index("date").reindex(d["date"].values)
+        r2 = lambda c, k=3: [None if pd.isna(x) else round(float(x), k) for x in h[c]] if c in h else None
+        hm = {"net": r2("net_dose"), "fear": [None if (pd.isna(a) or b == 1) else round(float(a), 2) for a, b in zip(h["iv_pct"], h["iv_missing"])] if "iv_pct" in h else None,
+              "vol": r2("volume_x", 1), "fwd5": r2("y", 2), "burst": r2("filing_burst", 0)}
+    return {**hm, "from": str(first.date()), "dates": [str(x.date()) for x in d["date"]], "close": [None if pd.isna(x) else round(float(x), 2) for x in d["adj_close"]],
             "state": "".join(STATE_CODE.get(s, "q") for s in tlw["state"]) if len(tlw) == len(d) else None,
             "good_p": [round(float(x), 2) for x in tlw["good_p"]] if len(tlw) == len(d) else None,
             "bad_p": [round(float(x), 2) for x in tlw["bad_p"]] if len(tlw) == len(d) else None,

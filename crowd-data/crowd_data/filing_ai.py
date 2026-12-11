@@ -646,7 +646,7 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
     out_dir.mkdir(parents=True, exist_ok=True)
     every = int(S.get("save_every") or 25)
     res = {}
-    spent, stopped = 0.0, False
+    spent, stopped, spent_prev = 0.0, False, 0.0
     pin = (S.get("price_in_per_mtok") or {}).get(S["model"]) or 0.0
     pout = (S.get("price_out_per_mtok") or {}).get(S["model"]) or 0.0
     for t in tickers:
@@ -737,10 +737,11 @@ def label(cfg: dict, root: Path, call, tickers: list[str], limit: int | None = N
             if len(rows) % every == 0:
                 save()
         allr = save()
-        res[t] = {"spent_usd": round(spent, 4), "budget_stopped": stopped, "labelled": len(rows), "failed": failed, "not_cached": nocache, "total": len(allr),
+        res[t] = {"spent_usd": round(spent - spent_prev, 4), "budget_stopped": stopped, "labelled": len(rows), "failed": failed, "not_cached": nocache, "total": len(allr),
                   "chars": int(sum(r["chars_sent"] for r in rows)),
                   "in_tokens": int(sum(r["in_tokens"] or 0 for r in rows)),
                   "out_tokens": int(sum(r["out_tokens"] or 0 for r in rows))}
+        spent_prev = spent
         log(f"{t}: {len(rows)} labelled ({failed} failed, {nocache} not cached), {len(allr)} total")
     return res
 

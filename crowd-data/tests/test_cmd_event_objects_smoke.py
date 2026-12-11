@@ -55,6 +55,11 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     monkeypatch.setattr(FT, "_read_cache", lambda r, t, acc: [("", "the chief executive officer resigned effective immediately." if acc == "x1" else "we received a subpoena.")])
     dl["story_chains"]["enabled"] = True
     dl["case_paths"]["enabled"] = True
+    dl["magnitude"]["enabled"] = True
+    dl["magnitude"]["min_group"] = 3
+    (tmp_path / "store" / "shares").mkdir(parents=True)
+    for t_ in ("AAA", "BBB"):
+        (tmp_path / "store" / "shares" / f"{t_}.json").write_text('{"ticker": "%s", "facts": [{"end": "2022-03-31", "filed": "2022-05-01", "val": 5000000000}]}' % t_)
     dl["case_paths"]["sample_ticker"] = "AAA"
     dl["case_paths"]["sample_window"] = ["2022-06-01", "2026-12-31"]
     dl["good_events"]["enabled"] = False
@@ -73,3 +78,6 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     assert cp["categories"] and cp["events_with_paths"] > 0 and cp["sample"]["ticker"] == "AAA"
     assert {"12a", "12b", "12c", "12d"} <= {m["section"] for m in doc["map"]}
     assert any(e["found"] for e in cp["sample"]["events"]) or cp["sample"]["events"]
+    mg = doc["magnitude"]
+    assert mg["events"] > 0 and mg["coverage"]["size"] > 0 and "good" in mg["conditioning"]["sides"]
+    assert {"13a", "13b", "13c", "13d", "13e", "13f", "13g", "13h", "13i", "13j", "13k"} <= {m["section"] for m in doc["map"]}

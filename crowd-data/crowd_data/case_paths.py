@@ -13,8 +13,9 @@ def settings(cfg: dict) -> dict:
 
 def layer_of(ticker: str, cfg: dict) -> str:
     m = (((cfg["driver_lab"].get("filing_ai") or {}).get("layers") or {}).get("map")) or {}
-    for layer, names in m.items():
-        if ticker in (names or []):
+    for layer, spec in m.items():
+        names = list((spec or {}).get("tickers") or []) + list((spec or {}).get("tickers_ext") or []) if isinstance(spec, dict) else list(spec or [])
+        if ticker in names:
             return layer
     return "unavailable"
 

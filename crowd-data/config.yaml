@@ -1074,7 +1074,7 @@ driver_lab:
       w_other: 0.25
     spillover: {min_abs_x0: 2.0, top_links: 5, min_events: 8}   # capture = median(linked name's Day 0 x-normal move / this name's), events with |x0| >= 2
     key_person:                   # founder-led flag, hand-mapped by Claude from general knowledge (emci may edit). Unlisted = "no"; unknown not claimed
-      founder_led: [NVDA, TSLA, META, SMCI, PLTR, DELL, APP, ORCL, CRWV, NBIS, SNOW]
+      founder_led: [NVDA, TSLA, META, SMCI, PLTR, DELL, APP, CRWV]
     shares:                       # SEC companyconcept dei/EntityCommonStockSharesOutstanding, one small file per ticker, cached
       max_per_second: 5           # under SEC's 10/s, shared declared User-Agent (SEC_USER_AGENT env)
     exit_split: {role: CEO, kind: SURPRISE, era: ai_race}

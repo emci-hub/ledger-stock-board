@@ -176,6 +176,10 @@
         sv("title", {}, band).textContent = "Projection cone: middle half of " + cn.n + " similar closed cases (same kind of event, other companies, same era)" + (cn.thin ? "; thin, not a forecast" : "");
         sv("polyline", { points: midB.map(function (pc, k2) { return (x0 + k2 * dx) + "," + Y(cn.base_close * (1 + pc / 100)); }).join(" "), fill: "none", stroke: "#4aa3c9", "stroke-dasharray": "4 3", "stroke-width": 1.4 }, svg);
       }
+      if (cn && cn.related && cn.related.bands && idx[cn.event.day0] != null) {
+        var xr = X(idx[cn.event.day0]);
+        sv("polyline", { points: cn.related.bands.p50.map(function (pc, k3) { return (xr + k3 * dx) + "," + Y(cn.base_close * (1 + pc / 100)); }).join(" "), fill: "none", stroke: "#e0a64a", "stroke-dasharray": "2 3", "stroke-width": 1.6 }, svg);
+      }
       var pts = c.close.map(function (v, i) { return v == null ? null : X(i) + "," + Y(v); }).filter(Boolean).join(" ");
       sv("polyline", { points: pts, fill: "none", stroke: "#cfd8ea", "stroke-width": 1.6 }, svg);
       [lo + pad, (lo + hi) / 2, hi - pad].forEach(function (v) {
@@ -199,6 +203,7 @@
         sv("title", {}, dot).textContent = e.category + " " + e.day0 + ", grade " + (e.grade == null ? "?" : e.grade) + ", Day 0 move " + (e.x == null ? "unavailable" : e.x + "x");
         dot.addEventListener("click", function () { showEvent(e); });
       });
+      if (cn && cn.related) detail.appendChild(el("p", "ev-thin", "Orange dotted line = median of the same cases weighted by how related their companies are (same layer 1.0, correlated 0.6, other 0.25): " + Math.round(cn.related.share_same_layer * 100) + "% of the cases are in the same layer, " + Math.round(cn.related.share_linked * 100) + "% linked; effective cases " + cn.related.n_effective + (cn.related.thin ? " (thin)" : "") + "."));
       if (cn) detail.appendChild(el("p", "ev-thin", "Cone from " + cn.event.day0 + " (" + cn.event.category.replace(/_/g, " ") + ", " + cn.event.tier + "): the blue band is the middle half of " + cn.n + " similar closed cases from other companies (price x (1 + their move vs the market)); dashed = median" + (cn.thin ? ". Thin: a band of past cases, not a forecast. " : ". ") + "Latest cases: " + (cn.cases || []).map(function (q) { return q.ticker + " " + q.day0 + " (" + q.day5_pct + "% at day 5, " + q.day20_pct + "% at day 20)"; }).join("; ")));
       else if (c.cone) detail.appendChild(el("p", "ev-thin", "No cone: " + c.cone.note));
       var m = el("p", "ev-thin", t + " · " + c.dates[0] + " to " + c.dates[n - 1] + " · " + (c.events || []).length + " reader events in view");
@@ -275,6 +280,52 @@
       });
       box.appendChild(t2);
     }
+  }
+
+  function renderMagnitude(mg) {
+    var box = $("magnitude");
+    box.textContent = "";
+    if (!mg || !mg.conditioning) return;
+    box.appendChild(el("h2", null, "Size of the move: does knowing the company help?"));
+    box.appendChild(el("p", "ev-thin", "Direction is often the same across companies; the size is not. Each test event (2025 on) is compared with the median of earlier events from the same group: layer, company size, and how jumpy the stock was before. If the leftover spread is much smaller than the raw spread, the group explains size. Frozen rules, counted, paper only."));
+    var t = el("table", "ev-cells"), hr = el("tr");
+    ["Side", "Train", "Test", "Raw spread (IQR, pts)", "After grouping", "Ratio", "Direction hit", "Result"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    t.appendChild(hr);
+    Object.keys(mg.conditioning.sides).forEach(function (k) {
+      var v = mg.conditioning.sides[k], r = el("tr");
+      [k, v.n_train, v.n_test, v.iqr_raw == null ? "n/a" : v.iqr_raw, v.iqr_after == null ? "n/a" : v.iqr_after, v.ratio == null ? "n/a" : v.ratio,
+       v.direction_hit == null ? "n/a" : Math.round(v.direction_hit * 100) + "% (" + Math.round(v.direction_band[0] * 100) + "-" + Math.round(v.direction_band[1] * 100) + ")", (v.rating || "").toUpperCase() + ": " + (v.why || "")].forEach(function (x, i) { r.appendChild(el("td", i > 0 && i < 7 ? "n" : null, String(x))); });
+      t.appendChild(r);
+    });
+    box.appendChild(t);
+    var es = mg.exit_split;
+    if (es && es.status === "ok") {
+      box.appendChild(el("h3", null, "CEO surprise exits, split by layer, size and pre-event jumpiness"));
+      box.appendChild(el("p", null, es.n + " exits: day-5 spread " + es.iqr_raw + " pts before grouping, " + es.iqr_after + " after (ratio " + es.ratio + "). " + es.note + "."));
+      var t2 = el("table", "ev-cells"), h2 = el("tr");
+      ["By", "Group", "Exits", "Day-5 median %", "Share up", "Note"].forEach(function (h) { h2.appendChild(el("th", null, h)); });
+      t2.appendChild(h2);
+      es.groups.forEach(function (g) { var r = el("tr"); [g.by, g.group, g.n, g.day5_median, Math.round(g.up_share * 100) + "%", g.note || ""].forEach(function (x, i) { r.appendChild(el("td", i > 1 && i < 5 ? "n" : null, String(x))); }); t2.appendChild(r); });
+      box.appendChild(t2);
+    }
+    var gs = (mg.groups || []).filter(function (g) { return g.n >= 8; }).slice(0, 24);
+    if (gs.length) {
+      box.appendChild(el("h3", null, "Move by group (AI-race era, 8+ cases shown; under 30 is thin)"));
+      var t3 = el("table", "ev-cells"), h3 = el("tr");
+      ["Side", "Layer", "Size", "Cases", "Up", "Day 5 25th / median / 75th %", "Day 20 median %", "Note"].forEach(function (h) { h3.appendChild(el("th", null, h)); });
+      t3.appendChild(h3);
+      gs.forEach(function (g) { var r = el("tr"); [g.side, g.layer.replace(/_/g, " "), g.size, g.n, Math.round(g.p_up * 100) + "% (" + Math.round(g.band[0] * 100) + "-" + Math.round(g.band[1] * 100) + ")", g.day5_p25 + " / " + g.day5_p50 + " / " + g.day5_p75, g.day20_p50, g.note || ""].forEach(function (x, i) { r.appendChild(el("td", i > 2 && i < 7 ? "n" : null, String(x))); }); t3.appendChild(r); });
+      box.appendChild(t3);
+    }
+    var cp = mg.capture || {}, names = Object.keys(cp).sort();
+    if (names.length) {
+      box.appendChild(el("h3", null, "Spillover: how much of the move linked names show on the same day"));
+      box.appendChild(el("p", "ev-thin", "Capture = the linked name's Day 0 move divided by this name's (both in multiples of normal), median over events where this name moved 2x normal or more. Linked = moved together over the 120 sessions before (correlation 0.6+). Pairs with 8+ events only. Negative = moves the other way."));
+      var ul = el("ul");
+      names.slice(0, 40).forEach(function (n) { ul.appendChild(el("li", null, n + ": " + cp[n].map(function (c) { return c.linked + " " + c.capture + " (" + c.events + " events)"; }).join(", "))); });
+      box.appendChild(ul);
+    }
+    box.appendChild(el("p", "ev-thin", "Parked: " + Object.keys(mg.parked || {}).map(function (k) { return k.replace(/_/g, " ") + " (" + mg.parked[k] + ")"; }).join("; ") + "."));
   }
 
   function renderPatterns(rows) {
@@ -526,6 +577,7 @@
       renderPatterns(doc.patterns || []);
       renderStory(doc.story);
       renderCase(doc.case_paths);
+      renderMagnitude(doc.magnitude);
       renderHeatmap(doc.charts || {});
       renderModel(doc.timeline_model);
       var box = $("cards");

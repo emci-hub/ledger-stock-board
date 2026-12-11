@@ -65,3 +65,8 @@ Thesis (emci): the stock moves on feelings about events, not numbers alone. The 
 - **Same split, 20-session embargo, quarterly refit, weekly block bootstrap, same settings as trial 1** (C, ridge, pool penalty unchanged).
 - **Bars:** quick test on NVDA, AMD, SMCI first. RED = does not beat a coin flip on log loss, or does not beat trial 1's log loss on the same rows: parked, no full run. If the quick test is not RED, run the full test once. GREEN = the trial 1 GREEN bars AND beats trial 1 log loss. YELLOW otherwise. A RED or YELLOW result stays on the map as reported.
 - A 2025+ test span has been looked at by trial 1; that is disclosed. Trial 2 is therefore a second look at the same days and carries that caveat on the page.
+
+## Trial 3 (2026-12-11): talk and analyst layer. Registered BEFORE any talk data exists; not run until the Finnhub cache is filled.
+- Features (frozen): headlines in the last 3 sessions (`talk_n`), headlines on days with no SEC filing that day or the day before (`talk_only`, paper vs talk), `talk_missing` (1 outside the span the cache reaches), analyst Buy % from Finnhub recommendation trends with a 31-day lag (`buy_pct`) and `reco_missing`. Missing = 0 plus the flag, never imputed.
+- Trial 2's mood terms and interactions stay; only these five columns are added. Same split, embargo, settings and bars. Dial `timeline_model.mood.talk` (off).
+- It must beat trial 2's log loss on the same quick-test rows to avoid RED (parked, no full run). Headline history is only about one year, so only the last stretch of the 2025+ test span carries the feature; the page says so. ApeWisdom (forward-only) cannot enter any test until it has months of history; StockTwits and MarketAux stay parked (terms and free-plan size).

@@ -7,6 +7,8 @@ from crowd_data import reader_feed as RF
 from crowd_data.config import load_config
 
 CFG = load_config()
+from crowd_data import filing_ai as FA
+PID = FA.prompt_id(CFG)
 
 
 def cfg_on(**kw):
@@ -24,7 +26,7 @@ def _write(root, ticker, rows):
 
 def _row(t, acc, tier, grade=8):
     return {"ticker": t, "accession": acc, "filed": pd.Timestamp("2026-03-02"), "items": "2.06", "category": "CHARGE",
-            "grade": grade, "cascade_tier": tier, "quote": "q", "reason": "r", "prompt_id": "p9", "model": "m"}
+            "grade": grade, "cascade_tier": tier, "quote": "q", "reason": "r", "prompt_id": PID, "model": "m"}
 
 
 def test_dial_off_by_default():
@@ -70,3 +72,15 @@ def test_write_is_idempotent_and_never_reads_filings(tmp_path):
     assert len(pd.read_parquet(p)) == 1
     RF.write(cfg_on(), tmp_path)
     assert len(pd.read_parquet(p)) == 1
+
+
+def test_older_tiered_rows_join_labelled_and_current_wins(tmp_path):
+    cur = _row("ON", "a1", "confirmed")
+    old_same = {**_row("ON", "a1", "watch", 5), "prompt_id": "old"}
+    old_only = {**_row("ON", "a9", "watch", 5), "prompt_id": "old"}
+    no_tier = {**_row("ON", "a8", None), "prompt_id": "older"}
+    _write(tmp_path, "ON", [cur, old_same, old_only, no_tier])
+    out = RF.build(cfg_on(), tmp_path).set_index("accession")
+    assert set(out.index) == {"a1", "a9"} and out.loc["a1", "tier"] == "confirmed" and bool(out.loc["a1", "current_version"])
+    assert "older reader version" in out.loc["a9", "label"]
+    assert list(RF.build(cfg_on(include_older_versions=False), tmp_path)["accession"]) == ["a1"]

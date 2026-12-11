@@ -729,13 +729,13 @@ driver_lab:
       body_only: true             # send only the 8-K body + exhibit bodies (no cover, file names, XBRL, URLs, emails, signature)
       years: true                 # also blank bare years (2019-2026 style) inside the text
       extra_names:                # cover-page names the parser missed (PC leak scan 15:5xZ); any case, longest first
-        BBBY: ["Bed Bath & Beyond", "Bed Bath and Beyond", "Bed Bath", "BBBY"]
+        BBBY: ["Bed Bath & Beyond", "Bed Bath and Beyond", "Bed Bath", "BBBY", "buybuy Baby"]
         PFE: ["Pfizer"]
         NXPI: ["NXP Semiconductors", "NXP"]
         RMBS: ["Rambus"]
         HTZ: ["Hertz"]
         SMCI: ["Super Micro", "Supermicro"]
-        UNH: ["UnitedHealthcare", "UnitedHealth", "United Health"]
+        UNH: ["UnitedHealthcare", "UnitedHealth", "United Health", "Optum"]
         NVT: ["nVent"]
         CRUS: ["Cirrus Logic", "Cirrus"]
         HPE: ["Hewlett Packard Enterprise", "Hewlett-Packard Enterprise", "Hewlett Packard", "HPE"]
@@ -745,6 +745,33 @@ driver_lab:
         NXT: ["Nextracker"]
         ATC: ["Atotech"]
         ALTR: ["Altera"]
+        # PC scan take 2 (2026-12-11, before any AI call): own names, brands and subsidiaries, keyed by the FILER's ticker
+        AAP: ["Carquest", "Worldpac"]
+        AMD: ["Xilinx"]
+        AVGO: ["VMware"]
+        CEG: ["Constellation Energy", "Constellation"]
+        CIEN: ["Ciena"]
+        CIFR: ["Cipher Mining", "Cipher Digital"]
+        COHR: ["II-VI"]
+        FLEX: ["Nextracker"]
+        GOOGL: ["Google", "YouTube", "Alphabet"]
+        HE: ["Hawaiian Electric", "American Savings Bank", "HEI"]
+        HUT: ["Hut 8", "New Hut"]
+        IBM: ["Red Hat"]
+        ILMN: ["Illumina", "GRAIL"]
+        INTC: ["Altera", "Mobileye"]
+        JCP: ["J. C. Penney", "J.C. Penney", "JCPenney", "Penney"]
+        MKSI: ["Atotech"]
+        MSFT: ["Microsoft", "Azure"]
+        NKE: ["Converse"]
+        NRG: ["Vivint"]
+        "ON": ["ON Semiconductor", "onsemi"]   # quoted: unquoted ON is a YAML boolean
+        ONTO: ["Nanometrics", "Rudolph"]
+        SIVB: ["Silicon Valley Bank"]
+        SOUN: ["SoundHound"]
+        VFC: ["V.F. Corporation", "VF Corporation", "The North Face", "Timberland", "Vans"]
+        WBD: ["HBO"]
+        WULF: ["TeraWulf"]
     anchors:                      # EXAM10-design.md: known disasters (recall) + held blind exam 9 days (false alarms)
       bars: {anchor_confirmed: 0.90, blind_false_confirmed_max: 0.01, watch_junk_max_share: 0.20}   # frozen before any AI call
     layers:                       # emci 19:32Z: layer-aware reader (AI Complex Map). Frozen 19:4xZ before any exam 8 row was graded

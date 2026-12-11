@@ -506,7 +506,7 @@ def test_configured_names_cover_the_pc_scan_leaks():
     c = _casc_cfg()
     c["driver_lab"]["filing_ai"]["redact"]["enabled"] = True
     c["driver_lab"]["filing_ai"]["redact"]["extra_names"] = {
-        k: v for k, v in __import__("yaml").safe_load(open("config.yaml"))["driver_lab"]["filing_ai"]["redact"]["extra_names"].items()}
+        k: v for k, v in __import__("yaml").safe_load(open(__import__("pathlib").Path(__file__).resolve().parents[1] / "config.yaml"))["driver_lab"]["filing_ai"]["redact"]["extra_names"].items()}
     for tk, bad in [("CRUS", "Cirrus Logic"), ("HPE", "Hewlett Packard Enterprise"), ("KLIC", "Kulicke & Soffa"),
                     ("AMZN", "Amazon"), ("CRM", "Salesforce"), ("NXT", "Nextracker"), ("ATC", "Atotech"), ("ALTR", "Altera")]:
         assert bad.lower() not in FA.redact(f"{bad} said margins fell", tk, c).lower()

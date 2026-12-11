@@ -572,7 +572,7 @@ def cmd_event_objects(cfg, a):
     if (cfg["driver_lab"].get("event_tickets") or {}).get("enabled"):
         led = ETK.update(cfg, root, objs, calgary())
         tickets = ETK.score(led)
-        tickets["recent"] = json.loads(led.sort_values("day0", ascending=False).head(30)[["ticker", "day0", "call", "reasons", "status", "realized_5d_pct", "implied_5d_pct"]].to_json(orient="records", date_format="iso"))
+        tickets["recent"] = json.loads(led.sort_values("day0", ascending=False).head(30)[["ticker", "day0", "call", "reasons", "status", "realized_5d_pct", "implied_5d_pct", "min_expiry_days", "exit_rule"]].to_json(orient="records", date_format="iso"))
     section_map = []
     if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
         from crowd_data import section_tests as ST
@@ -584,7 +584,7 @@ def cmd_event_objects(cfg, a):
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "tickets": tickets, "map": section_map, "cards": cards}, default=str))
+                                                       "timelines": timelines, "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",

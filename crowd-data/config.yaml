@@ -906,6 +906,13 @@ driver_lab:
     enabled: false                # dial: stored filing-reader labels -> store/driver_lab/events/filing_reader_feed.parquet (no AI)
     include_watch: true           # WATCH rows ride along, always labelled "soft list, not graded"
     include_older_versions: true  # tiered rows from earlier cascade readers (exam 8/9) count too, labelled as older; old no-tier versions never
+  map_parked:                     # shown on the map as parked or thin (emci 2026-12-11), never hidden
+    - "Option IV exists on only part of the events (see section 3); the rest show unavailable, never guessed"
+    - "Good side is rule-based, not reader-checked; the daily track record grades it"
+    - "Paper vs talk (is there a document behind it) is not built"
+    - "Person layer (who is leaving, key-person reliance) is discretionary, not counted"
+    - "Positioning, liquidity, analyst moves, rates and insider trades are in the Parking Lot"
+    - "Position sizing waits for 200 paper trades plus a pre-registration"
   section_tests:                  # FAST small-sample test per map section (emci 2026-12-11 lock). Criteria frozen BEFORE running.
     enabled: false                # dial (flipped on with the first PC run)
     names: [NVDA, AMD, SMCI]      # the sample: 3 AI names, AI-race era, data already cached, minutes, $0
@@ -932,6 +939,9 @@ driver_lab:
     enabled: false
     ticket_start: "2026-12-12"    # tickets only for events from this Day 0 on; earlier events build the cells
     edge_margin: 0.10             # counted median move must beat the implied move by this share
+    reaction_sessions: 5          # the option must cover the event day plus this many sessions of reaction
+    expiry_buffer_days: 5
+    exit_rule: "paper: sell when the option price doubles (no option price path stored, so 'did it double' is unavailable)"
     replace_default: false        # /signals keeps the Crowd Signal model until these tickets pass a pre-registered luck bar
   good_events:                    # RULE-BASED good news, NOT reader-validated; mapping frozen 2026-12-11 before any result
     enabled: false                # dial (flipped on with the first PC run)

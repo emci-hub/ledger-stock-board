@@ -70,6 +70,15 @@
     box.appendChild(t);
   }
 
+  function renderParked(list) {
+    var box = $("parked");
+    box.textContent = "";
+    if (!list || !list.length) return;
+    box.appendChild(el("h2", null, "Parked or thin on purpose"));
+    var ul = el("ul", "ev-thin");
+    list.forEach(function (x) { ul.appendChild(el("li", null, x)); });
+    box.appendChild(ul);
+  }
   var MAPC = { green: ["#5fbf8f", "Pass"], yellow: ["#d6a84a", "Thin"], red: ["#e0645c", "Failed: parked"] };
   function renderMap(rows) {
     var box = $("map");
@@ -167,6 +176,7 @@
       $("state-msg").textContent = "";
       $("asof").textContent = "Event Desk · updated " + String(doc.received_at || "").slice(0, 16).replace("T", " ") + " UTC · " + (doc.scope || "");
       renderMap(doc.map || []);
+      renderParked(doc.parked || []);
       renderCells(doc.cells || []);
       renderDayTypes(doc.day_types || []);
       renderTimelines(doc.timelines || {});

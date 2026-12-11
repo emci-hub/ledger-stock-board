@@ -99,3 +99,9 @@ def test_explainer_with_odds_and_refuses_causal_text():
     bad = {"text": ex["text"] + " It fell because of 9 lawsuits.", "fields": ex["fields"]}
     probs = EX.validate(bad, c)
     assert any("causal" in p for p in probs) and any("number 9" in p for p in probs)
+
+
+def test_ticket_carries_expiry_and_exit_rule(tmp_path):
+    objs = pd.DataFrame([_ev(0, acc="new", day0="2026-12-14", iv0=0.5)])
+    led = ETK.update(CFG, tmp_path, objs, "t")
+    assert led.iloc[0]["min_expiry_days"] == 12 and "doubles" in led.iloc[0]["exit_rule"]

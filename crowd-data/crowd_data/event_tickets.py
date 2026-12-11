@@ -3,6 +3,8 @@ A ticket is CALL / PUT only when (1) the pooled cell earned odds from earlier ev
 (2) the band excludes 50%, (3) option IV exists on Day 0 and the cell's counted median 5-day move beats the IV-implied 5-day
 move by `edge_margin`. Everything else is NO TRADE with the reasons. A ticket is written once (append-only ledger) from cells
 built ONLY from events whose 5-day outcome closed before that Day 0: no look-ahead. Outcomes fill in when the 5 days close.
+A CALL/PUT carries the exit rule (sell when the option doubles) and the shortest expiry that covers the event plus the 5-session
+reaction (min_expiry_days). The option price path is not stored for new events, so "did it double" is graded as unavailable, never guessed.
 The old Crowd Signal model stays the /signals default until these tickets pass a pre-registered luck bar (dial replace_default)."""
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ import pandas as pd
 from . import event_objects as EO
 
 COLS = ["accession", "ticker", "day0", "era", "pool", "tier", "call", "reasons", "implied_5d_pct", "cell_n", "p_up", "median_move",
-        "realized_5d_pct", "direction_hit", "beat_implied", "status", "made_at"]
+        "realized_5d_pct", "direction_hit", "beat_implied", "status", "made_at", "min_expiry_days", "exit_rule"]
 
 
 def settings(cfg: dict) -> dict:
@@ -27,6 +29,12 @@ def implied_5d(iv0) -> float:
         return np.nan
     iv = iv0 / 100.0 if iv0 > 3 else iv0
     return float(iv * np.sqrt(5 / 252) * 100 * 0.8)          # 0.8 = ATM straddle ~ 0.8 x sigma x sqrt(t)
+
+
+def min_expiry_days(cfg: dict) -> int:
+    """The option must outlive the event AND the reaction window: reaction sessions in calendar days plus a buffer."""
+    S = settings(cfg)
+    return int(np.ceil(S["reaction_sessions"] * 7 / 5)) + int(S["expiry_buffer_days"])
 
 
 def decide(ev: pd.Series, cell: pd.Series | None, cfg: dict) -> tuple[str, list[str]]:
@@ -67,7 +75,8 @@ def update(cfg: dict, root: Path, objs: pd.DataFrame, now: str) -> pd.DataFrame:
                      "tier": ev["tier"], "call": call, "reasons": "; ".join(why), "implied_5d_pct": implied_5d(ev.get("iv0")),
                      "cell_n": int(c.iloc[0]["with_outcome"]) if len(c) else 0, "p_up": c.iloc[0].get("p_up") if len(c) else np.nan,
                      "median_move": c.iloc[0].get("median_move") if len(c) else np.nan, "realized_5d_pct": np.nan,
-                     "direction_hit": None, "beat_implied": None, "status": "open", "made_at": now})
+                     "direction_hit": None, "beat_implied": None, "status": "open", "made_at": now,
+                     "min_expiry_days": min_expiry_days(cfg), "exit_rule": S["exit_rule"]})
     if rows:
         led = pd.concat([led, pd.DataFrame(rows)], ignore_index=True) if len(led) else pd.DataFrame(rows)
     fwd = dict(zip(objs["accession"], objs["fwd_1_5"]))

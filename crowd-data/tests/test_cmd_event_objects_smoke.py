@@ -56,6 +56,10 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     dl["story_chains"]["enabled"] = True
     dl["case_paths"]["enabled"] = True
     dl["magnitude"]["enabled"] = True
+    dl["universe"].update({"enabled": True, "core": ["AAA", "BBB"], "show_layer_map": False})
+    dl["graph"]["enabled"] = True
+    dl["graph"]["min_abs_x0"] = 0.5
+    dl["graph"]["edges"] = dl["graph"]["edges"] + [{"src": "AAA", "dst": "BBB", "type": "customer", "status": "verified", "note": "t"}]
     dl["magnitude"]["min_group"] = 3
     (tmp_path / "store" / "shares").mkdir(parents=True)
     for t_ in ("AAA", "BBB"):
@@ -81,3 +85,8 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     mg = doc["magnitude"]
     assert mg["events"] > 0 and mg["coverage"]["size"] > 0 and "good" in mg["conditioning"]["sides"]
     assert {"13a", "13b", "13c", "13d", "13e", "13f", "13g", "13h", "13i", "13j", "13k"} <= {m["section"] for m in doc["map"]}
+    gr = doc["graph"]
+    assert gr["version"] >= 1 and any(e["src"] == "AAA" and e["dst"] == "BBB" for e in gr["edges"])
+    assert any(e["src"] == "AAA" and e.get("lags") for e in gr["edges"])
+    assert {"14a", "14b", "14c", "14d", "14e", "14f", "14g"} <= {m["section"] for m in doc["map"]}
+    assert doc["universe"]["corrections"] and doc["hidden_tickers"] == []

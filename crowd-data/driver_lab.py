@@ -759,11 +759,27 @@ def cmd_event_objects(cfg, a):
         keep_ = UNI.shown(cfg) if uni else set(frames)
         edges_ = GR.all_edges(cfg, RL2.read_relations(root), keep_)
         snap_ = GR.snapshot(root, cfg, edges_)
-        measured_ = [GR.measure_edge(e_, objs, frames, cfg) for e_ in edges_]
+        gframes_ = dict(frames)
+        for e_ in edges_:                                  # followers with a price file but no labelled events (e.g. ANT, CBRS) still get measured
+            for t_ in (e_["src"], e_["dst"]):
+                sp_ = store / "stocks" / f"{t_}.parquet"
+                if t_ not in gframes_ and sp_.exists():
+                    d_ = MR.daily_frame(pd.read_parquet(sp_), cfg)
+                    d_["abn"] = d_["ret"] - d_["date"].map(bench)
+                    gframes_[t_] = (d_, float(d_["abn"].abs().mean()))
+        smh_g = _rets(store, cfg["driver_lab"]["graph"]["sector_benchmark"])
+        block_days_ = set(pd.to_datetime(blocks_df.loc[blocks_df.drop(columns="date").gt(0).any(axis=1), "date"])) if blocks_df is not None and len(blocks_df) else None
+        measured_ = [GR.measure_edge(e_, objs, gframes_, cfg, smh_g, block_days_) for e_ in edges_]
+        spill_ = GR.spill_series(objs, gframes_, measured_, cfg)
+        for t_, ch_ in charts.items():
+            if ch_ and t_ in spill_:
+                ss_ = spill_[t_].reindex(pd.to_datetime(ch_["dates"]))
+                ch_["spill"] = [None if pd.isna(x) else round(float(x), 3) for x in ss_]
         edge_pairs_ = GR.edge_pairs(edges_)
         gr = {"version": snap_["version"], "hash": snap_["hash"], "edges": measured_, "non_traded": cfg["driver_lab"]["graph"]["non_traded"],
-              "proof": [m_ for m_ in measured_ if [m_["src"], m_["dst"]] in cfg["driver_lab"]["graph"]["proof_pairs"]],
-              "propagation": GR.propagation_latest(objs, frames, [e_ for e_ in edges_ if e_["status"] != "unverified" or True], cfg),
+              "proof": list({(m_["src"], m_["dst"]): m_ for m_ in reversed(measured_) if [m_["src"], m_["dst"]] in cfg["driver_lab"]["graph"]["proof_pairs"]}.values()),
+              "spill_followers": sorted(spill_),
+              "propagation": GR.propagation_latest(objs, gframes_, [e_ for e_ in edges_ if e_["status"] != "unverified" or True], cfg),
               "counts": {st_: sum(1 for e_ in edges_ if e_["status"] == st_) for st_ in ("verified", "reported", "sec_10k", "unverified")}}
         print(f"GRAPH v{gr['version']} {len(edges_)} edges {gr['counts']}, measured {sum(1 for m_ in measured_ if m_.get('lags'))}")
     mag = {}

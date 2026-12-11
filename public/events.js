@@ -390,7 +390,23 @@
       });
       return t;
     }
-    if (g.proof && g.proof.length) { box.appendChild(el("h3", null, "NVDA events: what MU, ORCL and AVGO did (percent moved WITH the NVDA move, market-adjusted)")); box.appendChild(edgeTable(g.proof)); }
+    if (g.proof && g.proof.length) {
+      box.appendChild(el("h3", null, "NVDA events: what MU, ORCL, AVGO and ANT did (percent moved WITH the NVDA move; negative = rotation)"));
+      box.appendChild(edgeTable(g.proof));
+      var SPL = { source_sharp_drop: "NVDA sharp drops (-3x normal or worse)", source_down: "NVDA down days", source_up: "NVDA up days", inside_regime_block: "inside a regime block", outside_regime_block: "outside regime blocks" };
+      var ul0 = el("ul");
+      g.proof.forEach(function (e) {
+        if (e.thin_history) ul0.appendChild(el("li", null, e.dst + ": thin, only " + e.listed_sessions + " listed sessions of price history."));
+        if (!e.splits) { if (e.why) ul0.appendChild(el("li", null, e.dst + ": " + e.why)); return; }
+        ul0.appendChild(el("li", null, e.dst + ": sign " + (e.sign || "unknown") + "; versus the chip sector (SMH) instead of the market: " + (e.sign_vs_smh || "unknown") + "; lag 0 " + f(((e.lags_vs_smh || []).filter(function (l) { return l.lag === 0; })[0] || {}).median_pct_with_source) + "%."));
+        Object.keys(SPL).forEach(function (k) {
+          var v = e.splits[k]; if (!v) return;
+          var lg = (v.lags || []).map(function (l) { return l.median_pct_with_source == null ? "lag " + l.lag + " n/a" : "lag " + l.lag + " " + l.median_pct_with_source + "%"; }).join(", ");
+          ul0.appendChild(el("li", "ev-thin", "   " + e.dst + " after " + SPL[k] + " (" + v.n + " events" + (v.n < 30 ? ", thin" : "") + "): " + (v.sign || "too few events") + (v.capture_median != null ? ", capture " + v.capture_median : "") + " | " + lg));
+        });
+      });
+      box.appendChild(ul0);
+    }
     var meas = g.edges.filter(function (e) { return e.lags; });
     if (meas.length) { box.appendChild(el("h3", null, "Every edge with 8+ source events")); box.appendChild(edgeTable(meas)); }
     var thin = g.edges.filter(function (e) { return !e.lags; });
@@ -499,7 +515,7 @@
       info.textContent = "";
       info.appendChild(el("p", null, t + " " + c.dates[i] + ": net dose " + (c.net[i] == null ? "unavailable" : c.net[i]) + " (" + (s.bn || "unknown") + "), fear percentile " +
         (c.fear && c.fear[i] != null ? Math.round(c.fear[i] * 100) + "%" : "unknown (no option history)") + ", volume " + (c.vol && c.vol[i] != null ? c.vol[i] + "x normal" : "unavailable") +
-        ", SEC filings in the last 5 sessions " + (c.burst && c.burst[i] != null ? c.burst[i] : "unavailable") + ", regime blocks that day: see the strips on the chart."));
+        ", SEC filings in the last 5 sessions " + (c.burst && c.burst[i] != null ? c.burst[i] : "unavailable") + ", spillover from linked names " + (c.spill && c.spill[i] != null ? c.spill[i] : "none") + ", regime blocks that day: see the strips on the chart."));
       if (s.bn == null) return;
       if (s.n >= 30) {
         var w = wilson(s.ups, s.n);
@@ -522,6 +538,8 @@
         var right = f == null ? "#2a3248" : "rgba(160,120,230," + (0.15 + 0.85 * f) + ")";
         cell.style.background = "linear-gradient(90deg," + left + " 50%," + right + " 50%)";
         if (c.vol && c.vol[i] != null && c.vol[i] >= 2) cell.style.outline = "2px solid #fff";
+        var sp = c.spill ? c.spill[i] : null;
+        if (sp != null && Math.abs(sp) >= 0.02) cell.style.boxShadow = "inset 0 -5px 0 " + (sp > 0 ? "rgba(79,191,122," : "rgba(224,100,92,") + Math.min(1, 0.25 + Math.abs(sp)) + ")";
         cell.title = d; cell.appendChild(el("small", null, d.slice(8)));
         cell.addEventListener("click", function () { show(t, i); });
         grid.appendChild(cell);

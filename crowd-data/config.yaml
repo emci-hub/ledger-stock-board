@@ -935,6 +935,121 @@ driver_lab:
     alarm_min_hits: 3
     alarm_x: 2.0
     show_days: 120
+  timeline_model:                 # pooled timeline-state model (pre-registered in docs/plans/driver-lab/TIMELINE-MODEL-PREREG.md BEFORE results)
+    enabled: false                # dial
+    train_start: "2022-11-30"
+    train_end: "2024-12-31"
+    test_start: "2025-01-01"
+    horizon: 5                    # sessions of abnormal return in the label
+    pool_penalty_x: 4.0           # pool columns penalised this much harder than sign columns (partial pooling)
+    C: 0.5
+    ridge_alpha: 10.0
+    confident_band: [0.45, 0.55]  # confident days = probability outside this
+    min_confident_days: 30
+    min_cell_n: 30                # counted-odds baseline needs a cell with this many closed outcomes
+    names: [NVDA, AMD, SMCI]      # quick test sample
+    refit: quarterly
+    mood:                         # trial 2 (emotion layer), frozen in the prereg before any result
+      enabled: false              # dial
+      iv_runup_days: 10
+      iv_runup_window: 10         # only when earnings are within this many sessions
+      filing_burst_days: 5
+      novelty_days: 5
+      interactions: [bad_x_fear, good_x_calm, net_x_fear, bad_x_storm, net_x_sector]
+    embargo_sessions: 20          # purge at train/test boundary and before every walk-forward quarter
+    novelty_weight: 0.2           # repeat event, same ticker and pool within novelty_days
+    novelty_days: 5
+    surprise_residual_days: 10    # raw surprise zeroed when a good-results event is this recent (it already carries the surprise)
+    prior_decay: {good: 2, bad: 5}   # emci priors, only for pools without a measured decay
+    bootstrap_resamples: 2000
+    bootstrap_seed: 20261211
+  regime_blocks:                  # parent-state blocks (emci 2026-12-11; dated starts and end rule frozen before results)
+    enabled: false                # dial
+    benchmark: SPY
+    pre_start_sessions: 20        # peak = highest close in this many sessions before the start
+    recover_within: 0.05          # block ends when the benchmark closes within 5% of that peak, or at the cap
+    min_train_days_for_covariate: 60
+    min_view_days: 100
+    blocks:
+      - {name: COVID, label: "COVID", start: "2020-02-20", cap_sessions: 120}
+      - {name: RATE_SHOCK, label: "Rate shock", start: "2022-01-03", cap_sessions: 250}
+      - {name: TARIFF_WAR, label: "Tariff war", start: "2025-04-03", cap_sessions: 120}
+    primary_era: {name: AI_RACE, label: "AI race", start: "2022-11-30"}
+  talk_sources:                   # free talk / crowd-feeling sources (emci 2026-12-11). Limits checked first; all behind dials, all rate-limited
+    enabled: false                # dial
+    finnhub:
+      base: "https://finnhub.io/api/v1"
+      key_env: FINNHUB_API_KEY    # never stored in the repo; the PC user env var
+      per_minute: 30              # free plan allows 60/min; we use half
+      history_days: 365           # company news free history
+      note: "limits from Finnhub's free plan (60/min); company-news ~1 year; recommendation trends is probed first, RED if the free key is refused"
+    apewisdom:
+      base: "https://apewisdom.io/api/v1.0"
+      per_minute: 20
+      pages: 6                    # 100 tickers a page; one snapshot a day, forward only
+      note: "public JSON, no key stated, rate limit and terms not published: one polite pull a day"
+    parked:
+      - "STOCKTWITS: its terms bar automated access unless authorised in writing or through an approved API; no collector built (needs emci's call)"
+      - "MARKETAUX: free plan listed at 25 requests a day and 3 articles a request (pricing page); too small for 56 AI tickers, parked"
+      - "YAHOO RSS: skipped"
+  story_chains:                   # pattern transfer + story chains (emci 2026-12-11). Descriptive, rules frozen BEFORE counting, no AI, no tuning of trials 1-2
+    enabled: false                # dial
+    min_n_odds: 30                # odds and bands only at this many closed outcomes
+    text_window_chars: 220        # a role word must sit within this many characters of a departure word
+    exit_roles:                   # first match wins, in this order
+      CEO: ["chief executive officer", "\\bceo\\b", "president and chief executive"]
+      CFO: ["chief financial officer", "\\bcfo\\b"]
+      CHAIR: ["chair of the board", "chairman of the board", "chairwoman of the board", "executive chair", "board chair"]
+    exit_departure: ["resign", "retire", "step down", "stepping down", "terminat", "remov", "depart", "will leave", "cease to serve", "ceased to serve", "not stand for re-election", "transition out"]
+    exit_surprise: ["effective immediately", "with immediate effect", "terminated", "for cause", "was removed", "investigation", "misconduct", "without cause", "interim chief", "interim ceo"]
+    exit_planned: ["retire", "successor", "will remain as", "transition period", "succession plan", "will serve as an advisor", "effective as of", "through the end of"]
+    legal_steps:                  # fixed ladder; a filing is tagged with every step whose words it contains. REVISED 2026-12-11 after the first PC count showed 'settle' and 'referral to' matched ordinary text (rules v2; the first count is void, disclosed in the PR)
+      - {step: 1_PROBE_OR_HEARING, words: ["informal inquiry", "voluntary request", "request for information from", "testify", "congressional hearing", "senate committee", "house committee", "inquiry from the"]}
+      - {step: 2_SUBPOENA, words: ["subpoena", "civil investigative demand", "grand jury"]}
+      - {step: 3_REFERRAL, words: ["wells notice", "referred (?:the matter )?to the (?:department of justice|u\\.s\\. attorney)", "referral to the (?:department of justice|doj)", "formal order of investigation"]}
+      - {step: 4_CHARGES_OR_FILING, words: ["indict", "was charged", "complaint filed", "filed a complaint", "filed suit", "civil complaint", "lawsuit filed"]}
+      - {step: 5_VERDICT_OR_SETTLEMENT, words: ["consent decree", "verdict", "jury found", "plea agreement", "final judgment", "dismissed with prejudice", "settlement agreement with the (?:sec|securities and exchange|department of justice|doj|ftc|federal trade|attorney general)", "agreed to settle (?:the|these|this)", "settled the (?:lawsuit|litigation|action|case|investigation)"]}
+    legal_items: ["8.01", "7.01", "5.02", "1.01", "2.06"]   # not 2.02 (earnings releases carry safe-harbour boilerplate)
+    transition_max_days: 540
+    transition_min_days: 1        # a transition needs a LATER filing date; steps tagged in the same filing are not a transition
+    analog_same_era: true         # analogs only from the same era (AI race vs before), most recent first
+    worked_pairs: [[NVDA, META], [AMD, INTC], [MSFT, GOOGL]]   # shown side by side when both have an example
+    taxonomy:                     # step-by-step classes, mapped from the reader categories and 8-K items (frozen)
+      - {cls: LEADER_EXIT, reader: [CEO_EXIT_SURPRISE, CEO_EXIT_PLANNED, CFO_EXIT_SURPRISE, CFO_EXIT_PLANNED, OTHER_EXEC_EXIT], items: ["5.02"]}
+      - {cls: LEGAL_GOVERNMENT_CHAIN, reader: [REGULATOR_OR_LEGAL_ACTION, LAWSUIT_SETTLEMENT, POLICY_HIT], items: ["8.01"]}
+      - {cls: RESULTS_SHOCK, reader: [GUIDANCE_CUT, EARNINGS_MISS], items: ["2.02"]}
+      - {cls: ACCOUNTING_CONTROL, reader: [ACCOUNTING_RESTATEMENT, LATE_FILING, AUDITOR_CHANGE], items: ["4.01", "4.02"]}
+      - {cls: BALANCE_SHEET_STRESS, reader: [BANKRUPTCY, FINANCING, LAYOFFS, DEAL_BROKEN], items: ["1.03", "2.04", "2.05"]}
+      - {cls: SECURITY_OR_PRODUCT, reader: [CYBER_INCIDENT, PRODUCT_RECALL], items: ["1.05"]}
+      - {cls: GOOD_RESULTS, reader: [EARNINGS_BEAT, BEAT_AND_RAISE, GUIDANCE_RAISE, RECORD_RESULTS], items: ["2.02"]}
+      - {cls: CAPITAL_RETURN, reader: [BUYBACK, DIVIDEND_RAISE, CAPITAL_RETURN], items: ["8.01"]}
+      - {cls: DEALS_AND_CONTRACTS, reader: [CONTRACT, PARTNERSHIP, APPROVAL, INDEX_ADD], items: ["1.01"]}
+  case_paths:                     # per-event paths, projection cone, NVDA sample, small-sample proof (emci 2026-12-11). Rules frozen BEFORE running; descriptive
+    enabled: false                # dial
+    pre_days: 5
+    post_days: 20
+    cone_percentiles: [25, 50, 75]
+    cone_min_cases: 5             # a cone is drawn from 5 cases up, labelled thin until 30
+    cone_thin_below: 30
+    cone_cases_listed: 8
+    sample_ticker: NVDA
+    sample_window: ["2026-11-01", "2026-12-31"]
+    sample_requests:              # what emci named; each is looked up in OUR filings by form, items and words; nothing found = "not in data"
+      - {label: "scandal / board probe", forms: ["8-K"], items: ["8.01", "7.01", "5.02"], words: ["investigation", "special committee", "board review", "probe"]}
+      - {label: "CEO resigns", forms: ["8-K"], items: ["5.02"], words: ["resign", "step down", "stepping down"], roles: ["CEO"]}
+      - {label: "CEO reinstated", forms: ["8-K"], items: ["5.02"], words: ["reinstat", "re-appoint", "reappoint", "return as", "returns as", "rescind"]}
+      - {label: "NT 10-Q (late filing notice)", forms: ["NT 10-Q", "NT 10-K"], items: [], words: []}
+      - {label: "10-Q filed", forms: ["10-Q", "10-K"], items: [], words: []}
+      - {label: "company statement", forms: ["8-K"], items: ["7.01", "8.01"], words: ["statement"]}
+      - {label: "government hearing", forms: ["8-K"], items: ["8.01", "7.01"], words: ["hearing", "testif", "committee"]}
+      - {label: "Nscale deal", forms: ["8-K"], items: ["1.01", "7.01", "8.01"], words: ["nscale"]}
+    anchor_dates_asked: ["2026-12-14", "2026-12-17"]    # shown as known only if our calendars or earnings store carry them
+    proof:                        # small-sample proof, rules frozen first
+      exit_cases: 5               # most recent CEO SURPRISE exits with a closed 20-day path, AI-race era
+      good_min_grade: 9
+      bad_min_grade: 9
+      same_sign_share: 0.8        # SAME pattern only if >= this share of cases have the same sign of the day-5 move ...
+      max_iqr_over_median: 1.5    # ... AND the day-5 interquartile range is at most this x |median|
   chart_view:                     # per-ticker price chart + extra inputs already in our store (emci 2026-12-11; frozen before results)
     enabled: false                # dial (flipped on with the first PC run)
     show_days: 250                # sessions drawn per ticker

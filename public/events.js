@@ -129,13 +129,13 @@
   }
   var CODE = { q: "quiet", b: "band", g: "good", r: "bad", m: "mixed" };
   var TIERCOL = { confirmed: "#e0645c", watch: "#d6a84a", good: "#5fbf8f" };
-  function renderCharts(charts, cards) {
+  function renderCharts(charts, cards, spans) {
     var box = $("charts");
     box.textContent = "";
     var names = Object.keys(charts || {}).filter(function (t) { return charts[t] && charts[t].close; }).sort();
     if (!names.length) return;
     box.appendChild(el("h2", null, "Chart view"));
-    box.appendChild(el("p", "ev-thin", "Price line with the timeline along the bottom (green good news fading, red bad news fading, amber both, blue-grey tail of an event, dark quiet; a white dot = a big move on a quiet day nothing explains). Circles are reader events: green good (rule-based), red confirmed bad, amber soft watch; bigger = higher grade; several on one day stack upward. Dashed lines are earnings and macro dates, brighter when still ahead. Small ticks under the line = volume at least 2x normal. Click a circle for the details."));
+    box.appendChild(el("p", "ev-thin", "Price line with the timeline along the bottom (green good news fading, red bad news fading, amber both, blue-grey tail of an event, dark quiet; a white dot = a big move on a quiet day nothing explains). Circles are reader events: green good (rule-based), red confirmed bad, amber soft watch; bigger = higher grade; several on one day stack upward. Coloured strips along the top are regime blocks (red COVID, amber rate shock, lilac tariff war, blue AI race, the primary era). Dashed lines are earnings and macro dates, brighter when still ahead. Small ticks under the line = volume at least 2x normal. Click a circle for the details."));
     var sel = el("select", "ev-sel");
     names.forEach(function (t) { var o = el("option", null, t); o.value = t; sel.appendChild(o); });
     box.appendChild(sel);
@@ -146,6 +146,8 @@
       host.textContent = ""; detail.textContent = "";
       var svg = sv("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", role: "img", "aria-label": t + " price chart with reader events" }, host);
       var vals = c.close.filter(function (x) { return x != null; });
+      var cn = c.cone && c.cone.bands ? c.cone : null;
+      if (cn) ["p25", "p75"].forEach(function (q) { (cn.bands[q] || []).forEach(function (pc) { vals.push(cn.base_close * (1 + pc / 100)); }); });
       var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.08 || 1;
       lo -= pad; hi += pad;
       var dx = (W - L - R) / Math.max(1, n + 20);                      // room on the right for upcoming dates
@@ -157,6 +159,23 @@
         sv("rect", { x: X(i), y: TB, width: dx + 0.5, height: 14, fill: SHADE[st] }, svg);
       }
       (c.unexplained || []).forEach(function (i) { sv("circle", { cx: X(i) + dx / 2, cy: TB + 7, r: 2.5, fill: "#fff" }, svg); });
+      var BLK = { COVID: "#e0645c", RATE_SHOCK: "#d6a84a", TARIFF_WAR: "#b9a6ff", AI_RACE: "#4aa3c9" };
+      (spans || []).forEach(function (b, k) {
+        var s0 = b.start, e0 = b.end || c.dates[n - 1], a = -1, z = -1;
+        c.dates.forEach(function (d, i) { if (d >= s0 && d <= e0) { if (a < 0) a = i; z = i; } });
+        if (a < 0) return;
+        var bar = sv("rect", { x: X(a), y: 1 + k * 3, width: Math.max(2, X(z) - X(a) + dx), height: 2.5, fill: BLK[b.name] || "#999" }, svg);
+        sv("title", {}, bar).textContent = b.label + " block from " + b.start + (b.end ? " to " + b.end : " (still running)");
+      });
+      if (cn && idx[cn.event.day0] != null) {
+        var x0 = X(idx[cn.event.day0]), lowB = cn.bands.p25, hiB = cn.bands.p75, midB = cn.bands.p50;
+        var poly = [], k;
+        for (k = 0; k < hiB.length; k++) poly.push((x0 + k * dx) + "," + Y(cn.base_close * (1 + hiB[k] / 100)));
+        for (k = lowB.length - 1; k >= 0; k--) poly.push((x0 + k * dx) + "," + Y(cn.base_close * (1 + lowB[k] / 100)));
+        var band = sv("polygon", { points: poly.join(" "), fill: "#4aa3c9", opacity: cn.thin ? 0.14 : 0.3 }, svg);
+        sv("title", {}, band).textContent = "Projection cone: middle half of " + cn.n + " similar closed cases (same kind of event, other companies, same era)" + (cn.thin ? "; thin, not a forecast" : "");
+        sv("polyline", { points: midB.map(function (pc, k2) { return (x0 + k2 * dx) + "," + Y(cn.base_close * (1 + pc / 100)); }).join(" "), fill: "none", stroke: "#4aa3c9", "stroke-dasharray": "4 3", "stroke-width": 1.4 }, svg);
+      }
       var pts = c.close.map(function (v, i) { return v == null ? null : X(i) + "," + Y(v); }).filter(Boolean).join(" ");
       sv("polyline", { points: pts, fill: "none", stroke: "#cfd8ea", "stroke-width": 1.6 }, svg);
       [lo + pad, (lo + hi) / 2, hi - pad].forEach(function (v) {
@@ -180,6 +199,8 @@
         sv("title", {}, dot).textContent = e.category + " " + e.day0 + ", grade " + (e.grade == null ? "?" : e.grade) + ", Day 0 move " + (e.x == null ? "unavailable" : e.x + "x");
         dot.addEventListener("click", function () { showEvent(e); });
       });
+      if (cn) detail.appendChild(el("p", "ev-thin", "Cone from " + cn.event.day0 + " (" + cn.event.category.replace(/_/g, " ") + ", " + cn.event.tier + "): the blue band is the middle half of " + cn.n + " similar closed cases from other companies (price x (1 + their move vs the market)); dashed = median" + (cn.thin ? ". Thin: a band of past cases, not a forecast. " : ". ") + "Latest cases: " + (cn.cases || []).map(function (q) { return q.ticker + " " + q.day0 + " (" + q.day5_pct + "% at day 5, " + q.day20_pct + "% at day 20)"; }).join("; ")));
+      else if (c.cone) detail.appendChild(el("p", "ev-thin", "No cone: " + c.cone.note));
       var m = el("p", "ev-thin", t + " · " + c.dates[0] + " to " + c.dates[n - 1] + " · " + (c.events || []).length + " reader events in view");
       detail.appendChild(m);
     }
@@ -199,6 +220,63 @@
     draw(names[0]);
   }
 
+  function renderCase(cp) {
+    var box = $("case");
+    box.textContent = "";
+    if (!cp || !cp.categories) return;
+    box.appendChild(el("h2", null, "What happens after each kind of event"));
+    box.appendChild(el("p", "ev-thin", "Median of each group, as % move versus the market (SPY) from the close before Day 0. Drawdown and run-up are the worst and best point in the next 20 sessions; recovery = sessions from the low back to zero. Size of company is unavailable (no market cap stored). Groups under 30 cases are marked thin."));
+    var t = el("table", "ev-cells"), hr = el("tr");
+    ["Era", "Group", "Tier", "Cases", "Day 0 %", "Day 5 %", "Day 20 %", "Worst %", "Best %", "Recovery (sessions)", "IV change 5d", "Volume x", "In a regime block", "Note"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    t.appendChild(hr);
+    var f = function (v) { return v == null ? "unavailable" : String(v); };
+    cp.categories.forEach(function (c) {
+      var r = el("tr");
+      [c.era.replace("_", "-"), pool(c.pool), c.tier, c.n, f(c.day0_pct), f(c.day5_pct), f(c.day20_pct), f(c.max_drawdown_pct), f(c.max_runup_pct), f(c.recovery_days), f(c.iv_change_5d), f(c.volume_x), Math.round(c.in_a_regime_block_share * 100) + "%", c.note || ""].forEach(function (v, i) { r.appendChild(el("td", i > 2 && i < 13 ? "n" : null, String(v))); });
+      t.appendChild(r);
+    });
+    box.appendChild(t);
+    var sm = cp.sample;
+    if (sm && sm.events) {
+      box.appendChild(el("h3", null, sm.ticker + " sample timeline"));
+      box.appendChild(el("p", "ev-thin", "Each step is looked up in our own filings. Steps without a matching filing say \"not in data\"; nothing is filled in from memory."));
+      var ul = el("ul");
+      sm.events.forEach(function (e) {
+        ul.appendChild(el("li", null, e.label + ": " + (e.found.length ? e.found.map(function (h) { return h.date + " " + h.form + (h.items ? " item " + h.items : "") + (h.day0_move_x != null ? ", Day 0 " + h.day0_move_x + "x" : "") + (h.iv_ratio != null ? ", IV x" + h.iv_ratio : ""); }).join("; ") : e.status)));
+      });
+      box.appendChild(ul);
+      (sm.anchors_asked || []).forEach(function (a) { box.appendChild(el("p", "ev-thin", "Anchor " + a.date + ": " + a.status)); });
+      box.appendChild(el("p", null, "Emotion check: " + sm.mismatch));
+      if (sm.paper_call) box.appendChild(el("p", null, "Paper call on the latest " + sm.ticker + " event (" + sm.paper_call.event_day0 + "): " + sm.paper_call.call + " (" + sm.paper_call.reasons.join("; ") + "). " + sm.paper_call.note + "."));
+    }
+    var pr = cp.proof;
+    if (pr && pr.status === "ok" && pr.cases.length) {
+      box.appendChild(el("h3", null, "Small-sample proof: same pattern or wide spread?"));
+      box.appendChild(el("p", null, pr.verdict));
+      var W = 700, H = 260, L = 40, mn = 0, mx = 0;
+      pr.cases.forEach(function (c) { c.path.forEach(function (v) { mn = Math.min(mn, v); mx = Math.max(mx, v); }); });
+      var pad = (mx - mn) * 0.1 || 1; mn -= pad; mx += pad;
+      var n = pr.cases[0].path.length, X = function (i) { return L + i * (W - L - 10) / (n - 1); }, Y = function (v) { return 10 + (mx - v) / (mx - mn) * (H - 30); };
+      var svg = sv("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", role: "img", "aria-label": "paths of the proof cases" }, box);
+      sv("line", { x1: L, x2: W - 10, y1: Y(0), y2: Y(0), stroke: "#6f7d99" }, svg);
+      var KC = { "CEO surprise exit": "#e0645c", "clearly good": "#4fbf7a", "clearly bad": "#b9a6ff" };
+      pr.cases.forEach(function (c) {
+        var ln = sv("polyline", { points: c.path.map(function (v, i) { return X(i) + "," + Y(v); }).join(" "), fill: "none", stroke: KC[c.kind] || "#999", "stroke-width": c.kind === "CEO surprise exit" ? 1.4 : 2.4, opacity: 0.9 }, svg);
+        sv("title", {}, ln).textContent = c.kind + " " + c.ticker + " " + c.day0;
+      });
+      var lb = sv("text", { x: L, y: H - 4, fill: "#8a96b0", "font-size": 10 }, svg); lb.textContent = "sessions from -5 to +20 around Day 0 (% vs market)";
+      var t2 = el("table", "ev-cells"), h2 = el("tr");
+      ["Kind", "Company", "Day 0", "What", "Day 0 %", "Day 5 %", "Day 20 %", "Worst %", "IV change 5d", "Volume x", "Regime"].forEach(function (h) { h2.appendChild(el("th", null, h)); });
+      t2.appendChild(h2);
+      pr.cases.forEach(function (c) {
+        var r = el("tr");
+        [c.kind, c.ticker, c.day0, c.category.replace(/_/g, " "), c.day0_pct, c.day5_pct, c.day20_pct, c.max_drawdown_pct, c.iv_change_5d == null ? "unavailable" : c.iv_change_5d, c.volume_x == null ? "unavailable" : c.volume_x, c.regime].forEach(function (v, i) { r.appendChild(el("td", i > 3 && i < 10 ? "n" : null, String(v))); });
+        t2.appendChild(r);
+      });
+      box.appendChild(t2);
+    }
+  }
+
   function renderPatterns(rows) {
     var box = $("patterns");
     box.textContent = "";
@@ -216,6 +294,171 @@
       t.appendChild(r);
     });
     box.appendChild(t);
+  }
+
+  var FEAT = { net_dose: "net dose (poison minus antidote)", bad_p: "bad-news poison", good_p: "good-news antidote", since_last: "sessions since last event",
+    to_next_earn: "sessions to next earnings", recent_move_x: "recent move vs quiet", volume_x: "volume vs normal", surprise: "earnings surprise",
+    iv_pct: "IV percentile", iv_missing: "IV unknown", semis_up: "chip-sector trend", rel20: "chips vs market" };
+  function renderModel(m) {
+    var box = $("model");
+    box.textContent = "";
+    if (!m || (!m.quick && !m.full)) return;
+    box.appendChild(el("h2", null, "Timeline model (paper only, never the default)"));
+    box.appendChild(el("p", "ev-thin", "One model reads each stock's whole news timeline (fading good news (antidote) and bad news (poison) by category, netted into one daily dose, repeats, days to the next filing, quiet baseline, volume, earnings surprise, chip-sector backdrop, IV where it exists) and gives the chance of an up 5-day move versus the market. It was trained on Nov 2022 to 2024 and scored only on 2025 onward days it never saw, against a coin flip, the base rate and our counted odds. Lower log loss is better."));
+    box.appendChild(el("p", "ev-thin", "Trial 2 adds the emotion layer (fear from option prices, attention, storm, sector mood, novelty, and how dose and mood interact). It was registered before its result, uses the same split, and looks at the same 2025+ days trial 1 did, so treat it as a second look, not a fresh test."));
+    var t = el("table", "ev-cells");
+    var hr = el("tr"); ["Test", "Rating", "Train rows", "Test rows", "Log loss: model", "coin", "base rate", "counted odds", "Confident-day hit rate"].forEach(function (h) { hr.appendChild(el("th", null, h)); }); t.appendChild(hr);
+    [["quick", "Trial 1 quick: NVDA, AMD, SMCI"], ["full", "Trial 1 all AI-race tickers"], ["quick2", "Trial 2 (emotion layer) quick"], ["full2", "Trial 2 (emotion layer) all tickers"]].forEach(function (p) {
+      var v = m[p[0]]; if (!v) return;
+      if (v.parked) { box.appendChild(el("p", "ev-thin", p[1] + ": " + v.why)); return; }
+      var ll = v.log_loss || {}, r = el("tr");
+      r.appendChild(el("td", null, p[1])); r.appendChild(el("td", null, v.rating)); r.appendChild(el("td", "n", String(v.n_train))); r.appendChild(el("td", "n", String(v.n_test)));
+      ["model", "coin", "base_rate", "counted_odds"].forEach(function (k) { r.appendChild(el("td", "n", ll[k] == null ? "unavailable" : String(ll[k]))); });
+      r.appendChild(el("td", null, v.confident_hit_rate == null ? "too few confident days" : Math.round(v.confident_hit_rate * 100) + "% on " + v.confident_days + " days" + (v.confident_band ? " (band " + Math.round(v.confident_band[0] * 100) + "–" + Math.round(v.confident_band[1] * 100) + "%)" : "")));
+      t.appendChild(r);
+      box.appendChild(t);
+      box.appendChild(el("p", "ev-thin", p[1] + ": " + v.why));
+      var rv = v.regime_views;
+      if (rv) Object.keys(rv).forEach(function (k2) {
+        var w = rv[k2];
+        box.appendChild(el("p", "ev-thin", "  " + p[1] + ", " + k2.replace(/_/g, " ") + ": " + (w.log_loss ? w.days + " days, log loss model " + w.log_loss.model + " vs coin " + w.log_loss.coin + ", counted odds " + w.log_loss.counted_odds : w.days + " days, " + w.note)));
+      });
+    });
+    var lat = (m.full && m.full.latest) || {};
+    var names = Object.keys(lat).sort();
+    if (names.length) {
+      box.appendChild(el("h3", null, "Latest reading per stock (what is pushing it)"));
+      names.slice(0, 40).forEach(function (n) {
+        var x = lat[n];
+        box.appendChild(el("div", "ev-thin", n + " " + x.date + ": " + Math.round(x.p_up * 100) + "% chance up over 5 days. Biggest pushes: " +
+          x.top_contributions.map(function (c) { return (FEAT[c.feature] || c.feature) + " " + (c.log_odds > 0 ? "+" : "") + c.log_odds; }).join(", ") + "."));
+      });
+    }
+  }
+
+  function wilson(k, n) {
+    var z = 1.96, p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+    return [(c - m) / d, (c + m) / d];
+  }
+  function renderHeatmap(charts) {
+    var box = $("heatmap");
+    box.textContent = "";
+    var names = Object.keys(charts || {}).filter(function (t) { return charts[t] && charts[t].net; }).sort();
+    if (!names.length) return;
+    box.appendChild(el("h2", null, "Calendar heatmap: dose and mood, day by day"));
+    box.appendChild(el("p", "ev-thin", "Left half of each day = net dose: green is good news (antidote) still in the price, red is bad news (poison), pale is neither. Right half = fear: purple is stronger the higher the option-implied fear percentile; grey means unknown. A white ring marks volume of at least 2x normal. Click a day for its factors and for similar earlier days across all the AI stocks (counted only with 30+ closed cases)."));
+    var sel = el("select", "ev-sel");
+    names.forEach(function (t) { var o = el("option", null, t); o.value = t; sel.appendChild(o); });
+    box.appendChild(sel);
+    var grid = el("div", "ev-heat"); box.appendChild(grid);
+    var info = el("div", "ev-detail"); box.appendChild(info);
+    function bucketNet(v) { return v == null ? null : v > 0.15 ? "good" : v < -0.15 ? "bad" : "flat"; }
+    function bucketFear(v) { return v == null ? "unknown" : v >= 0.66 ? "high" : v <= 0.33 ? "low" : "mid"; }
+    function similar(t, i) {
+      var c = charts[t], bn = bucketNet(c.net[i]), bf = bucketFear(c.fear ? c.fear[i] : null), day = new Date(c.dates[i]);
+      var ups = 0, n = 0, xs = [];
+      Object.keys(charts).forEach(function (u) {
+        var d = charts[u]; if (!d.net || !d.fwd5) return;
+        for (var k = 0; k < d.dates.length; k++) {
+          if (d.fwd5[k] == null || bucketNet(d.net[k]) !== bn || bucketFear(d.fear ? d.fear[k] : null) !== bf) continue;
+          if ((day - new Date(d.dates[k])) / 86400000 < 10) continue;          // its 5-day outcome had to be closed before this day
+          n++; xs.push(d.fwd5[k]); if (d.fwd5[k] > 0) ups++;
+        }
+      });
+      xs.sort(function (a, b) { return a - b; });
+      return { n: n, bn: bn, bf: bf, ups: ups, med: n ? xs[Math.floor(n / 2)] : null };
+    }
+    function show(t, i) {
+      var c = charts[t], s = similar(t, i);
+      info.textContent = "";
+      info.appendChild(el("p", null, t + " " + c.dates[i] + ": net dose " + (c.net[i] == null ? "unavailable" : c.net[i]) + " (" + (s.bn || "unknown") + "), fear percentile " +
+        (c.fear && c.fear[i] != null ? Math.round(c.fear[i] * 100) + "%" : "unknown (no option history)") + ", volume " + (c.vol && c.vol[i] != null ? c.vol[i] + "x normal" : "unavailable") +
+        ", SEC filings in the last 5 sessions " + (c.burst && c.burst[i] != null ? c.burst[i] : "unavailable") + ", regime blocks that day: see the strips on the chart."));
+      if (s.bn == null) return;
+      if (s.n >= 30) {
+        var w = wilson(s.ups, s.n);
+        info.appendChild(el("p", null, "Similar earlier days across all stocks (dose " + s.bn + ", fear " + s.bf + "): " + s.n + " cases, " + Math.round(s.ups / s.n * 100) + "% were up over the next 5 days versus the market (95% band " +
+          Math.round(w[0] * 100) + "–" + Math.round(w[1] * 100) + "%), middle move " + s.med + "x normal." + (w[0] <= 0.5 && w[1] >= 0.5 ? " The band includes 50%, so no clear lean." : "")));
+      } else {
+        info.appendChild(el("p", "ev-thin", "Similar earlier days (dose " + s.bn + ", fear " + s.bf + "): too few cases (n=" + s.n + "). No odds shown."));
+      }
+    }
+    function draw(t) {
+      grid.textContent = ""; info.textContent = "";
+      var c = charts[t], hdr = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+      hdr.forEach(function (h) { grid.appendChild(el("span", "ev-hh", h)); });
+      var first = new Date(c.dates[0]); var pad = (first.getUTCDay() + 6) % 7;
+      for (var k = 0; k < pad && pad < 5; k++) grid.appendChild(el("span", "ev-hc"));
+      c.dates.forEach(function (d, i) {
+        var cell = el("button", "ev-hc"); cell.type = "button";
+        var n = c.net[i], f = c.fear ? c.fear[i] : null;
+        var left = n == null ? "#222b40" : n >= 0 ? "rgba(95,191,143," + Math.min(1, 0.1 + Math.abs(n)) + ")" : "rgba(224,100,92," + Math.min(1, 0.1 + Math.abs(n)) + ")";
+        var right = f == null ? "#2a3248" : "rgba(160,120,230," + (0.15 + 0.85 * f) + ")";
+        cell.style.background = "linear-gradient(90deg," + left + " 50%," + right + " 50%)";
+        if (c.vol && c.vol[i] != null && c.vol[i] >= 2) cell.style.outline = "2px solid #fff";
+        cell.title = d; cell.appendChild(el("small", null, d.slice(8)));
+        cell.addEventListener("click", function () { show(t, i); });
+        grid.appendChild(cell);
+      });
+    }
+    sel.addEventListener("change", function () { draw(sel.value); });
+    draw(names[0]);
+  }
+
+  function renderStory(st) {
+    var box = $("story");
+    box.textContent = "";
+    if (!st || !st.taxonomy) return;
+    box.appendChild(el("h2", null, "Story chains and pattern transfer"));
+    box.appendChild(el("p", "ev-thin", "The same kind of news at different tech giants, counted step by step. Everything here is read from the filings with fixed word rules (no AI), measured against the chip sector (SMH) in multiples of that stock's normal quiet move. Odds appear only at 30+ closed cases; thinner groups say so."));
+    var t = el("table", "ev-cells");
+    var hr = el("tr"); ["Event class", "Reader categories", "8-K items", "AI-race events"].forEach(function (h) { hr.appendChild(el("th", null, h)); }); t.appendChild(hr);
+    st.taxonomy.forEach(function (c) {
+      var r = el("tr"); r.appendChild(el("td", null, c.cls.replace(/_/g, " "))); r.appendChild(el("td", null, c.reader_categories.map(pool).join(", "))); r.appendChild(el("td", null, c.items_8k.join(", "))); r.appendChild(el("td", "n", String(c.events_ai_race))); t.appendChild(r);
+    });
+    box.appendChild(t);
+    var ex = st.exits || {};
+    box.appendChild(el("h3", null, "Leader exits (CEO, CFO, chair): " + (ex.found || 0) + " found in cached 8-K Item 5.02 text"));
+    if (ex.filings_without_cached_text) box.appendChild(el("p", "ev-thin", ex.filings_without_cached_text + " Item 5.02 filings have no cached text and are not counted."));
+    if ((ex.cells || []).length) {
+      var t2 = el("table", "ev-cells");
+      var h2 = el("tr"); ["Role", "Kind", "Era", "Events", "Closed", "Day 0 move (x normal)", "5-day %", "6–20 day %", "IV vs before", "Volume", "Odds"].forEach(function (h) { h2.appendChild(el("th", null, h)); }); t2.appendChild(h2);
+      ex.cells.forEach(function (c) {
+        var r = el("tr");
+        [c.role, c.kind.toLowerCase(), c.era === "ai_race" ? "AI race" : "before", c.events, c.closed, c.median_day0_x, c.median_5d_pct, c.median_6_20d_pct, c.median_iv_ratio, c.median_volume_x].forEach(function (v) { r.appendChild(el("td", "n", v == null ? "unavailable" : String(v))); });
+        r.appendChild(el("td", c.p_up == null ? "ev-thin" : "", c.p_up == null ? c.note : Math.round(c.p_up * 100) + "% up (band " + Math.round(c.band[0] * 100) + "–" + Math.round(c.band[1] * 100) + "%)"));
+        t2.appendChild(r);
+      });
+      box.appendChild(t2);
+    }
+    (ex.worked_pairs || []).forEach(function (p) {
+      var d = el("div", "ev-similar");
+      d.textContent = p.pair.join(" vs ") + ": " + (p.both ? p.examples.map(function (x) { return x.ticker + " " + x.day0 + " (" + x.role + " " + x.kind.toLowerCase() + ", Day 0 " + (x.x0 == null ? "unavailable" : x.x0 + "x") + ", 5 days " + (x.fwd_1_5 == null ? "unavailable" : x.fwd_1_5 + "%") + ")"; }).join("  |  ") : "one or both have no leader exit in the cached filings, so there is nothing to compare yet.");
+      box.appendChild(d);
+    });
+    if ((ex.recent || []).length) {
+      box.appendChild(el("p", "ev-thin", "Latest exits, each with the earlier same-type exits at other companies (their 5-day outcome had closed before this one):"));
+      ex.recent.slice(0, 15).forEach(function (x) {
+        box.appendChild(el("div", "ev-similar", x.ticker + " " + x.day0 + " · " + x.role + " " + x.kind.toLowerCase() + " · Day 0 " + (x.x0 == null ? "unavailable" : x.x0 + "x") + " · volume " + (x.volume_x == null ? "unavailable" : x.volume_x + "x") + " · regime " + (x.blocks || "unknown") +
+          " · analogs: " + ((x.analogs || []).map(function (a) { return a.ticker + " " + a.day0 + " (" + (a.fwd_1_5 > 0 ? "+" : "") + a.fwd_1_5 + "%)"; }).join(", ") || "none yet")));
+      });
+    }
+    var lg = st.legal || {};
+    box.appendChild(el("h3", null, "Legal and government chain: " + (lg.hits || 0) + " ladder hits in cached filings"));
+    box.appendChild(el("p", "ev-thin", lg.paper_vs_talk || ""));
+    var steps = ["1_PROBE_OR_HEARING", "2_SUBPOENA", "3_REFERRAL", "4_CHARGES_OR_FILING", "5_VERDICT_OR_SETTLEMENT"];
+    var by = ((lg.transitions || {}).by_step) || {};
+    var t3 = el("table", "ev-cells");
+    var h3 = el("tr"); ["Step", "Seen next (count)", "Next-step cases", "Typical days to next step"].forEach(function (h) { h3.appendChild(el("th", null, h)); }); t3.appendChild(h3);
+    steps.forEach(function (s) {
+      var v = by[s] || { n: 0, next: {}, note: "too few cases (n=0, need 30)" }, r = el("tr");
+      r.appendChild(el("td", null, s.replace(/_/g, " ")));
+      r.appendChild(el("td", v.n ? "" : "ev-thin", v.n ? Object.keys(v.next).map(function (k) { return k.replace(/_/g, " ") + " " + v.next[k]; }).join(", ") : "nothing observed"));
+      r.appendChild(el("td", "n", String(v.n) + (v.odds_shown ? "" : " (thin: no odds)")));
+      r.appendChild(el("td", "n", v.days_median == null ? "unavailable" : v.days_median + " (range " + v.days_range[0] + "–" + v.days_range[1] + ")"));
+      t3.appendChild(r);
+    });
+    box.appendChild(t3);
   }
 
   function renderTickets(t) {
@@ -279,8 +522,12 @@
       renderDayTypes(doc.day_types || []);
       renderTimelines(doc.timelines || {});
       renderTickets(doc.tickets);
-      renderCharts(doc.charts || {}, doc.cards || []);
+      renderCharts(doc.charts || {}, doc.cards || [], doc.regime_spans || []);
       renderPatterns(doc.patterns || []);
+      renderStory(doc.story);
+      renderCase(doc.case_paths);
+      renderHeatmap(doc.charts || {});
+      renderModel(doc.timeline_model);
       var box = $("cards");
       box.appendChild(el("h2", null, "Events (newest first)"));
       (doc.cards || []).slice(0, 200).forEach(function (c) { box.appendChild(card(c)); });

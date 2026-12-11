@@ -538,16 +538,30 @@ def cmd_event_objects(cfg, a):
         day = MR.daily_frame(stock, cfg)
         day["abn"] = day["ret"] - (day["date"].map(bench) if bench is not None and t != C["benchmark"] else 0.0)
         closes = pd.Series(pd.to_numeric(stock["close"], errors="coerce").values, index=pd.to_datetime(stock["date"]))
-        opt = MR.option_frame(read_options(store, t, cfg), closes, cfg)
+        raw_o = read_options(store, t, cfg)
+        opt = MR.option_frame(raw_o, closes, cfg)
         day = day.merge(opt[["date", "iv_atm"]], on="date", how="left") if len(opt) else day.assign(iv_atm=np.nan)
         q = day.merge(tag(day["date"], earn, macro, fil, cfg, macro_window=tuple(R["tight_macro_window"])), on="date")
         q = q[q["regime"] == "QUIET"]
         base = float(q["abn"].abs().mean()) if len(q) else np.nan
         frames[t] = (day, base)
-        if (cfg["driver_lab"].get("chart_view") or {}).get("enabled"):
+        if (cfg["driver_lab"].get("chart_view") or {}).get("enabled") or (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
             from crowd_data import chart_data as CH
             CV = CH.settings(cfg)
-            aux[t] = (CH.volume_x(stock, CV["volume_window"]), CH.iv_percentile(day.set_index("date")["iv_atm"], CV["iv_min_prior"]), earn)
+            pcr = None
+            if raw_o is not None and len(raw_o) and {"type", "volume", "date"} <= set(raw_o.columns):
+                vv = raw_o.assign(date=pd.to_datetime(raw_o["date"]), volume=pd.to_numeric(raw_o["volume"], errors="coerce"))
+                pv = vv[vv["type"].astype(str).str.upper().str.startswith("P")].groupby("date")["volume"].sum(min_count=1)
+                cv_ = vv[vv["type"].astype(str).str.upper().str.startswith("C")].groupby("date")["volume"].sum(min_count=1)
+                pcr = (pv / cv_).where(cv_ > 0).dropna()
+            filed = pd.DatetimeIndex(pd.to_datetime(fil["filed"])) if fil is not None and len(fil) else None
+            talk_df = None
+            _tn, _tr = root / "store" / "talk" / "finnhub_news" / f"{t}.parquet", root / "store" / "talk" / "finnhub_reco" / f"{t}.parquet"
+            if _tn.exists() or _tr.exists():
+                from crowd_data import talk_sources as TS_
+                talk_df = TS_.talk_features(pd.DatetimeIndex(day["date"]), pd.read_parquet(_tn) if _tn.exists() else None, filed,
+                                            pd.read_parquet(_tr) if _tr.exists() else None)
+            aux[t] = (CH.volume_x(stock, CV["volume_window"]), CH.iv_percentile(day.set_index("date")["iv_atm"], CV["iv_min_prior"]), earn, pcr, filed, talk_df)
         objs.append(EO.build(rows, day, base, fil, cfg, t))
     objs = pd.concat(objs, ignore_index=True) if objs else pd.DataFrame(columns=EO.COLS)
     cells = EO.cells(objs, cfg)
@@ -571,7 +585,7 @@ def cmd_event_objects(cfg, a):
         cd["explain"] = None if bad else ex                # a text that fails its own check is never shown
         if cd["ticker"] in aux:
             from crowd_data import chart_data as CH
-            vx_, ivp_, earn_ = aux[cd["ticker"]]
+            vx_, ivp_, earn_, *_ = aux[cd["ticker"]]
             cd["context"] = CH.context_at(cd["day0"], vx_, ivp_, reg_df, earn_)
         if bad:
             gaps.append(f"explainer refused {cd['ticker']} {cd['day0']}: {bad}")
@@ -599,7 +613,133 @@ def cmd_event_objects(cfg, a):
         for t, (day, base) in frames.items():
             if t in aux and t in timelines:
                 tl = TL.build(day, objs[objs["ticker"] == t], base, cfg)
-                charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg)
+                heat = None
+                if (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
+                    from crowd_data import timeline_model as TM
+                    heat = TM.dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg_df, cfg, aux[t][1],
+                                      {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3], "filed": aux[t][4], "talk": aux[t][5]})
+                charts[t] = CH.build(t, day, tl, by_t.get(t, []), idx, aux[t][0], aux[t][2], macro, calls, cfg, heat)
+    tmodel = {}
+    regime_spans = []
+    blocks_df = pd.DataFrame()
+    if aux and (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
+        from crowd_data import timeline_model as TM
+        TMS = TM.settings(cfg)
+        blocks_df = pd.DataFrame()
+        if (cfg["driver_lab"].get("regime_blocks") or {}).get("enabled"):
+            from crowd_data import regime_blocks as RB
+            _sp = store / "stocks" / f"{RB.settings(cfg)['benchmark']}.parquet"
+            blocks_df = RB.build(pd.read_parquet(_sp) if _sp.exists() else None, cfg)
+            regime_spans = RB.spans(blocks_df, cfg) if len(blocks_df) else []
+        tmodel = {"quick": TM.run(cfg, frames, aux, objs, reg_df, names=TMS["names"], blocks=blocks_df if len(blocks_df) else None),
+                  "full": TM.run(cfg, frames, aux, objs, reg_df, blocks=blocks_df if len(blocks_df) else None)}
+        if (TMS.get("mood") or {}).get("enabled"):
+            q2 = TM.run(cfg, frames, aux, objs, reg_df, names=TMS["names"], blocks=blocks_df if len(blocks_df) else None, mood=True)
+            q1 = tmodel["quick"]
+            if q2["rating"] != "red" and q2["log_loss"]["model"] >= q1["log_loss"]["model"]:
+                q2["rating"], q2["why"] = "red", "does not beat trial 1 on the same rows (" + q2["why"] + ")"
+            tmodel["quick2"] = q2
+            if q2["rating"] != "red":
+                f2 = TM.run(cfg, frames, aux, objs, reg_df, blocks=blocks_df if len(blocks_df) else None, mood=True)
+                if f2["rating"] != "red" and f2["log_loss"]["model"] >= tmodel["full"]["log_loss"]["model"]:
+                    f2["rating"], f2["why"] = "red", "does not beat trial 1 on the same rows (" + f2["why"] + ")"
+                tmodel["full2"] = f2
+            else:
+                tmodel["full2"] = {"rating": "red", "why": "quick test RED, full run parked (pre-registered)", "n_train": 0, "n_test": 0, "parked": True}
+        if (TMS.get("mood") or {}).get("talk") and tmodel.get("full2", {}).get("n_test"):
+            base2 = tmodel["quick2"]
+            q3 = TM.run(cfg, frames, aux, objs, reg_df, names=TMS["names"], blocks=blocks_df if len(blocks_df) else None, mood=True, talk=True)
+            if q3["rating"] != "red" and q3["log_loss"]["model"] >= base2["log_loss"]["model"]:
+                q3["rating"], q3["why"] = "red", "does not beat trial 2 on the same rows (" + q3["why"] + ")"
+            tmodel["quick3"] = q3
+        for k, v in tmodel.items():
+            if v.get("regime_views"):
+                print(f"REGIME VIEWS {k}: " + "; ".join(f"{n} {w.get('days')} days {w.get('log_loss', w.get('note'))}" for n, w in v["regime_views"].items()))
+            print(f"TIMELINE MODEL {k} {v['rating'].upper()}: {v['why']} | n_train {v['n_train']} n_test {v['n_test']} | log loss {v.get('log_loss')}")
+    story = {}
+    exo, ex = pd.DataFrame(), None
+    if aux and (cfg["driver_lab"].get("story_chains") or {}).get("enabled"):
+        from crowd_data import story_chains as SC, filing_text as FT
+        SS = SC.settings(cfg)
+        ai_t = sorted(frames)
+        read_docs = lambda r_, t_, a_: FT._read_cache(r_, t_, a_)
+        smh_r = _rets(store, "SMH")
+        bl = blocks_df
+        fil_cache = {t_: read_filings(root, t_) for t_ in ai_t}
+        ex = SC.exit_events(root, ai_t, cfg, lambda r_, t_: fil_cache.get(t_), read_docs)
+        def cat(r):
+            if r.role == "CEO":
+                return "CEO_EXIT_SURPRISE" if r.kind == "SURPRISE" else "CEO_EXIT_PLANNED"
+            if r.role == "CFO":
+                return "CFO_EXIT_SURPRISE" if r.kind == "SURPRISE" else "CFO_EXIT_PLANNED"
+            return "OTHER_EXEC_EXIT"
+        exo = SC.build_objects(ex, ["role", "kind"], frames, aux, smh_r, bl if bl is not None and len(bl) else None,
+                               {k: v for k, v in fil_cache.items() if v is not None}, cfg, cat)
+        lh = SC.legal_hits(root, ai_t, cfg, lambda r_, t_: fil_cache.get(t_), read_docs)
+        lgo = SC.build_objects(lh.drop_duplicates(subset=["accession", "step"]), ["step"], frames, aux, smh_r, bl if bl is not None and len(bl) else None,
+                               {k: v for k, v in fil_cache.items() if v is not None}, cfg, lambda r: "REGULATOR_OR_LEGAL_ACTION")
+        recent = []
+        if len(exo):
+            for _, r in exo.sort_values("day0", ascending=False).head(60).iterrows():
+                recent.append({"ticker": r["ticker"], "day0": str(pd.Timestamp(r["day0"]).date()), "role": r["role"], "kind": r["kind"],
+                               "x0": None if pd.isna(r["x0"]) else round(float(r["x0"]), 2), "fwd_1_5": None if pd.isna(r["fwd_1_5"]) else round(float(r["fwd_1_5"]), 2),
+                               "era": r["era"], "blocks": r.get("blocks"), "volume_x": None if pd.isna(r.get("volume_x")) else round(float(r["volume_x"]), 1),
+                               "analogs": SC.analogs(r, exo)})
+        pairs = []
+        for a_, b_ in SS["worked_pairs"]:
+            pa = [x for x in recent if x["ticker"] == a_][:1]
+            pb = [x for x in recent if x["ticker"] == b_][:1]
+            pairs.append({"pair": [a_, b_], "examples": pa + pb, "both": bool(pa and pb)})
+        step_stats = SC.summarize(lgo, ["step", "era"], cfg) if len(lgo) else []
+        story = {"taxonomy": SC.taxonomy_table(objs, cfg),
+                 "exits": {"filings_without_cached_text": int(ex.attrs.get("no_text", 0)), "found": int(len(ex)),
+                           "cells": SC.summarize(exo, ["role", "kind", "era"], cfg) if len(exo) else [], "recent": recent, "worked_pairs": pairs},
+                 "legal": {"hits": int(len(lh)), "steps": step_stats, "transitions": SC.transitions(lh, cfg) if len(lh) else {"by_step": {}, "pairs": 0},
+                           "paper_vs_talk": "every step here comes from a filing (paper); talk steps wait for the Finnhub headlines"}}
+        print(f"STORY exits found {story['exits']['found']} (no cached text for {story['exits']['filings_without_cached_text']}), legal hits {story['legal']['hits']}, legal transitions {story['legal']['transitions']['pairs']}")
+    case = {}
+    if aux and (cfg["driver_lab"].get("case_paths") or {}).get("enabled"):
+        from crowd_data import case_paths as CP
+        CPS = CP.settings(cfg)
+        bl_ = blocks_df if blocks_df is not None and len(blocks_df) else None
+        paths = CP.event_paths(objs, frames, aux, bl_, cfg)
+        exit_paths = CP.event_paths(exo, frames, aux, bl_, cfg) if len(exo) else pd.DataFrame()
+        cats = CP.category_table(paths, cfg)
+        cones = 0
+        for t_, ch_ in charts.items():
+            ev_ = objs[(objs["ticker"] == t_) & (objs["tier"] != "watch")].sort_values("day0")
+            if ev_.empty or not ch_:
+                continue
+            e_ = ev_.iloc[-1]
+            if pd.isna(e_["i"]) or pd.Timestamp(e_["day0"]) < pd.Timestamp(ch_["dates"][0]):
+                continue
+            cn = CP.cone(paths, e_["pool"], e_["tier"], e_["era"], t_, e_["day0"], cfg)
+            if cn:
+                dd_ = frames[t_][0]
+                cn["event"] = {"day0": str(pd.Timestamp(e_["day0"]).date()), "tier": e_["tier"], "category": e_["category"]}
+                cn["base_date"] = str(pd.Timestamp(dd_["date"].iloc[int(e_["i"]) - 1]).date())
+                cn["base_close"] = round(float(dd_["adj_close"].iloc[int(e_["i"]) - 1]), 2)
+                ch_["cone"] = cn
+                cones += 1 if cn.get("bands") else 0
+        st_ = CPS["sample_ticker"]
+        sample = {}
+        if st_ in frames:
+            fil_ = read_filings(root, st_)
+            sample = CP.sample_timeline(st_, fil_, lambda r_, t__, a_: FT._read_cache(r_, t__, a_), root, objs[objs["ticker"] == st_], ex, aux[st_][2], macro, cfg)
+            ch_ = charts.get(st_) or {}
+            net_ = next((x for x in reversed(ch_.get("net") or []) if x is not None), None)
+            fear_ = next((x for x in reversed(ch_.get("fear") or []) if x is not None), None)
+            sample["mismatch"] = CP.mismatch(net_, fear_)
+            sample["latest"] = {"net_dose": net_, "fear_percentile": fear_}
+            ev_ = objs[(objs["ticker"] == st_) & (objs["tier"] != "watch")].sort_values("day0")
+            if len(ev_):
+                from crowd_data import event_tickets as ETK2
+                e_ = ev_.iloc[-1]
+                cl_ = cells[(cells["pool"] == e_["pool"]) & (cells["tier"] == e_["tier"]) & (cells["era"] == e_["era"])]
+                call_, why_ = ETK2.decide(e_, cl_.iloc[0] if len(cl_) else None, cfg)
+                sample["paper_call"] = {"call": call_, "reasons": why_, "event_day0": str(pd.Timestamp(e_["day0"]).date()), "note": "display only, not logged to the ticket ledger"}
+        case = {"categories": cats, "sample": sample, "proof": CP.proof(paths, exit_paths, cfg), "events_with_paths": int(len(paths)), "cones": cones}
+        print(f"CASE PATHS {len(paths)} event paths, {len(cats)} category cells, {cones} cones, proof: {case['proof'].get('verdict', case['proof'].get('status'))}")
     patterns = CH.pattern_table(objs, frames, cfg, EO.settings(cfg)["min_n_odds"]) if aux else []
     section_map = []
     if (cfg["driver_lab"].get("section_tests") or {}).get("enabled"):
@@ -608,6 +748,125 @@ def cmd_event_objects(cfg, a):
         if charts:
             from crowd_data import chart_data as CH
             section_map += CH.tests(cfg, charts, cards)
+        if tmodel:
+            for k, name in (("quick", "Timeline model, quick test on NVDA/AMD/SMCI"), ("full", "Timeline model, all AI-race tickers"),
+                            ("quick2", "Trial 2 (emotion layer), quick test on NVDA/AMD/SMCI"), ("full2", "Trial 2 (emotion layer), all AI-race tickers"),
+                            ("quick3", "Trial 3 (talk + analyst layer), quick test on NVDA/AMD/SMCI")):
+                if k not in tmodel:
+                    continue
+                v = tmodel[k]
+                section_map.append({"section": {"quick": "8a", "full": "8b", "quick2": "9a", "full2": "9b", "quick3": "10g"}[k], "name": name + " (paper only, never default)", "rating": v["rating"],
+                                    "why": f"{v['why']}. Test log loss {v.get('log_loss')}, confident-day hit rate {v.get('confident_hit_rate')} on {v.get('confident_days')} days",
+                                    "numbers": {"n_train": v["n_train"], "n_test": v["n_test"]}})
+        if tmodel and (cfg["driver_lab"].get("regime_blocks") or {}).get("enabled"):
+            RBS = cfg["driver_lab"]["regime_blocks"]
+            vs = (tmodel["full"].get("regime_views") or {})
+            def _beats(v):
+                if not v or "log_loss" not in v or v["days"] < RBS["min_view_days"]:
+                    return None
+                l = v["log_loss"]
+                return bool(l["model"] < min(l["coin"], l["counted_odds"]))
+            a, b_, c_ = _beats(vs.get("all_days")), _beats(vs.get("block_days")), _beats(vs.get("excluding_block_days"))
+            if not regime_spans:
+                r8, w8 = "red", "regime blocks could not be built (benchmark prices missing)"
+            elif a and c_:
+                r8, w8 = "green", "model beats coin and counted odds with and without block days"
+            elif a is False and c_ is False:
+                r8, w8 = "red", "model does not beat coin and counted odds with or without block days"
+            else:
+                r8, w8 = "yellow", f"mixed or thin: all days {a}, block days {b_}, excluding block days {c_} (None = under {RBS['min_view_days']} days)"
+            section_map.append({"section": "8c", "name": "Regime blocks (COVID, rate shock, tariff war) as parent state, AI race primary",
+                                "rating": r8, "why": w8 + ". Blocks: " + ", ".join(f"{x['label']} {x['start']}" + (f" to {x['end']}" if x['end'] else " (running)") for x in regime_spans) +
+                                "; block flags enter the model only with 60+ training sessions", "numbers": {"views": {k: v.get("days") for k, v in vs.items()}}})
+        if tmodel:
+            cov = (tmodel["full"].get("mood_coverage") or {})
+            def _r(c):
+                return "green" if c >= 0.8 else ("yellow" if c >= 0.2 else "red")
+            facs = [("9c", "Fear: IV percentile", "fear_iv_percentile", "our option store; thin outside names with options history"),
+                    ("9d", "Fear: put/call tilt", "put_call_ratio", "our stored option volumes (same store the Crowd Signal model reads)"),
+                    ("9e", "Fear: IV run-up into the next anchor ('priced in')", "iv_runup_into_anchor", "only counted in the 10 sessions before earnings, so thin by design"),
+                    ("9f", "Attention: abnormal volume", "abnormal_volume", "stored prices"),
+                    ("9g", "Attention: filing bursts", "filing_bursts", "stored SEC filing dates"),
+                    ("9h", "Sector mood: SMH trend and chips vs market", "sector_mood", "stored SMH/SPY prices"),
+                    ("9i", "Novelty: first vs repeat event type", "novelty_first_days", "reader tags (share of days inside a first-of-type window)")]
+            for sec, nm, key, src in facs:
+                c = cov.get(key)
+                if c is None:
+                    continue
+                rt = _r(c) if key not in ("iv_runup_into_anchor", "novelty_first_days") else ("yellow" if key == "iv_runup_into_anchor" else "green")
+                section_map.append({"section": sec, "name": "Emotion factor: " + nm, "rating": rt, "why": f"live on {c:.0%} of ticker-days; source: {src}", "numbers": {"coverage": c}})
+            sd = cov.get("storm_days")
+            if sd is not None:
+                section_map.append({"section": "9j", "name": "Emotion factor: storm (regime block)", "rating": "yellow",
+                                    "why": f"{sd:.1%} of ticker-days sit inside a block; blocks are short, only a flag, and enter the model only with 60+ training sessions", "numbers": {"coverage": sd}})
+            th, ab = cov.get("talk_headlines"), cov.get("analyst_buy_pct")
+            ape_days = len(list((root / "store" / "talk" / "apewisdom").glob("*.parquet"))) if (root / "store" / "talk" / "apewisdom").exists() else 0
+            def _tr(c, thin=0.2):
+                return "red" if not c else ("yellow" if c < 0.8 else "green")
+            section_map += [
+                {"section": "10a", "name": "Talk: Finnhub company-news headlines (about 1 year, free key)", "rating": _tr(th),
+                 "why": f"live on {th:.0%} of ticker-days in the model span" if th else "not collected yet: needs the free Finnhub key on the PC, then `talk-fetch` (60/min limit, we use 30)", "numbers": {"coverage": th or 0}},
+                {"section": "10b", "name": "Paper vs talk: headlines on days with no SEC filing", "rating": "yellow" if th else "red",
+                 "why": "built on the headline cache: talk = headline with no filing that day or the day before; only as deep as the 1-year headline history" if th else "waits for the headline cache", "numbers": {}},
+                {"section": "10c", "name": "Analyst Buy % (Finnhub recommendation trends)", "rating": _tr(ab),
+                 "why": f"live on {ab:.0%} of ticker-days (value known with a 31-day lag, no look-ahead)" if ab else "unverified until the free key is probed (`talk-probe`); RED if refused", "numbers": {"coverage": ab or 0}},
+                {"section": "10d", "name": "Crowd mentions: ApeWisdom Reddit (forward-only)", "rating": "yellow" if ape_days else "red",
+                 "why": f"collecting since the first snapshot, {ape_days} days so far; too short for any test" if ape_days else "collector built, not running yet (starts with the daily chain after merge); terms and rate limit not published, one polite pull a day", "numbers": {"days": ape_days}},
+                {"section": "10e", "name": "Crowd bullish %: StockTwits", "rating": "red", "why": "its terms bar automated access without written authorization; parked, needs your call", "numbers": {}},
+                {"section": "10f", "name": "Sentiment momentum: MarketAux scores", "rating": "red", "why": "free plan is 25 requests a day and 3 articles a request: too small for 56 tickers; parked", "numbers": {}}]
+            section_map.append({"section": "9o", "name": "Calendar heatmap: net dose and mood per day, click for factors and similar days", "rating": "green" if charts else "red",
+                                "why": f"{len(charts)} tickers drawn" if charts else "no chart data", "numbers": {"tickers": len(charts)}})
+        if story:
+            SS = cfg["driver_lab"]["story_chains"]
+            tx = story["taxonomy"]
+            section_map.append({"section": "11a", "name": "Tech event taxonomy (step-by-step classes, frozen mapping)", "rating": "green" if sum(t_["events_ai_race"] for t_ in tx) else "yellow",
+                                "why": f"{len(tx)} classes mapped from reader categories and 8-K items; labelled AI-race events per class: " + ", ".join(f"{t_['cls']} {t_['events_ai_race']}" for t_ in tx),
+                                "numbers": {"classes": len(tx)}})
+            ex_ = story["exits"]
+            cells_ = [c_ for c_ in ex_["cells"] if c_["era"] == "ai_race"]
+            planned = sum(c_["closed"] for c_ in cells_ if c_["kind"] == "PLANNED")
+            surprise = sum(c_["closed"] for c_ in cells_ if c_["kind"] == "SURPRISE")
+            earned = any(c_["p_up"] is not None and (c_["band"][0] > 0.5 or c_["band"][1] < 0.5) for c_ in cells_)
+            if not ex_["found"]:
+                r_, w_ = "red", f"no departures found ({ex_['filings_without_cached_text']} 5.02 filings have no cached text)"
+            elif earned:
+                r_, w_ = "green", "a leader-exit group has 30+ closed cases and its band excludes 50%"
+            else:
+                r_, w_ = "yellow", "counted, thin: odds shown only at 30+ closed cases"
+            section_map.append({"section": "11b", "name": "Leader exit worked example (CEO / CFO / chair, planned vs surprise, AI-race era)", "rating": r_,
+                                "why": f"{ex_['found']} departures found in cached 5.02 text ({ex_['filings_without_cached_text']} filings had no cached text); AI-race closed cases: {planned} planned, {surprise} surprise. {w_}",
+                                "numbers": {"found": ex_["found"], "planned": planned, "surprise": surprise}})
+            lg = story["legal"]
+            seen_steps = sum(1 for v_ in lg["transitions"]["by_step"].values() if v_["n"])
+            section_map.append({"section": "11c", "name": "Legal / government chain rails (probe, subpoena, referral, charges, verdict)", "rating": "yellow" if lg["hits"] else "red",
+                                "why": f"{lg['hits']} ladder hits in cached 8-K text, {lg['transitions']['pairs']} observed step-to-step transitions; talk steps wait for headlines. Template with counts, thin on purpose",
+                                "numbers": {"hits": lg["hits"], "transitions": lg["transitions"]["pairs"]}})
+            odds_any = any(v_["odds_shown"] for v_ in lg["transitions"]["by_step"].values())
+            section_map.append({"section": "11d", "name": "Next-step odds (what usually comes after each step)", "rating": "green" if odds_any else ("yellow" if lg["transitions"]["pairs"] else "red"),
+                                "why": "shown only where a step has 30+ observed transitions" if not odds_any else "at least one step has 30+ observed transitions",
+                                "numbers": {"pairs": lg["transitions"]["pairs"], "steps_with_data": seen_steps}})
+            section_map.append({"section": "11e", "name": "Upcoming anchors on the calendar (earnings, macro dates)", "rating": "yellow",
+                                "why": "earnings and macro dates are drawn on each chart; hearing, subpoena and court dates are not known from our data (need the headline feed)", "numbers": {}})
+        if case:
+            ct_ = [c_ for c_ in case["categories"] if c_["era"] == "ai_race"]
+            big_ = [c_ for c_ in ct_ if c_["n"] >= cfg["driver_lab"]["case_paths"]["cone_thin_below"]]
+            section_map.append({"section": "12a", "name": "Per-category move table (day 0 / 5 / 20, drawdown, run-up, recovery, IV, volume, regime, layer)",
+                                "rating": "green" if len(big_) >= 3 else ("yellow" if ct_ else "red"),
+                                "why": f"{len(ct_)} AI-race cells, {len(big_)} with 30+ cases; thin cells are labelled; size unavailable (no market cap stored)", "numbers": {"cells": len(ct_), "cells_30plus": len(big_)}})
+            section_map.append({"section": "12b", "name": "Projection cone of similar past cases on the chart (counts, cases listed)",
+                                "rating": "green" if case["cones"] >= 10 else ("yellow" if case["cones"] else "red"),
+                                "why": f"{case['cones']} tickers have a cone from 5+ similar closed cases; a band of past cases, not a forecast; thin cones say so", "numbers": {"cones": case["cones"]}})
+            sm_ = case.get("sample") or {}
+            evs_ = sm_.get("events") or []
+            found_ = sum(1 for e_ in evs_ if e_["found"])
+            section_map.append({"section": "12c", "name": f"{cfg['driver_lab']['case_paths']['sample_ticker']} sample timeline (each step looked up in our filings)",
+                                "rating": "green" if evs_ and found_ == len(evs_) else ("yellow" if found_ else "red"),
+                                "why": f"{found_} of {len(evs_)} requested steps are in our data; the rest say 'not in data' (headline-only steps need the news feed). " + str(sm_.get("mismatch", "")),
+                                "numbers": {"found": found_, "asked": len(evs_)}})
+            pr_ = case.get("proof") or {}
+            section_map.append({"section": "12d", "name": "Small-sample proof: CEO surprise exits + one good + one bad event, same pattern or wide spread?",
+                                "rating": "yellow" if pr_.get("status") == "ok" and pr_.get("exit_cases", 0) >= 3 else "red",
+                                "why": pr_.get("verdict", pr_.get("status", "no cases")) + f" ({pr_.get('exit_cases', 0)} exit cases; never more than yellow at this sample size)", "numbers": {"exit_cases": pr_.get("exit_cases", 0)}})
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
         section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
                             "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
@@ -620,7 +879,7 @@ def cmd_event_objects(cfg, a):
     (rep / "event_cards.json").write_text(json.dumps({"made": calgary(), "scope": "AI-race tickers, AI-race era first; pre-race shown separately",
                                                        "cells": json.loads(cells.to_json(orient="records")),
                                                        "day_types": json.loads(dtypes.to_json(orient="records")),
-                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
+                                                       "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "story": story, "case_paths": case, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards}, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",
              md_table(cells.fillna("").to_dict("records"), list(cells.columns)), "",
@@ -630,6 +889,71 @@ def cmd_event_objects(cfg, a):
     print(f"{len(objs)} event objects, {int(cells['earns_odds'].sum())} of {len(cells)} cells earn odds -> {rep / 'event_odds.md'}")
     print(dtypes.to_string(index=False))
     print(cells[["era", "pool", "tier", "events", "events_current_reader", "events_older_reader", "with_outcome", "median_move", "median_n", "note"]].to_string(index=False))
+
+
+def _talk_get(base, headers=None, params_extra=None):
+    import requests
+
+    def get(path, params):
+        r = requests.get(base + path, params={**params, **(params_extra or {})}, headers={"User-Agent": "Ledger research (personal, non-commercial)", **(headers or {})}, timeout=60)
+        try:
+            return r.status_code, r.json()
+        except ValueError:
+            return r.status_code, None
+    return get
+
+
+def _finnhub_get(cfg):
+    import os
+    F = cfg["driver_lab"]["talk_sources"]["finnhub"]
+    key = os.environ.get(F["key_env"], "")
+    if not key:
+        sys.exit(f"set {F['key_env']} first (a free Finnhub key, as a user environment variable); nothing fetched")
+    return _talk_get(F["base"], params_extra={"token": key}), F          # the key stays in the request only, never printed or stored
+
+
+def cmd_talk_probe(cfg, a):
+    """One call per Finnhub endpoint: does the free key allow company news and recommendation trends? Prints HTTP status only."""
+    from crowd_data import talk_sources as TS
+    need(cfg, "driver_lab.talk_sources.enabled")
+    get, F = _finnhub_get(cfg)
+    out = TS.probe(get, TS.Limiter(F["per_minute"]))
+    for k, v in out.items():
+        print(f"PROBE {k}: HTTP {v['http']} rows {v['rows']} -> {'FREE, usable' if v['free'] else 'NOT available on this key (row stays RED)'}")
+    root = data_root(cfg)
+    (root / "reports").mkdir(exist_ok=True)
+    import json
+    (root / "reports" / "talk_probe.json").write_text(json.dumps({"made": calgary(), "probe": out}))
+
+
+def cmd_talk_fetch(cfg, a):
+    """Finnhub headlines (~1y) + analyst recommendation trends for the AI tickers, inside 30 calls a minute. Resumable: skips tickers already cached today."""
+    from crowd_data import talk_sources as TS, corpus as CORPUS
+    need(cfg, "driver_lab.talk_sources.enabled")
+    get, F = _finnhub_get(cfg)
+    lim = TS.Limiter(F["per_minute"])
+    root = data_root(cfg)
+    end = pd.Timestamp(calgary()[:10]).normalize()
+    start = end - pd.Timedelta(days=F["history_days"])
+    tickers = a.tickers or CORPUS.ai_race_tickers(cfg)
+    added = errors = 0
+    for t in tickers:
+        try:
+            added += TS.finnhub_news(root, t, str(start.date()), str(end.date()), get, lim)
+            TS.finnhub_reco(root, t, get, lim)
+        except Exception as e:                      # one ticker failing never stops the rest; the error is printed once per ticker
+            errors += 1
+            print(f"  {t}: {e}")
+    print(f"{len(tickers)} tickers, {added} new headlines, {errors} errors (about {len(tickers) * 2 / F['per_minute']:.0f} minutes at {F['per_minute']}/min)")
+
+
+def cmd_talk_daily(cfg, a):
+    """Forward-only ApeWisdom snapshot (one pull a day, our tickers only)."""
+    from crowd_data import talk_sources as TS, corpus as CORPUS
+    need(cfg, "driver_lab.talk_sources.enabled")
+    A = cfg["driver_lab"]["talk_sources"]["apewisdom"]
+    n = TS.apewisdom_snapshot(data_root(cfg), set(CORPUS.ai_race_tickers(cfg)), _talk_get(A["base"]), TS.Limiter(A["per_minute"]), calgary()[:10], A["pages"])
+    print(f"apewisdom: {n} rows saved" if n else "apewisdom: today's snapshot already saved")
 
 
 def cmd_relations(cfg, a):
@@ -1074,6 +1398,10 @@ if __name__ == "__main__":
     p.add_argument("--bench", default="SPY")
     sub.add_parser("tables")
     sub.add_parser("reader-feed")
+    sub.add_parser("talk-probe")
+    sub.add_parser("talk-daily")
+    p = sub.add_parser("talk-fetch")
+    p.add_argument("--tickers", nargs="*")
     sub.add_parser("inventory")
     sub.add_parser("event-objects")
     p = sub.add_parser("daily-list")
@@ -1098,6 +1426,6 @@ if __name__ == "__main__":
     p.add_argument("--refreeze", action="store_true", help="re-measure the frozen windows (old file kept)")
     args = ap.parse_args()
     cfg = load_config()
-    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "inventory": cmd_inventory, "event-objects": cmd_event_objects, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
+    {"text": cmd_text, "text-check": cmd_text_check, "filing-ai": cmd_filing_ai, "filing-ai-check": cmd_filing_ai_check, "spill-days": cmd_spill_days, "filing-ai-sheet": cmd_filing_ai_sheet, "pilot": cmd_pilot, "corpus-check": cmd_corpus_check, "filing-ai-requote": cmd_filing_ai_requote, "corpus-labels": cmd_corpus_labels, "tables": cmd_tables, "reader-feed": cmd_reader_feed, "talk-probe": cmd_talk_probe, "talk-fetch": cmd_talk_fetch, "talk-daily": cmd_talk_daily, "inventory": cmd_inventory, "event-objects": cmd_event_objects, "daily-list": cmd_daily_list, "daily-ai": cmd_daily_ai, "relations": cmd_relations, "policy": cmd_policy,
      "dip-test": cmd_dip_test, "news-fetch": cmd_news_fetch, "news-tag": cmd_news_tag, "news-check": cmd_news_check,
      "tag": cmd_tag}[args.cmd](cfg, args)

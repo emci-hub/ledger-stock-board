@@ -22,3 +22,7 @@ table.ev-cells td.n{font-variant-numeric:tabular-nums}
 .ev-sel{margin:6px 0;padding:4px 8px;background:var(--bg-card,#141b2d);color:inherit;border:1px solid var(--bg-line);border-radius:6px}
 .ev-chart{border:1px solid var(--bg-line);border-radius:8px;padding:6px;margin:6px 0}
 .ev-detail{margin:8px 0}
+.ev-heat{display:grid;grid-template-columns:repeat(5,minmax(34px,1fr));gap:3px;max-width:520px;margin:8px 0}
+.ev-hh{font-size:11px;opacity:.6;text-align:center}
+.ev-hc{height:34px;border:0;border-radius:4px;color:#e8ecf5;cursor:pointer;display:flex;align-items:flex-end;justify-content:flex-end;padding:2px 4px}
+.ev-hc small{font-size:10px;opacity:.75}

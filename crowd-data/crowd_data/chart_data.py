@@ -147,8 +147,12 @@ def tests(cfg: dict, charts: dict, cards: list[dict]) -> list[dict]:
     row("7d", "Input: sector and market backdrop (SMH / SPY trend)", "green" if cr is not None and cr >= g["green_min_coverage"] else ("yellow" if cr else "red"),
         f"{'unavailable' if cr is None else f'{cr:.0%}'} of events carry the semis/market trend tag", coverage=cr)
     i = T["iv_pct"]; ci = cov("iv_percentile")
+    allc = [c for c in cards if c["era"] == "ai_race"]
+    ci_all = (sum(1 for x in allc if (x.get("context") or {}).get("iv_percentile") is not None) / len(allc)) if allc else None
+    if ci is not None and ci_all is not None and ci_all < i["green_min_coverage"]:
+        ci = min(ci, i["green_min_coverage"] - 1e-9)       # sample looks fine but the whole universe is thin: cap at yellow
     row("7e", "Input: IV percentile", "red" if ci is None else ("green" if ci >= i["green_min_coverage"] else "yellow"),
-        f"{'unavailable' if ci is None else f'{ci:.0%}'} of events have 60+ prior sessions of IV; coverage is thin outside the few names with options history", coverage=ci)
+        f"{'unavailable' if ci is None else f'{ci:.0%}'} of sample events have 60+ prior sessions of IV; across all AI-race events only {'unavailable' if ci_all is None else f'{ci_all:.0%}'}, thin outside the few names with options history", coverage=ci)
     s = T["surprise"]
     earn = [a for v_ in ch.values() for a in v_["anchors"] if a["kind"] == "earnings" and not a["upcoming"]]
     cs = (sum(1 for a in earn if a.get("surprise_pct") is not None) / len(earn)) if earn else None

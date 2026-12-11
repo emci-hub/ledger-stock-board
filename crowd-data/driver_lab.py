@@ -609,7 +609,7 @@ def cmd_event_objects(cfg, a):
             from crowd_data import chart_data as CH
             section_map += CH.tests(cfg, charts, cards)
         ok = [p for p in patterns if p["era"] == "ai_race" and "median_x" in p]
-        section_map.append({"section": "7g", "name": "Pattern table: per-category decay (stacking and spillover parked)",
+        section_map.append({"section": "7j", "name": "Pattern table: per-category decay (stacking and spillover parked)",
                             "rating": "green" if len(ok) >= 3 else ("yellow" if ok else "red"),
                             "why": f"{len(ok)} AI-race categories have 30+ cases for a decay curve; stacking uses the step-0 measured 0.56 (not re-measured here); spillover tags from step 1 are not joined per event yet, parked",
                             "numbers": {"curves": len(ok)}})

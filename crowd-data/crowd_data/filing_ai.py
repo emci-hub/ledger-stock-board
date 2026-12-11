@@ -805,11 +805,21 @@ def cascade_report(cfg: dict, labels: pd.DataFrame, gold: pd.DataFrame) -> tuple
            "cw_recall": pct(int((cw & (rb == 1)).sum()), int(rb.sum())),
            "confirmed_recall": pct(int((conf & (rb == 1)).sum()), int(rb.sum())),
            "watch_share": pct(int(m["ctier"].eq("watch").sum()), int(m["flag"].sum())),
+           "watch_junk_share": np.nan,
            "a_precision": pct(int(((m["a"] == 1) & (rb == 1)).sum()), int(m["a"].sum())),
            "a_recall": pct(int(((m["a"] == 1) & (rb == 1)).sum()), int(rb.sum()))}
+    # emci 03:04Z 2026-12-11 (post-exam-8 amendment, EXAM9-design Amendment 1): junk in WATCH = WATCH days the hand
+    # graded clean (<= watch_min_grade - 1) / WATCH days. Dial watch_bar: share (pre-registered exam 8 bar) | junk.
+    if "grade" in m:
+        hg = pd.to_numeric(m["grade"], errors="coerce")
+        wd = m["ctier"].eq("watch") & hg.notna()
+        res["watch_junk_share"] = pct(int((wd & (hg < float(K["watch_min_grade"]))).sum()), int(wd.sum()))
+    junk_mode = str(K.get("watch_bar", "share")) == "junk"
+    watch_ok = (res["watch_junk_share"] <= B["watch_junk_max_share"] if junk_mode
+                else res["watch_share"] <= B["watch_max_share"])
     ok = (res["n_bad"] >= (settings(cfg).get("gate") or {}).get("min_real_bad", 20)
           and res["confirmed_precision"] >= B["confirmed_precision"] and res["cw_recall"] >= B["cw_recall"]
-          and res["watch_share"] <= B["watch_max_share"])
+          and bool(watch_ok))
     f = lambda v: "n/a" if v != v else f"{v:.0%}"                                           # noqa: E731
     out = ["## Exam 8: arm A (exam 7 rule) vs arm B (cascade)", "",
            f"{res['n']} matched days, {res['n_bad']} real bad (hand grade >= {K['gold_bad_min_grade']} or real_bad = 1).", "",
@@ -818,6 +828,9 @@ def cascade_report(cfg: dict, labels: pd.DataFrame, gold: pd.DataFrame) -> tuple
            f"| arm B: CONFIRMED | {f(res['confirmed_precision'])} (bar {B['confirmed_precision']:.0%}) | "
            f"{f(res['confirmed_recall'])} | {f(res['watch_share'])} (bar <= {B['watch_max_share']:.0%}) |",
            f"| arm B: CONFIRMED + WATCH | | {f(res['cw_recall'])} (bar {B['cw_recall']:.0%}) | |", "",
+           f"Junk in WATCH (hand-graded clean / WATCH days): {f(res['watch_junk_share'])} "
+           f"(bar <= {B.get('watch_junk_max_share', float('nan')):.0%}). Watch bar in use: "
+           f"{'junk (emci 03:04Z amendment)' if junk_mode else 'share of flags (pre-registered)'}; both always printed.", "",
            f"Arm B bars: {'PASS' if ok else 'NOT YET'}" + ("" if res["n_bad"] >= 20 else " (too few real bad: plumbing check only)"), ""]
     if layers_on(cfg):
         out += ["Arm B by layer:", "", "| layer | days | real bad | CONFIRMED | right | CONFIRMED precision | C+W recall |",

@@ -51,3 +51,29 @@ Everything is identical to exam 8 except `quote_match: ordered`:
 
 **If the AI-race tuning pool runs dry before 20,** report it. The branch-out names and the holdout are never used for
 this exam.
+
+## Amendment 1 (2026-12-11, after the exam 8 post-hoc, BEFORE any exam 9 row is drawn)
+
+**Halt.** The pool count before sheet 1 showed 1,118 drawable AI-race tuning days, but only 35 shock days (-2x).
+One sheet takes 36. Forecast: about 10 real bad at the 10-sheet cap, so the exam would be void and would burn about
+900 fresh days. Nothing was drawn, no day was burned, no API call was made. emci chose (card, 02:03Z) to hold and fix
+the WATCH bar first.
+
+**Post-hoc diagnosis of WATCH** (exam 8, stored answers, `reports/exam8ai_watch_diagnosis_POSTHOC.md`, not a pass):
+- 65 WATCH days out of 160 flagged days.
+- 58 of the 65 are upheld with grade 4-6.
+- By hand grade: 8 are 7+, 50 are 4-6, and 7 are 3 or less.
+
+WATCH is not leaking. The 30% share-of-flags bar punishes correct 4-6 calls whenever an exam has many middling days.
+
+**Bar change (emci card, 03:04Z).**
+- New WATCH bar = "junk in WATCH": of the WATCH days, those hand-graded at or below `watch_min_grade - 1` must be at
+  most 20% (`cascade.bars.watch_junk_max_share`). Exam 8 post-hoc: 7 of 65 = 11%.
+- Dial `cascade.watch_bar: share | junk`, default `share`. Both numbers are always printed.
+- The other bars are unchanged.
+- This change was made after seeing exam 8, so it is proven only by a fresh exam.
+
+Also fixed: `filing-ai-requote` printed "591 quotes now match", counting NaN != NaN. It now counts only newly passing
+quotes (9 on exam 8).
+
+**Pool refill: open, waiting on emci's choice.** Exam 9 does not start until the pool can plausibly reach 20 real bad.

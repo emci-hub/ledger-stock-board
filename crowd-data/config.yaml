@@ -704,7 +704,9 @@ driver_lab:
         prefilter_tier: clean     # exit-only filing that names a successor = decoy (grade 1-2)
         unreviewed_tier: watch    # no critic answer / no grade = cannot confirm, cannot clear
         gold_bad_min_grade: 7     # hand grade >= this = real bad (event class: emci 17:42Z slumps = watch-tier)
-        bars: {confirmed_precision: 0.90, cw_recall: 0.90, watch_max_share: 0.30}   # pre-registered (EXAM8-design.md)
+        bars: {confirmed_precision: 0.90, cw_recall: 0.90, watch_max_share: 0.30,   # pre-registered (EXAM8-design.md)
+               watch_junk_max_share: 0.20}   # emci 03:04Z 2026-12-11, post-exam-8 amendment (EXAM9-design Amendment 1)
+        watch_bar: share          # dial: share = pre-registered WATCH share of flags; junk = hand-clean days inside WATCH
         anchors:                  # frozen 19:2xZ 2026-12-10 before any exam 8 row was drawn; prompt + hand rubric share them
           "0": "no new bad news (routine, neutral or good)"
           "1-2": "decoy: looks bad but is not new or not the company's problem (exit with a named successor, known settlement or case step, chosen sale or exit, scheduled change)"

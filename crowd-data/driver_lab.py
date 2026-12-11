@@ -252,7 +252,7 @@ def cmd_filing_ai_requote(cfg, a):
     if not len(lab):
         sys.exit("no labels for that prompt id")
     new = FA.requote(cfg, root, lab, mode=a.mode)
-    changed = int((new["evidence_ok"] != lab["evidence_ok"]).sum())
+    changed = int((new["evidence_ok"].eq(True) & lab["evidence_ok"].eq(False)).sum())   # newly passing only (NaN != NaN bug)
     rep = Path(__file__).resolve().parent / "reports"
     before, rb = FA.cascade_report(cfg, lab, g)
     after, ra = FA.cascade_report(cfg, new, g)
@@ -264,7 +264,8 @@ def cmd_filing_ai_requote(cfg, a):
     print(f"{changed} quotes now match; CONFIRMED precision {rb.get('confirmed_precision', float('nan')):.0%} -> "
           f"{ra.get('confirmed_precision', float('nan')):.0%}, C+W recall {rb.get('cw_recall', float('nan')):.0%} -> "
           f"{ra.get('cw_recall', float('nan')):.0%}, watch share {rb.get('watch_share', float('nan')):.0%} -> "
-          f"{ra.get('watch_share', float('nan')):.0%} (POST-HOC)")
+          f"{ra.get('watch_share', float('nan')):.0%}, junk in WATCH {rb.get('watch_junk_share', float('nan')):.0%} -> "
+          f"{ra.get('watch_junk_share', float('nan')):.0%} (POST-HOC)")
 
 
 def cmd_corpus_check(cfg, a):

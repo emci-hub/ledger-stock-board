@@ -362,6 +362,23 @@ def test_gold_grades_make_real_bad_and_cascade_report_scores_both_arms():
     assert "confirmed_precision_weighted" in r and "band_agreement" in r
 
 
+def test_watch_junk_bar_counts_only_hand_clean_days_in_watch_and_is_a_dial():
+    c = _casc_cfg()
+    K = c["driver_lab"]["filing_ai"]["critic"]["cascade"]
+    w = K["watch_min_grade"]
+    days = pd.date_range("2022-01-03", periods=4).astype(str)
+    gold = pd.DataFrame({"ticker": ["A"] * 4, "filed": days, "grade": [w, w + 1, w - 1, w + 1]})
+    lab = pd.DataFrame({"ticker": ["A"] * 4, "filed": days, "tier": ["watch"] * 4,
+                        "cascade_tier": ["watch", "watch", "watch", "clean"], "stage1_severity": [-1] * 4,
+                        "grade": [w] * 4})
+    g = FA.gold_with_grades(c, gold)
+    lines, r = FA.cascade_report(c, lab, g)
+    assert r["watch_share"] == 0.75 and abs(r["watch_junk_share"] - 1 / 3) < 1e-9
+    assert "Junk in WATCH" in "\n".join(lines) and "share of flags (pre-registered)" in "\n".join(lines)
+    assert K["watch_bar"] == "share"                                                        # dial default = old bar
+    K["watch_bar"] = "junk"
+    assert "junk (emci 03:04Z amendment)" in "\n".join(FA.cascade_report(c, lab, g)[0])
+
 def test_layers_feed_reader_context_version_and_report():
     c = _casc_cfg()
     L = c["driver_lab"]["filing_ai"]["layers"]

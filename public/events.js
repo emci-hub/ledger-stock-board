@@ -190,8 +190,8 @@
       (c.anchors || []).forEach(function (a) {
         var x = a.date in idx ? X(idx[a.date]) : (a.upcoming ? X(n - 1 + Math.min(20, Math.round((new Date(a.date) - lastDate) / 86400000 * 5 / 7))) : null);
         if (x == null) return;
-        var ln = sv("line", { x1: x, x2: x, y1: T, y2: PB, stroke: a.kind === "earnings" ? "#b9a6ff" : "#6f7d99", "stroke-dasharray": "3 3", opacity: a.upcoming ? 1 : 0.45 }, svg);
-        sv("title", {}, ln).textContent = (a.kind === "earnings" ? "Earnings " : "Macro " + (a.name || "") + " ") + a.date + (a.upcoming ? " (upcoming)" : "") + (a.surprise_pct != null ? ", surprise " + a.surprise_pct + "%" : "");
+        var ln = sv("line", { x1: x, x2: x, y1: T, y2: PB, stroke: a.kind === "earnings" ? "#b9a6ff" : (a.kind === "listing" ? "#e0c050" : "#6f7d99"), "stroke-dasharray": "3 3", opacity: a.upcoming ? 1 : 0.45 }, svg);
+        sv("title", {}, ln).textContent = (a.kind === "earnings" ? "Earnings " : (a.kind === "listing" ? "Listing anchor (" + (a.status || "unverified") + ") " + (a.name || "") + " " : "Macro " + (a.name || "") + " ")) + a.date + (a.upcoming ? " (upcoming)" : "") + (a.surprise_pct != null ? ", surprise " + a.surprise_pct + "%" : "");
       });
       var stack = {};
       (c.events || []).forEach(function (e) {
@@ -326,6 +326,81 @@
       box.appendChild(ul);
     }
     box.appendChild(el("p", "ev-thin", "Parked: " + Object.keys(mg.parked || {}).map(function (k) { return k.replace(/_/g, " ") + " (" + mg.parked[k] + ")"; }).join("; ") + "."));
+  }
+
+  function renderUniverse(u, hidden) {
+    var box = $("universe");
+    box.textContent = "";
+    if (!u || !u.corrections) return;
+    box.appendChild(el("h2", null, "Universe audit: every background fact, sourced or marked unverified"));
+    box.appendChild(el("p", "ev-thin", u.rule + ". The app shows only the AI tech complex" + (hidden && hidden.length ? "; hidden from this page: " + hidden.join(", ") + " (data kept)" : "") + ". " + (u.audit ? "SEC ticker check ran " + String(u.audit.made).slice(0, 16) + "." : "The SEC ticker check has not run yet.")));
+    var t = el("table", "ev-cells"), hr = el("tr");
+    ["Subject", "Old belief", "Verified fact", "Status", "Source (read on)"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    t.appendChild(hr);
+    u.corrections.forEach(function (c) {
+      var r = el("tr");
+      [c.subject, c.old_belief, c.verified_fact, c.status.toUpperCase()].forEach(function (x) { r.appendChild(el("td", null, String(x))); });
+      var td = el("td"); if (c.source_url) { var a = el("a", null, c.retrieved_on || "link"); a.href = c.source_url; a.target = "_blank"; a.rel = "noopener"; td.appendChild(a); } else td.appendChild(el("span", null, "no source found")); r.appendChild(td);
+      t.appendChild(r);
+    });
+    box.appendChild(t);
+    if (u.anchors && u.anchors.length) {
+      box.appendChild(el("h3", null, "Listing, lock-up and index anchors"));
+      var ul = el("ul");
+      u.anchors.forEach(function (a) { ul.appendChild(el("li", null, a.date + " " + a.ticker + " " + a.kind.replace(/_/g, " ") + ": " + a.detail + " [" + a.status + "]")); });
+      box.appendChild(ul);
+    }
+    if (u.audit && u.audit.new_names) {
+      box.appendChild(el("h3", null, "SEC records for the newly listed names"));
+      var ul2 = el("ul");
+      Object.keys(u.audit.new_names).forEach(function (k) { var v = u.audit.new_names[k]; ul2.appendChild(el("li", null, k + ": " + (v.name ? v.name + ", " + v.exchange + ", first S-1 " + (v.first_s1 || "none") + ", first 424B4 " + (v.first_424b4 || "none") + ", first 10-Q " + (v.first_10q || "none") : v.status))); });
+      box.appendChild(ul2);
+    }
+  }
+
+  function renderGraph(g) {
+    var box = $("graph");
+    box.textContent = "";
+    if (!g || !g.edges) return;
+    box.appendChild(el("h2", null, "Relationship graph v" + g.version));
+    box.appendChild(el("p", "ev-thin", "Edges: money (investor), customer, supplier, competitor. Sourced edges (verified, reported, 10-K) feed the similar-case weights; unverified ones are hypotheses measured only. Spillover = what the linked name did around this name's big days (2x normal or more), market-adjusted, counted with Wilson bands; needs 8+ events, GREEN at 30+. Non-traded nodes (" + (g.non_traded || []).join(", ") + ") have no price, so their edges are kept but not measured. Anthropic (ANT) is public since 2026-11-19."));
+    var W = 520, H = 420, cx = W / 2, cy = H / 2, R = 170, nodes = {};
+    g.edges.forEach(function (e) { nodes[e.src] = 1; nodes[e.dst] = 1; });
+    var names = Object.keys(nodes).sort(), pos = {};
+    names.forEach(function (n, i) { var ang = 2 * Math.PI * i / names.length; pos[n] = [cx + R * Math.cos(ang), cy + R * Math.sin(ang)]; });
+    var svg = sv("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", role: "img", "aria-label": "relationship graph" }, box);
+    var COL = { verified: "#4fbf7a", reported: "#9fd08a", sec_10k: "#4aa3c9", unverified: "#6f7d99" };
+    g.edges.forEach(function (e) {
+      var a = pos[e.src], b = pos[e.dst]; if (!a || !b) return;
+      var ln = sv("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: COL[e.status] || "#999", "stroke-width": e.rating === "green" ? 2.5 : 1, opacity: e.status === "unverified" ? 0.45 : 0.8, "stroke-dasharray": e.status === "unverified" ? "3 3" : "" }, svg);
+      sv("title", {}, ln).textContent = e.src + " -> " + e.dst + " (" + e.type + ", " + e.status + "): " + (e.note || "");
+    });
+    names.forEach(function (n) { var p = pos[n]; sv("circle", { cx: p[0], cy: p[1], r: 3.5, fill: (g.non_traded || []).indexOf(n) >= 0 ? "#e0a64a" : "#cfd8ea" }, svg); var tx = sv("text", { x: p[0] + 5, y: p[1] + 3, fill: "#8a96b0", "font-size": 9 }, svg); tx.textContent = n; });
+    var f = function (v) { return v == null ? "n/a" : String(v); };
+    function edgeTable(rows) {
+      var t = el("table", "ev-cells"), hr = el("tr");
+      ["From", "To", "Type", "Status", "Source events", "Lag -1 %", "Lag 0 %", "Lag +1 %", "Lag +2 %", "Lag +3 %", "Same direction at lag 0", "Capture", "Result"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+      t.appendChild(hr);
+      rows.forEach(function (e) {
+        var r = el("tr"), L = {}; (e.lags || []).forEach(function (l) { L[l.lag] = l; });
+        var l0 = L[0] || {};
+        [e.src, e.dst, e.type, e.status, e.n, f((L[-1] || {}).median_pct_with_source), f(l0.median_pct_with_source), f((L[1] || {}).median_pct_with_source), f((L[2] || {}).median_pct_with_source), f((L[3] || {}).median_pct_with_source),
+         l0.same_dir_share == null ? "n/a" : Math.round(l0.same_dir_share * 100) + "% (" + Math.round(l0.band[0] * 100) + "-" + Math.round(l0.band[1] * 100) + ")", f(e.capture_median), (e.rating ? e.rating.toUpperCase() + ": " : "") + (e.why || "")].forEach(function (x, i) { r.appendChild(el("td", i > 3 && i < 12 ? "n" : null, String(x))); });
+        t.appendChild(r);
+      });
+      return t;
+    }
+    if (g.proof && g.proof.length) { box.appendChild(el("h3", null, "NVDA events: what MU, ORCL and AVGO did (percent moved WITH the NVDA move, market-adjusted)")); box.appendChild(edgeTable(g.proof)); }
+    var meas = g.edges.filter(function (e) { return e.lags; });
+    if (meas.length) { box.appendChild(el("h3", null, "Every edge with 8+ source events")); box.appendChild(edgeTable(meas)); }
+    var thin = g.edges.filter(function (e) { return !e.lags; });
+    if (thin.length) { var d = el("details"); d.appendChild(el("summary", null, thin.length + " edges without enough events or prices")); var ul = el("ul"); thin.forEach(function (e) { ul.appendChild(el("li", null, e.src + " -> " + e.dst + " (" + e.type + ", " + e.status + "): " + (e.why || "") + (e.note ? " | " + e.note : ""))); }); d.appendChild(ul); box.appendChild(d); }
+    if (g.propagation && g.propagation.length) {
+      box.appendChild(el("h3", null, "Latest big events and what linked names did (day 0 / day 1 %, market-adjusted)"));
+      var ul3 = el("ul");
+      g.propagation.forEach(function (p) { ul3.appendChild(el("li", null, p.src + " " + p.day0 + " " + p.category.replace(/_/g, " ") + " (" + p.x0 + "x normal): " + p.targets.map(function (t) { return t.dst + " " + f(t.day0_pct) + " / " + f(t.day1_pct) + " (" + t.type + ", " + t.status + ")"; }).join("; "))); });
+      box.appendChild(ul3);
+    }
   }
 
   function renderPatterns(rows) {
@@ -578,6 +653,8 @@
       renderStory(doc.story);
       renderCase(doc.case_paths);
       renderMagnitude(doc.magnitude);
+      renderGraph(doc.graph);
+      renderUniverse(doc.universe, doc.hidden_tickers);
       renderHeatmap(doc.charts || {});
       renderModel(doc.timeline_model);
       var box = $("cards");

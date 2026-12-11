@@ -1101,7 +1101,18 @@ driver_lab:
     sec_top: 60                   # at most this many SEC edges (most mentions first) among shown names
     w_edge: 0.9                   # similar-case weight when two companies share a verified / SEC edge (between same-layer 1.0 and linked 0.6)
     non_traded: [OPENAI, NSCALE]  # nodes with no price series (OpenAI private; Nscale filed 2026-09-18, not listed): edges kept, never measured
-    proof_pairs: [[NVDA, MU], [NVDA, ORCL], [NVDA, AVGO]]
+    proof_pairs: [[NVDA, MU], [NVDA, ORCL], [NVDA, AVGO], [NVDA, ANT]]
+    sector_benchmark: SMH         # Amendment 2: follower moves are measured vs SPY (primary) AND vs SMH (sector-adjusted) so ordinary co-movement is not counted as spillover
+    splits: [direction, regime]   # Amendment 2: per edge, source DOWN vs UP events, and events inside vs outside a regime block (COVID, rate shock, tariff war)
+    sharp_drop_x: -3.0            # a 'sharp drop' = source Day 0 move <= -3x normal (the NVDA-crash sample)
+    thin_sessions: 60             # a follower with fewer than 60 listed sessions (e.g. ANT, listed 2026-11-19) is marked thin
+    spill:                        # Amendment 2: spillover dose per follower-day = source dose x edge capture x decay (display layer on the heatmap, NOT a model input)
+      enabled: true
+      dose: {good: 1.0, bad: -1.0, scale_by_grade: true}   # dose = +-(grade/10); events without a grade count 0.5
+      decay_days: {positive: 2, negative: 5}               # priors from the timeline pre-registration (poison lingers longer than antidote)
+      horizon_days: 10
+      cap: 1.5                    # |spill| on a follower-day never exceeds this (stacking is sub-additive)
+      min_events: 8               # only edges with 8+ measured source events contribute; only sourced edges (verified, reported, 10-K), never unverified
     edges:                        # hand-mapped. status verified/reported = sourced (used for weights); unverified = a hypothesis to measure, NOT used for weights
       - {src: NVDA, dst: ANT, type: investor, status: verified, note: "up to $10B (2025-11-18)", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}
       - {src: NVDA, dst: ANT, type: supplier, status: verified, note: "up to 1 GW of Grace Blackwell / Vera Rubin compute", source: "https://blogs.nvidia.com/blog/microsoft-nvidia-anthropic-announce-partnership"}

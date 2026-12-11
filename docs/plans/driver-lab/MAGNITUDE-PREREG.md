@@ -21,3 +21,8 @@ Question (emci): the direction of an event is often the same across companies bu
 - Quick proofs: CEO-exit spread before vs after grouping (already frozen above) and NVDA -> MU / ORCL / AVGO spillover.
 - Background facts: every one carries a live source and a date or is marked unverified (`calendars/universe_corrections.csv`, `calendars/universe_anchors.csv`). Anthropic is public (ANT, since 2026-11-19), so it is a traded node; the Oracle-Anthropic edge has no source and is excluded.
 - The first PC run of the magnitude layer (dae9a8a) was in progress when these rules were added; its related-cone numbers are superseded by the re-run with `w_graph`.
+
+## Amendment 2 (2026-12-11, before any graph result was read)
+- Per edge the follower is measured vs SPY (primary) and vs SMH (sector-adjusted), event-day windows only, lags -1..+3, with the sign (positive = moves with the source, negative = rotation) and capture, split by source direction (down vs up) and by regime block (inside vs outside).
+- Spillover layer: follower-day contribution = source dose x edge capture x decay (2 sessions for good, 5 for bad, 10-session horizon, capped at 1.5); only sourced edges with 8+ measured events. It is a display layer on the heatmap and does NOT enter any model (a model change would be a new trial).
+- Sharp-drop sample: NVDA Day 0 <= -3x normal -> MU, ORCL, AVGO, ANT. ANT has under 60 listed sessions and is marked thin.

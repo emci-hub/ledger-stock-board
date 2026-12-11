@@ -193,7 +193,7 @@ def weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> floa
     return float(np.interp(q / 100, c, v))
 
 
-def related_cone(paths: pd.DataFrame, feat: pd.DataFrame, ev: dict, wide_abn: pd.DataFrame, cfg: dict) -> dict | None:
+def related_cone(paths: pd.DataFrame, feat: pd.DataFrame, ev: dict, wide_abn: pd.DataFrame, cfg: dict, edge_pairs: dict | None = None) -> dict | None:
     """Like the plain cone (same pool, tier, era, other companies, 20-day path closed) but each case weighted by how related its company is:
     same layer 1.0; other layer but correlated >= 0.6 over 120 sessions before this event 0.6; else 0.25 (all frozen)."""
     from .case_paths import settings as CPS
@@ -214,14 +214,19 @@ def related_cone(paths: pd.DataFrame, feat: pd.DataFrame, ev: dict, wide_abn: pd
             if len(pair) >= S["min_corr_days"]:
                 c = float(pair.corr().iloc[0, 1])
         cors.append(c)
-        w.append(S["w_same_layer"] if layer_of(r.ticker, cfg) == my_layer and my_layer != "unavailable" else (S["w_linked"] if np.isfinite(c) and c >= S["linked_corr"] else S["w_other"]))
+        wt = S["w_same_layer"] if layer_of(r.ticker, cfg) == my_layer and my_layer != "unavailable" else (S["w_linked"] if np.isfinite(c) and c >= S["linked_corr"] else S["w_other"])
+        if edge_pairs and tuple(sorted((ev["ticker"], r.ticker))) in edge_pairs:       # a verified / SEC graph edge between the two companies
+            wt = max(wt, S["w_graph"])
+        w.append(wt)
     w = np.array(w)
     m = np.vstack([np.array(p[C["pre_days"]:]) for p in d["path"]])
     n_eff = float(w.sum() ** 2 / (w ** 2).sum())
     return {"n": int(len(d)), "n_effective": round(n_eff, 1), "share_same_layer": round(float((w == S["w_same_layer"]).mean()), 2),
-            "share_linked": round(float((w == S["w_linked"]).mean()), 2),
+            "share_linked": round(float((w == S["w_linked"]).mean()), 2), "share_graph_edge": round(float((w == S["w_graph"]).mean()), 2),
             "bands": {f"p{q}": [round(weighted_quantile(m[:, k], w, q), 2) for k in range(m.shape[1])] for q in C["cone_percentiles"]},
-            "thin": bool(n_eff < C["cone_thin_below"]), "note": "weighted by relatedness (same layer 1.0, correlated 0.6, other 0.25)"}
+            "thin": bool(n_eff < C["cone_thin_below"]), "note": "weighted by relatedness (same layer 1.0, graph edge 0.9, correlated 0.6, other 0.25)",
+            "cases": [{"ticker": c.ticker, "day0": str(c.day0.date()), "weight": round(float(wi), 2), "day5_pct": c.day5_pct, "day20_pct": c.day20_pct}
+                      for c, wi in sorted(zip(d.itertuples(), w), key=lambda z: -z[1] * 1e6 + (-z[0].day0.value / 1e18))[:8]]}
 
 
 def wide_abn_frame(frames: dict) -> pd.DataFrame:

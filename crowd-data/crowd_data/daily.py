@@ -52,7 +52,8 @@ def ai_cfg(cfg: dict) -> dict:
 
 
 def ran_today(root: Path, today: str) -> bool:
-    return any(str(r.get("at", ""))[:10] == today for r in FA._read_manifest(root).get("runs", []))
+    return any(str(r.get("at", ""))[:10] == today and str(r.get("reason") or "").startswith("daily")
+               for r in FA._read_manifest(root).get("runs", []))              # backfill / exam runs do not use up the day
 
 
 def gate(cfg: dict, root: Path, tickers: list[str], reason: str | None, confirm: bool, today=None) -> tuple[bool, list[str]]:

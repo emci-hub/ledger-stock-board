@@ -905,6 +905,9 @@ driver_lab:
   reader_feed:                    # python crowd-data/driver_lab.py reader-feed (app build piece 1, emci 2026-12-11)
     enabled: false                # dial: stored filing-reader labels -> store/driver_lab/events/filing_reader_feed.parquet (no AI)
     include_watch: true           # WATCH rows ride along, always labelled "soft list, not graded"
+  backfill:                       # read every cached 8-K once (emci 2026-12-11 18:05Z): own cap, separate from daily
+    total_cap_usd: 114.0          # hard cap over ALL backfill runs (reason must start 'backfill'); ~4,540 filings x $25.09/1k
+    expect_prompt_id: null        # set on the PC to the exam 10 reader version
   daily:                          # app build piece 2: daily-list (free) and daily-ai (capped, one run per UTC day)
     enabled: false                # dial; nothing here is scheduled until emci says so
     lookback_days: 5              # 8-Ks filed this recently and not yet labelled under the current reader version

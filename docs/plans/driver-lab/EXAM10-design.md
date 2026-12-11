@@ -108,3 +108,19 @@ under the same rules (find the 8-K, check holdout/burned/seen, hand-grade blind,
 | ILMN | 2023-08 | buried | GRAIL goodwill impairment inside results |
 
 The bar stays at >= 90% of whatever number ends up scored.
+
+## RESULT and RULING (2026-12-11, emci confirmed 17:26Z)
+
+Ran once on emci's PC: 686 filings, body-only strip, frozen bars, API spend $17.13 (the $983 the program printed was a display bug, fixed in 211d7ab).
+
+| Bar | Result | Verdict |
+|---|---|---|
+| Anchors confirmed >= 90% (21 of 23) | 22 of 23 (96%); only miss Paramount Aug 2024, landed on WATCH | PASS |
+| False CONFIRMED on blind days <= 1% | 0 of 547 | PASS |
+| Junk in WATCH <= 20% | 17 of 57 (29.8%) | FAIL |
+
+Memory hint (not proof, 10 days): 96% on famous disasters vs 7 of 10 on ordinary bad days.
+
+The 17 junk WATCH rows are near misses (AI grade 4-5, hand grade about 3): weak guide after a good quarter (6), executive or pay changes (5), loans or breach at small companies (6). The best single post-hoc rule, "WATCH needs AI grade >= 5", gives 10 of 49 = 20.4%, still over the bar, and was chosen after seeing the answers, so it is NOT adopted and is not in the code.
+
+**Ruling (emci):** the reader graduates on the two bars it passed. The CONFIRMED tier is a trusted labelled input. WATCH is a soft list, labelled as such everywhere it is shown, and is graded on new days as they come in. No exam 11. Any trading claim still needs its own pre-registration. Any change to how WATCH is cut ships behind a config dial, default off, and is judged only on days it has not seen.

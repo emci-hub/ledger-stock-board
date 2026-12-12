@@ -444,6 +444,7 @@ signals:
     endpoint: "/api/signals/sync"
     token_env: CROWD_SIGNAL_SYNC_TOKEN    # read from the environment, never stored
     timeout_seconds: 60
+    events_max_cards: 2000          # the site's Event Desk limit (services/eventDesk.js MAX_CARDS); newest cards by day 0 are sent
     failure_reason_max_chars: 300   # a failed daily run's note on /signals is cut to this length
 
 # ---- "What's driving it" Driver Lab, Step 0 mini test (emci master prompt 2026-12-10). Descriptive only:

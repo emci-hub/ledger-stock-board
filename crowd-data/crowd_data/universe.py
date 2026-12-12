@@ -51,6 +51,23 @@ def hide_doc(doc: dict, cfg: dict) -> list[str]:
     return sorted(hidden)
 
 
+def trim_doc(doc: dict, max_cards: int) -> int:
+    """The site accepts at most `max_cards` cards: keep the newest by day 0 and renumber the chart events' card positions. Display only; the
+    full set stays on the PC. Returns how many oldest cards were left out."""
+    cards = doc.get("cards") or []
+    if len(cards) <= max_cards:
+        return 0
+    order = sorted(range(len(cards)), key=lambda i: (str(cards[i].get("day0") or cards[i].get("filed") or ""), i), reverse=True)[:max_cards]
+    keep = sorted(order)
+    remap = {old: new for new, old in enumerate(keep)}
+    doc["cards"] = [cards[i] for i in keep]
+    for ch in (doc.get("charts") or {}).values():
+        for e in ch.get("events") or []:
+            if e.get("ci") is not None:
+                e["ci"] = remap.get(e["ci"])
+    return len(cards) - max_cards
+
+
 def read_csv(cfg: dict, key: str) -> pd.DataFrame:
     p = REPO / settings(cfg)[key]
     return pd.read_csv(p, comment="#") if p.exists() else pd.DataFrame()

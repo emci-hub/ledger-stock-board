@@ -23,7 +23,9 @@ if __name__ == "__main__":
         sys.exit("No reports/event_cards.json: run driver_lab.py event-objects first.")
     doc = json.loads(p.read_text())
     doc["schema"] = "event-desk/1"
-    print(f"{len(doc.get('cards', []))} cards, {len(doc.get('cells', []))} cells")
+    from crowd_data import universe as UNI
+    cut = UNI.trim_doc(doc, int(P.get("events_max_cards", 2000)))     # the site refuses more than 2000 cards: send the newest
+    print(f"{len(doc.get('cards', []))} cards, {len(doc.get('cells', []))} cells" + (f" ({cut} oldest cards left out, still on this PC)" if cut else ""))
     if a.dry_run:
         sys.exit(0)
     token = os.environ.get(P["token_env"], "")

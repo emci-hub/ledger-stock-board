@@ -144,3 +144,12 @@ def test_beyond_sector_flag_follows_the_smh_adjusted_sign():
     assert m["by_move_days"]["beyond_sector"] is False
     m2 = GR.measure_edge({"src": "S", "dst": "D", "type": "x", "status": "verified"}, _objs(d, src, k=3), fr, cfg, pd.Series(0.0, index=d), None)
     assert m2["by_move_days"]["beyond_sector"] is True
+
+
+def test_trim_doc_keeps_newest_and_renumbers_chart_cards():
+    doc = {"cards": [{"day0": f"2024-01-0{i}"} for i in range(1, 6)],
+           "charts": {"X": {"events": [{"ci": 0}, {"ci": 3}, {"ci": 4}]}}}
+    assert UNI.trim_doc(doc, 3) == 2
+    assert [c["day0"] for c in doc["cards"]] == ["2024-01-03", "2024-01-04", "2024-01-05"]
+    assert [e["ci"] for e in doc["charts"]["X"]["events"]] == [None, 1, 2]
+    assert UNI.trim_doc(doc, 3) == 0

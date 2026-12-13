@@ -78,6 +78,39 @@ class Ledger:
         """Newest status per model (state = the newest event row, never an edited row)."""
         return pd.read_sql_query("SELECT s.* FROM model_seats s JOIN (SELECT model_id, MAX(id) mid FROM model_seats GROUP BY model_id) m ON s.id = m.mid", self.raw)
 
+    def add_bankroll(self, *, model_id, at, kind, amount, note=None) -> int:
+        cur = self.raw.execute("INSERT INTO bankroll_events (model_id, at, kind, amount, note) VALUES (?,?,?,?,?)", (model_id, _iso(at), kind, amount, note))
+        self.raw.commit()
+        return cur.lastrowid
+
+    def cash(self, model_id: str) -> float:
+        r = self.raw.execute("SELECT COALESCE(SUM(amount), 0) FROM bankroll_events WHERE model_id=?", (model_id,)).fetchone()[0]
+        return float(r)
+
+    def has_bankroll(self, model_id: str) -> bool:
+        return self.raw.execute("SELECT 1 FROM bankroll_events WHERE model_id=? AND kind='start'", (model_id,)).fetchone() is not None
+
+    def open_trades(self, model_id: str) -> pd.DataFrame:
+        return pd.read_sql_query("SELECT t.* FROM paper_trades t LEFT JOIN trade_outcomes o ON o.trade_id=t.id WHERE o.id IS NULL AND t.model_id=?", self.raw, params=(model_id,))
+
+    def add_no_trade(self, *, model_id, ticker, day, logged_at, reasons) -> int | None:
+        cur = self.raw.execute("INSERT OR IGNORE INTO no_trade_calls (model_id, ticker, day, logged_at, reasons) VALUES (?,?,?,?,?)",
+                               (model_id, ticker, str(day)[:10], _iso(logged_at), json.dumps(reasons)))
+        self.raw.commit()
+        return cur.lastrowid if cur.rowcount else None
+
+    def add_no_trade_grade(self, *, call_id, graded_at, actual_move_pct, verdict) -> int:
+        cur = self.raw.execute("INSERT INTO no_trade_grades (call_id, graded_at, actual_move_pct, verdict) VALUES (?,?,?,?)", (call_id, _iso(graded_at), actual_move_pct, verdict))
+        self.raw.commit()
+        return cur.lastrowid
+
+    def latest_snapshot(self, ticker: str, on_or_before: str):
+        """Newest successful snapshot of the ticker on or before the day: (id, day, spot) or None."""
+        return self.raw.execute("SELECT id, day, spot FROM chain_snapshots WHERE ticker=? AND error IS NULL AND day<=? ORDER BY day DESC, id DESC LIMIT 1", (ticker, on_or_before)).fetchone()
+
+    def spot_on_or_after(self, ticker: str, day: str):
+        return self.raw.execute("SELECT day, spot FROM chain_snapshots WHERE ticker=? AND error IS NULL AND spot IS NOT NULL AND day>=? ORDER BY day, id LIMIT 1", (ticker, day)).fetchone()
+
     def add_trade(self, *, model_id, ticker, side, strike, expiry, entry_bid, entry_ask, contracts, costs, logged_at,
                   snapshot_id=None, exit_rule=None, why=None) -> int:
         cur = self.raw.execute(

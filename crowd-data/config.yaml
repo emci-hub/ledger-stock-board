@@ -1387,3 +1387,20 @@ paper_desk:
       - {id: seed_ridge, kind: logistic, C: 0.1}
       - {id: shadow_boost, kind: boosting, n_estimators: 150, max_depth: 2, learning_rate: 0.05, subsample: 0.8, seed: 20261213}
       - {id: shadow_counted, kind: base_rate}
+
+  trader:                          # C4: decision, contract choice, sizing, costs, exits. Frozen before any paper result (pre-registration in C7).
+    start_bankroll: 10000          # play money per model; bankroll resets only for a NEW model (C5)
+    p_call: 0.58                   # CALL when P(up) >= this
+    p_put: 0.42                    # PUT when P(up) <= this; between = NO TRADE
+    edge_margin: 1.2               # counted expected 5-day move must beat the option-implied 5-day move by this factor
+    reaction_sessions: 5           # expiry must cover the event and this many sessions after
+    expiry_buffer_days: 7
+    strike_otm_pct: 0              # 0 = at the money; positive = further out of the money
+    base_fraction: 0.05            # share of bankroll risked at the threshold
+    max_fraction: 0.15             # cap per trade from conviction
+    max_open_per_model: 6
+    contract_multiplier: 100
+    commission_per_contract: 0.65  # entry and exit, each
+    slippage_spread_fraction: 0.25 # extra cost = this share of the quoted spread, per share, each way
+    double_at: 2.0                 # sell when the bid reaches this multiple of the entry ask (sell-on-double)
+    grade_after_sessions: 5        # NO TRADE days graded against the move this many sessions later

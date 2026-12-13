@@ -1411,3 +1411,17 @@ paper_desk:
     promote_min_weeks: 4
     rollback_min_closed_trades: 20 # after a promotion, once the new live model has this many closed trades since, it is compared with the model it replaced
     min_graded_for_calibration: 30 # graded predictions needed on each side before calibration can decide anything
+
+  retest:                          # C7: the ONE pre-registered retest (Constitution rule 12). Frozen before it runs; fail = parked.
+    not_before: "2027-01-08"       # refuses to run earlier
+    holdout: ["2025-12-01", "2026-11-30"]   # the locked holdout; the seed never saw it
+    min_rows: 300
+    min_brier_skill: 0.0           # Brier skill vs the base rate must be above this ...
+    min_auc: 0.52                  # ... and AUC at least this ...
+    bootstrap_block: week          # ... and the weekly block-bootstrap interval of the Brier skill must stay above 0
+    bootstrap_resamples: 2000
+    bootstrap_seed: 20261213
+    result_file: paper/retest_result.json   # written once; a second run refuses
+  day:                             # C7: the daily run
+    cells_file: paper/today_cells.parquet   # today's day-cell rows (ticker, features..., cone_p50_d5), written by the existing pipeline on the PC
+    expected_move_column: cone_p50_d5       # counted expected 5-day move in percent; missing = NO TRADE

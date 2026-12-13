@@ -1374,3 +1374,16 @@ paper_desk:
     quarter_days: [80, 105]          # a duration inside this range is one fiscal quarter
     year_days: [350, 380]            # a duration inside this range is a fiscal year
     max_per_second: 5                # SEC fair access is 10/s; we stay at half
+
+  models:                          # C3: the seed (starting model) and its shadow challengers. History seeds ONLY; paper trades teach after that.
+    seed_end: "2025-11-30"         # training rows stop here (holdout 2025-12-01 onward is never trained on, never tuned on)
+    label: y                       # forward 5-session abnormal move from the day-cell table; up = y > 0, size = y
+    meta_columns: [ticker, date, y, last_key, layer, era]   # never features
+    min_train_rows: 500
+    calibration_bins: 10
+    folder: paper/models           # under data_root; a frozen seed file is never overwritten
+    live_seat: seed_ridge          # the first model on the live seat; the rest are shadow challengers
+    specs:
+      - {id: seed_ridge, kind: logistic, C: 0.1}
+      - {id: shadow_boost, kind: boosting, n_estimators: 150, max_depth: 2, learning_rate: 0.05, subsample: 0.8, seed: 20261213}
+      - {id: shadow_counted, kind: base_rate}

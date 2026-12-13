@@ -69,6 +69,15 @@ class Ledger:
         self.raw.executemany("INSERT INTO chain_quotes (snapshot_id, expiry, type, strike, bid, ask, iv, open_interest, volume) VALUES (?,?,?,?,?,?,?,?,?)", rows)
         self.raw.commit()
 
+    def add_seat(self, *, seat, model_id, status, at, note=None) -> int:
+        cur = self.raw.execute("INSERT INTO model_seats (seat, model_id, status, at, note) VALUES (?,?,?,?,?)", (seat, model_id, status, _iso(at), note))
+        self.raw.commit()
+        return cur.lastrowid
+
+    def seats(self) -> pd.DataFrame:
+        """Newest status per model (state = the newest event row, never an edited row)."""
+        return pd.read_sql_query("SELECT s.* FROM model_seats s JOIN (SELECT model_id, MAX(id) mid FROM model_seats GROUP BY model_id) m ON s.id = m.mid", self.raw)
+
     def add_trade(self, *, model_id, ticker, side, strike, expiry, entry_bid, entry_ask, contracts, costs, logged_at,
                   snapshot_id=None, exit_rule=None, why=None) -> int:
         cur = self.raw.execute(

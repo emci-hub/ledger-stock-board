@@ -1,9 +1,10 @@
 # HANDOFF: Crowd Signal bulk PR
-- Status: **C1 done** (Yahoo option snapshot + append-only paper ledger). Waiting for emci to say go on C2 (fresh session per chunk).
+- Status: **C1 + C2 done** (Yahoo option snapshot + append-only paper ledger). emci said keep going with my recommendations (2026-12-13), so chunks continue in order.
 - Done in C1: `crowd_data/chain_snapshot.py` (filters, 1 pull per ticker per day, 2 s gap, AI-complex universe only), `crowd_data/paper_ledger.py` (9 append-only tables with UPDATE/DELETE triggers: snapshots, quotes, trades, outcomes, no-trade calls + grades, bankroll events, model seats, promotions), `paper_desk:` block in `crowd-data/config.yaml` (no enable dial, Constitution rule 9), `crowd-data/snapshot_chain.py`, 19 tests in `tests/test_paper_desk_c1.py` (written first, thresholds read from config).
 - Files touched: crowd-data/config.yaml, requirements.txt (comment only), crowd_data/{chain_snapshot,paper_ledger}.py, snapshot_chain.py, tests/test_paper_desk_c1.py, this folder.
 - Fast check: run once on Python 3.13 in the cloud sandbox (3.11 not available): 482 pass, 14 fail. The 14 are existing tests (test_training no-look-ahead, test_thetadata_freshness, etc.) failing on a datetime dtype difference (datetime64[ns] vs [us]) from the newer Python/pandas, not on files this chunk touched. CI runs 3.11; check it there. All 19 new tests pass.
 - emci checks after merge: on your PC run `python crowd-data\snapshot_chain.py NVDA AMD` (weekday after the close). Expect `ok 2`. Nothing is scheduled.
-- Next: C2 (factor completion audit: relationships/spillover, valuation, anchors/cones, put/call, crowd source, company facts verified live).
+- C2 done: `paper_desk.factors` register in config (linked/parked with verified dates), `crowd_data/valuation.py` (point-in-time TTM, ratios, live put/call from the ledger), FACTOR-REGISTER.md, 4 tests. Live valuation pull + universe-audit run on the PC are in C7 (small SEC calls, no big download).
+- Next: C3 (seed model + shadow challengers).
 - Later: register the daily PC task (needs emci's yes, C7). Yahoo terms review if chain data is ever shown publicly. Tickers with no Yahoo chain (e.g. ANT, CBRS) log a failed snapshot and are skipped.
-- Chunk status: C1 done, C2 not started, C3 not started, C4 not started, C5 not started, C6 not started, C7 not started.
+- Chunk status: C1 done, C2 done, C3 not started, C4 not started, C5 not started, C6 not started, C7 not started.

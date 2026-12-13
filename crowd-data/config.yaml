@@ -1348,3 +1348,29 @@ paper_desk:
     max_spread_pct: 40               # (ask - bid) / mid
     max_iv: 4.0                      # decimal; far strikes on Yahoo show ~5.0 = junk
     weekdays_only: true
+
+  # Factor register (C2). Every factor is LINKED (feeds the unified model) or PARKED with a verified search date and reason.
+  # A parked factor never blocks the unified model (Constitution rule 2). Searches 2026-12-13; re-check when emci asks.
+  factors:
+    linked:
+      - {name: dose_category_novelty_decay, status: linked, source: "reader labels + rule-based good side (day_cells.FACTORS)"}
+      - {name: anchors_earnings, status: linked, source: "earnings store + 8-K 2.02"}
+      - {name: chain_steps, status: linked, source: "8-K text rules (story chains)"}
+      - {name: iv_fear, status: linked, source: "option store; going forward the daily Yahoo snapshots"}
+      - {name: volume_attention, status: linked, source: "stored prices, SEC filing dates"}
+      - {name: surprise_regime_layer_size_vol_beta, status: linked, source: "earnings store, SMH/SPY prices, layer map, SEC cover-page shares"}
+      - {name: relationships_spillover, status: linked, source: "graph v1 hand-mapped edges with 10-K links, measured from prices", rating: yellow}
+      - {name: anchors_cones, status: linked, source: "case paths; cone only from 5+ similar closed cases, thin below 30", rating: yellow}
+      - {name: put_call_live, status: linked, source: "paper ledger chain_quotes (Yahoo daily snapshots, volume + open interest), forward-only", rating: yellow, min_days: 60}
+      - {name: valuation_ps_pe, status: linked, source: "SEC XBRL companyconcept, trailing-12-month from quarters (crowd_data/valuation.py)", rating: yellow}
+    parked:
+      - {name: crowd_sentiment_reddit, status: parked, verified_on: "2026-12-13", reason: "ApeWisdom is forward-only and its terms are not published on any page I could verify; StockTwits terms forbid this use; no free historical source"}
+      - {name: short_interest_positioning, status: parked, verified_on: "2026-12-13", reason: "FINRA publishes twice-monthly CSVs, but the page states no terms and exchange-listed history is not in the archive (OTC only back to 2014); needs emci to read the FINRA terms first"}
+      - {name: analyst_revisions, status: parked, verified_on: "2026-12-13", reason: "no free source for estimate revisions; Finnhub free gives recommendation trends only (already joined as Buy %)"}
+      - {name: insider_form4, status: parked, verified_on: "2026-12-13", reason: "SEC Form 4 is free but needs a new SEC pull of every AI-complex ticker; parked until emci says yes to that download"}
+  valuation:
+    concepts_revenue: [Revenues, RevenueFromContractWithCustomerExcludingAssessedTax, SalesRevenueNet]
+    concepts_income: [NetIncomeLoss]
+    quarter_days: [80, 105]          # a duration inside this range is one fiscal quarter
+    year_days: [350, 380]            # a duration inside this range is a fiscal year
+    max_per_second: 5                # SEC fair access is 10/s; we stay at half

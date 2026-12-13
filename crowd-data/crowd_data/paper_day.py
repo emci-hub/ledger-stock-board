@@ -37,6 +37,14 @@ def rows_for_model(cells: pd.DataFrame, model, ledger, day: str, cfg: dict) -> p
     return pd.DataFrame(out, columns=["ticker", "p_up", "expected_move_pct", "iv"])
 
 
+def cells_stale(cells: pd.DataFrame, now, cfg: dict) -> bool:
+    """True when there are no cells or the newest row is older than max_cells_age_days: a stale table must never drive a trade."""
+    if cells is None or cells.empty or "date" not in cells:
+        return True
+    age = (pd.Timestamp(now).tz_localize(None).normalize() - pd.to_datetime(cells["date"]).max().normalize()).days
+    return age > cfg["paper_desk"]["day"]["max_cells_age_days"]
+
+
 def run_day(ledger, cfg: dict, cells: pd.DataFrame, models: dict, fetcher, now, sleep=None) -> dict:
     """models = {model_id: SeedModel}. Returns a summary. Retired models trade nothing (only active seats do)."""
     S = PT.T(cfg)
@@ -47,5 +55,7 @@ def run_day(ledger, cfg: dict, cells: pd.DataFrame, models: dict, fetcher, now, 
     active = [m for m in seats[seats["status"] == "active"]["model_id"] if m in models]
     closed = {m: PT.settle_open(ledger, m, now, S) for m in active}
     graded = {m: PT.grade_no_trades(ledger, m, now, S) for m in active}
-    cards = {m: PT.run_day(ledger, m, rows_for_model(cells, models[m], ledger, day, cfg), now, S) for m in active}
-    return {"snapshot": snap, "closed": closed, "graded": graded, "cards": cards, "governor": GV.govern(ledger, cfg, now)}
+    stale = cells_stale(cells, now, cfg)
+    empty = pd.DataFrame(columns=["ticker", "p_up", "expected_move_pct", "iv"])
+    cards = {m: PT.run_day(ledger, m, empty if stale else rows_for_model(cells, models[m], ledger, day, cfg), now, S) for m in active}
+    return {"snapshot": snap, "closed": closed, "graded": graded, "cards": cards, "stale_cells": stale, "governor": GV.govern(ledger, cfg, now)}

@@ -1423,5 +1423,12 @@ paper_desk:
     bootstrap_seed: 20261213
     result_file: paper/retest_result.json   # written once; a second run refuses
   day:                             # C7: the daily run
-    cells_file: paper/today_cells.parquet   # today's day-cell rows (ticker, features..., cone_p50_d5), written by the existing pipeline on the PC
+    cells_file: paper/today_cells.parquet   # today's day-cell rows (ticker, features..., cone_p50_d5), written by driver_lab via paper_export
+    table_file: paper/day_cells_table.parquet   # the whole prepared day-cell table; the seed trains from it (rows up to seed_end only)
     expected_move_column: cone_p50_d5       # counted expected 5-day move in percent; missing = NO TRADE
+    max_cells_age_days: 4                   # the newest cells row may be this many calendar days old (weekend + a holiday); older = stale = nothing trades
+  schedule:                        # when the daily paper desk task runs (emci yes 2026-12-13). Local PC time (Calgary).
+    at: "8:15AM"                   # weekdays. Why: 10:15 ET = Yahoo's 15-minute delayed OPRA quotes are from ~10:00 ET, 30 min after the open, so the
+                                   # opening spreads have settled and overnight open-interest is in. Decisions use the PREVIOUS evening's cells (filings, closes
+                                   # all known by then), entry quotes come from this morning: no peeking at anything that happened after the decision.
+    task_name: "Crowd Signal paper desk"

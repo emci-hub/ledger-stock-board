@@ -19,3 +19,9 @@
   5. On or after 2027-01-08: `python crowd-data\paper_desk_day.py --retest <table.parquet>`
 - Later: export step for the day-cell table + today's cells (above); wire `valuation.fetch_concept` into the table;  register the daily PC task (needs emci's yes, C7). Yahoo terms review if chain data is ever shown publicly. Tickers with no Yahoo chain (e.g. ANT, CBRS) log a failed snapshot and are skipped.
 - Chunk status: C1 done, C2 done, C3 done, C4 done, C5 done, C6 done, C7 code done.
+
+## Update 2026-12-13 (late): finishing round
+- emci said yes to scheduling the daily PC run and asked for the best time. **Time: weekdays 8:15 AM PC time (Calgary).** Reason: Yahoo options are 15-minute delayed OPRA (Yahoo help page), so an 8:15 AM MT run (10:15 ET) sees quotes from about 10:00 ET, after the opening spreads settle and with overnight open interest in (the open-interest timing is common practice, not verified on a page). Decisions use the previous evening's cells; entry quotes are this morning's, so nothing after the decision leaks in.
+- Added: `crowd_data/paper_export.py` (driver_lab `pilot` now writes the day-cell table + today's cells when `timeline_model.cells.enabled` is true in config.local.yaml), stale-cells guard (`max_cells_age_days`), `paper_desk_daily.ps1` (snapshot -> export -> trade -> optional push, Desktop note on failure), `setup_paper_desk_schedule.ps1` (admin, hidden S4U task, time from config).
+- Order inside the task: snapshot FIRST, then the slow export, then trading.
+- Registering the task needs an ADMIN PowerShell; see the report for the one command.

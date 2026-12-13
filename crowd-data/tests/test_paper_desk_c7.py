@@ -79,7 +79,7 @@ def test_daily_run_end_to_end_snapshot_trade_and_no_cells_means_no_trade(tmp_pat
     PM.fit_seed(_table(), CFG, tmp_path / "m", ledger=L)
     models = {s["id"]: PM.load_seed(tmp_path / "m", s["id"]) for s in M["specs"]}
     now = datetime(2026, 12, 14, 21, 0, tzinfo=timezone.utc)
-    cells = pd.DataFrame([dict(ticker="NVDA", good_p=4.0, bad_p=0.0, cone_p50_d5=60.0)])
+    cells = pd.DataFrame([dict(ticker="NVDA", date=pd.Timestamp("2026-12-11"), good_p=4.0, bad_p=0.0, cone_p50_d5=60.0)])
     res = PD.run_day(L, CFG, cells, models, lambda t: (100.0, _chain()), now, sleep=lambda s: None)
     assert res["snapshot"]["ok"] == ["NVDA"] and L.count("chain_snapshots") == 1
     live = M["live_seat"]
@@ -89,3 +89,29 @@ def test_daily_run_end_to_end_snapshot_trade_and_no_cells_means_no_trade(tmp_pat
     PM.fit_seed(_table(), CFG, tmp_path / "m2", ledger=L2)
     r2 = PD.run_day(L2, CFG, pd.DataFrame(columns=["ticker"]), {s["id"]: PM.load_seed(tmp_path / "m2", s["id"]) for s in M["specs"]}, lambda t: (100.0, _chain()), now, sleep=lambda s: None)
     assert L2.count("paper_trades") == 0 and all(c == [] for c in r2["cards"].values())
+
+
+def test_export_writes_the_whole_table_and_only_todays_unlabelled_rows(tmp_path):
+    from crowd_data import paper_export as PEX
+    t = _table().assign(last_key=None, layer="L1")
+    last = t["date"].max()
+    t.loc[t["date"] >= last - pd.Timedelta(days=6), "y"] = np.nan          # the newest sessions have no 5-day outcome yet
+    out = PEX.export(t, CFG, tmp_path)
+    assert out["table"] == len(t)
+    today = pd.read_parquet(tmp_path / CFG["paper_desk"]["day"]["cells_file"])
+    assert set(today["ticker"]) == {"NVDA", "AMD"} and (today["date"] == last).all() and today["y"].isna().all()
+    back = pd.read_parquet(tmp_path / CFG["paper_desk"]["day"]["table_file"])
+    PM.fit_seed(back, CFG, tmp_path / "m")                                  # the exported table is what the seed trains from
+
+
+def test_stale_cells_never_drive_a_trade(tmp_path, monkeypatch):
+    from crowd_data import chain_snapshot as CS
+    monkeypatch.setattr(CS, "snapshot_tickers", lambda cfg: ["NVDA"])
+    L = Ledger(tmp_path / "l.sqlite")
+    PM.fit_seed(_table(), CFG, tmp_path / "m", ledger=L)
+    models = {s["id"]: PM.load_seed(tmp_path / "m", s["id"]) for s in M["specs"]}
+    now = datetime(2026, 12, 14, 21, 0, tzinfo=timezone.utc)
+    old = pd.DataFrame([dict(ticker="NVDA", date=pd.Timestamp("2026-11-20"), good_p=4.0, bad_p=0.0, cone_p50_d5=60.0)])
+    res = PD.run_day(L, CFG, old, models, lambda t: (100.0, _chain()), now, sleep=lambda s: None)
+    assert res["stale_cells"] is True and L.count("paper_trades") == 0
+    assert PD.cells_stale(pd.DataFrame(columns=["ticker"]), now, CFG)

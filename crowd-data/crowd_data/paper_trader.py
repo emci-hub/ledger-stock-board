@@ -108,14 +108,14 @@ def run_day(ledger, model_id: str, rows: pd.DataFrame, now, S: dict) -> list[dic
                 call, why = "NO TRADE", ["cannot afford one contract inside the bankroll"]
         if call == "NO TRADE":
             ledger.add_no_trade(model_id=model_id, ticker=r.ticker, day=day, logged_at=now,
-                                reasons={"why": why, "implied_5d_pct": implied_5d_pct(r.iv, S), "expected_move_pct": None if pd.isna(r.expected_move_pct) else float(r.expected_move_pct)})
+                                reasons={"why": why, "p_up": None if pd.isna(r.p_up) else float(r.p_up), "implied_5d_pct": implied_5d_pct(r.iv, S), "expected_move_pct": None if pd.isna(r.expected_move_pct) else float(r.expected_move_pct)})
             card.append({"ticker": r.ticker, "call": "NO TRADE", "why": why})
             continue
         costs = entry_cost(contract.bid, contract.ask, S) * n
         tid = ledger.add_trade(model_id=model_id, ticker=r.ticker, side=call, strike=float(contract.strike), expiry=contract.expiry, entry_bid=float(contract.bid),
                                entry_ask=float(contract.ask), contracts=int(n), costs=float(costs), logged_at=now, snapshot_id=snap[0],
-                               exit_rule=f"sell when bid >= {S['double_at']}x entry ask, else at expiry", why=f"P(up) {r.p_up:.2f}")
-        ledger.add_bankroll(model_id=model_id, at=now, kind="buy", amount=-(contract.ask * S["contract_multiplier"] * n + costs), note=f"trade {tid}")
+                               exit_rule=f"sell when bid >= {S['double_at']}x entry ask, else at expiry", why=f"P(up) {r.p_up:.2f}", p_up=float(r.p_up))
+        ledger.add_bankroll(model_id=model_id, at=now, kind="buy", amount=-(contract.ask * S["contract_multiplier"] * n + costs), note=f"trade {tid}", trade_id=tid)
         card.append({"ticker": r.ticker, "call": call, "strike": float(contract.strike), "expiry": str(contract.expiry)[:10], "entry": float(contract.ask),
                      "exit": f"sell at {S['double_at'] * contract.ask:.2f} (bid) or hold to expiry", "contracts": int(n), "trade_id": tid})
     return card
@@ -143,7 +143,7 @@ def settle_open(ledger, model_id: str, now, S: dict) -> list[int]:
             continue
         ledger.add_outcome(trade_id=t.id, closed_at=now, exit_price=float(exit_price), reason=reason)
         exit_cost = S["commission_per_contract"] * t.contracts + exit_slip       # costs always: commission both ways, spread share when we sell a live quote
-        ledger.add_bankroll(model_id=model_id, at=now, kind="sell", amount=exit_price * S["contract_multiplier"] * t.contracts - exit_cost, note=f"trade {t.id} {reason}")
+        ledger.add_bankroll(model_id=model_id, at=now, kind="sell", amount=exit_price * S["contract_multiplier"] * t.contracts - exit_cost, note=f"trade {t.id} {reason}", trade_id=int(t.id))
         closed.append(int(t.id))
     return closed
 

@@ -1404,3 +1404,10 @@ paper_desk:
     slippage_spread_fraction: 0.25 # extra cost = this share of the quoted spread, per share, each way
     double_at: 2.0                 # sell when the bid reaches this multiple of the entry ask (sell-on-double)
     grade_after_sessions: 5        # NO TRADE days graded against the move this many sessions later
+
+  governor:                        # C5: bust, seats, promotion, rollback. Thresholds fixed before any paper result; no human dial and no manual flip.
+    bust_equity_fraction: 0.25     # equity (cash + open trades at entry cost) below this share of start_bankroll = bust, model retired
+    promote_min_closed_trades: 50
+    promote_min_weeks: 4
+    rollback_min_closed_trades: 20 # after a promotion, once the new live model has this many closed trades since, it is compared with the model it replaced
+    min_graded_for_calibration: 30 # graded predictions needed on each side before calibration can decide anything

@@ -16,14 +16,14 @@ SCHEMA = {
                     "type TEXT NOT NULL, strike REAL NOT NULL, bid REAL NOT NULL, ask REAL NOT NULL, iv REAL, open_interest REAL, volume REAL",
     "paper_trades": "id INTEGER PRIMARY KEY, model_id TEXT NOT NULL, ticker TEXT NOT NULL, side TEXT NOT NULL CHECK (side IN ('CALL','PUT')), "
                     "strike REAL NOT NULL, expiry TEXT NOT NULL, entry_bid REAL NOT NULL, entry_ask REAL NOT NULL, contracts INTEGER NOT NULL, "
-                    "costs REAL NOT NULL, logged_at TEXT NOT NULL, snapshot_id INTEGER REFERENCES chain_snapshots(id), exit_rule TEXT, why TEXT",
+                    "costs REAL NOT NULL, logged_at TEXT NOT NULL, snapshot_id INTEGER REFERENCES chain_snapshots(id), exit_rule TEXT, why TEXT, p_up REAL",
     "trade_outcomes": "id INTEGER PRIMARY KEY, trade_id INTEGER NOT NULL UNIQUE REFERENCES paper_trades(id), closed_at TEXT NOT NULL, "
                       "exit_price REAL NOT NULL, reason TEXT NOT NULL",
     "no_trade_calls": "id INTEGER PRIMARY KEY, model_id TEXT NOT NULL, ticker TEXT NOT NULL, day TEXT NOT NULL, logged_at TEXT NOT NULL, "
                       "reasons TEXT, UNIQUE (model_id, ticker, day)",
     "no_trade_grades": "id INTEGER PRIMARY KEY, call_id INTEGER NOT NULL UNIQUE REFERENCES no_trade_calls(id), graded_at TEXT NOT NULL, "
                        "actual_move_pct REAL NOT NULL, verdict TEXT NOT NULL",
-    "bankroll_events": "id INTEGER PRIMARY KEY, model_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, note TEXT",
+    "bankroll_events": "id INTEGER PRIMARY KEY, model_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, note TEXT, trade_id INTEGER",
     "model_seats": "id INTEGER PRIMARY KEY, seat TEXT NOT NULL, model_id TEXT NOT NULL, status TEXT NOT NULL, at TEXT NOT NULL, note TEXT",
     "promotions": "id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, model_id TEXT NOT NULL, from_model_id TEXT, evidence TEXT NOT NULL",
 }
@@ -78,8 +78,8 @@ class Ledger:
         """Newest status per model (state = the newest event row, never an edited row)."""
         return pd.read_sql_query("SELECT s.* FROM model_seats s JOIN (SELECT model_id, MAX(id) mid FROM model_seats GROUP BY model_id) m ON s.id = m.mid", self.raw)
 
-    def add_bankroll(self, *, model_id, at, kind, amount, note=None) -> int:
-        cur = self.raw.execute("INSERT INTO bankroll_events (model_id, at, kind, amount, note) VALUES (?,?,?,?,?)", (model_id, _iso(at), kind, amount, note))
+    def add_bankroll(self, *, model_id, at, kind, amount, note=None, trade_id=None) -> int:
+        cur = self.raw.execute("INSERT INTO bankroll_events (model_id, at, kind, amount, note, trade_id) VALUES (?,?,?,?,?,?)", (model_id, _iso(at), kind, amount, note, trade_id))
         self.raw.commit()
         return cur.lastrowid
 
@@ -112,11 +112,11 @@ class Ledger:
         return self.raw.execute("SELECT day, spot FROM chain_snapshots WHERE ticker=? AND error IS NULL AND spot IS NOT NULL AND day>=? ORDER BY day, id LIMIT 1", (ticker, day)).fetchone()
 
     def add_trade(self, *, model_id, ticker, side, strike, expiry, entry_bid, entry_ask, contracts, costs, logged_at,
-                  snapshot_id=None, exit_rule=None, why=None) -> int:
+                  snapshot_id=None, exit_rule=None, why=None, p_up=None) -> int:
         cur = self.raw.execute(
-            "INSERT INTO paper_trades (model_id, ticker, side, strike, expiry, entry_bid, entry_ask, contracts, costs, logged_at, snapshot_id, exit_rule, why) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (model_id, ticker, side, strike, str(expiry)[:10], entry_bid, entry_ask, contracts, costs, _iso(logged_at), snapshot_id, exit_rule, why))
+            "INSERT INTO paper_trades (model_id, ticker, side, strike, expiry, entry_bid, entry_ask, contracts, costs, logged_at, snapshot_id, exit_rule, why, p_up) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (model_id, ticker, side, strike, str(expiry)[:10], entry_bid, entry_ask, contracts, costs, _iso(logged_at), snapshot_id, exit_rule, why, p_up))
         self.raw.commit()
         return cur.lastrowid
 

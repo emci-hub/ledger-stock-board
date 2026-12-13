@@ -922,6 +922,9 @@ app.post("/api/signals/sync", async (req, res) => {
   const auth = bearerAuth(req, "CROWD_SIGNAL_SYNC_TOKEN");
   if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
   try {
+    if (req.body && req.body.schema === crowdSignals.PAPERDESK_SCHEMA) {
+      return res.status(201).json(await crowdSignals.savePaperDesk(req.body));   // paper desk page document, same token
+    }
     if (req.body && req.body.schema === crowdSignals.SCOREBOARD_SCHEMA) {
       return res.status(201).json(await crowdSignals.saveScoreboard(req.body));   // model scoreboard, same token
     }
@@ -992,6 +995,19 @@ app.get("/api/signals", async (req, res) => {
   } catch (err) {
     console.error("[GET /api/signals]", err.message);
     return res.status(500).json({ error: "Signals are unavailable right now." });
+  }
+});
+
+/** Paper desk: today's trade card + per-model scoreboard, as pushed from the PC ledger. Owner-only (gate prefix /api/signals). */
+app.get("/api/signals/paper-desk", async (req, res) => {
+  try {
+    const doc = await crowdSignals.latestPaperDesk();
+    res.set("Cache-Control", "no-store");
+    if (!doc) return res.status(404).json({ ok: false, error: "No paper desk document has been pushed yet." });
+    return res.json(doc);
+  } catch (err) {
+    console.error("[GET /api/signals/paper-desk]", err.message);
+    return res.status(500).json({ error: "The paper desk is unavailable right now." });
   }
 });
 

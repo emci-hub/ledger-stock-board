@@ -1333,3 +1333,18 @@ driver_lab:
     seed: 20261210
     dsr_min: 0.95
     kill_upper_pct: 0.20
+
+# Paper desk (Crowd Signal Constitution, docs/plans/crowd-signal-bulk/CONSTITUTION.md, emci 2026-12-13).
+# No enable dial: Constitution rule 9 (no human dials, no silent flips). Paper only, own ledger, never real money.
+paper_desk:
+  ledger_file: paper/ledger.sqlite   # under data_root (outside git)
+  chain:
+    source: yahoo                    # yfinance, free; emci said yes 2026-12-13 (Cboe blocks scripts, Alpaca free = derived quotes)
+    gap_seconds: 2                   # pause between tickers: 1 chain pull per ticker per day, never faster
+    min_dte: 3                       # contracts kept: expiry this many calendar days out ...
+    max_dte: 400                     # ... to this many (covers event + reaction and long-dated calls)
+    max_moneyness_pct: 40            # strike within this % of spot
+    min_open_interest: 10
+    max_spread_pct: 40               # (ask - bid) / mid
+    max_iv: 4.0                      # decimal; far strikes on Yahoo show ~5.0 = junk
+    weekdays_only: true

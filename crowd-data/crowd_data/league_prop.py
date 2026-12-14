@@ -42,20 +42,29 @@ def pair_weights(abn: pd.DataFrame, smh: pd.Series | None, pillars: list[str], c
             if b == p:
                 continue
             peers = [c for c in members.get((layers or {}).get(b), []) if c not in (p, b) and c in abn.columns]
+            eq = None
             if len(peers) >= minp:
-                adj = abn[b] - abn[peers].mean(axis=1)
-                used = f"layer peers ex-pillar ({len(peers)})"
-                prim = cap((adj / adj.abs().mean())[big])
+                m = abn[peers].mean(axis=1)
+                adj_eq = abn[b] - m
+                eq = cap((adj_eq / adj_eq.abs().mean())[big])
+                quiet = (x[p].abs() < float(S.get("quiet_x", 1.0))) & m.notna() & abn[b].notna()
+                v = float(m[quiet].var())
+                beta = float(np.cov(abn[b][quiet], m[quiet])[0, 1] / v) if quiet.sum() > 30 and v > 0 else 1.0
+                adj_b = abn[b] - beta * m
+                if S.get("adjust", "peer_beta_quiet") == "peer_equal":
+                    prim, used = eq, f"layer peers ex-pillar, equal weight ({len(peers)})"
+                else:
+                    prim, used = cap((adj_b / adj_b.abs().mean())[big]), f"layer peers ex-pillar, beta {beta:.2f} from quiet days ({len(peers)})"
             else:
                 used = "SMH fallback (too few layer peers)"
                 prim = cap(xs[b][big])
             raw, sm = cap(x[b][big]), cap(xs[b][big])
             if prim is None or raw is None:
                 continue
-            rows.append({"pillar": p, "name": b, "n": prim[0], "capture_raw": raw[1], "capture_smh": None if sm is None else sm[1], "capture_sector": prim[1],
+            rows.append({"pillar": p, "name": b, "n": prim[0], "capture_raw": raw[1], "capture_smh": None if sm is None else sm[1], "capture_peer_equal": None if eq is None else eq[1], "same_lo_peer_equal": None if eq is None else eq[2], "capture_sector": prim[1],
                          "same_lo_sector": prim[2], "same_lo_raw": raw[2], "same_lo_smh": None if sm is None else sm[2], "adjust_used": used})
     if not rows:
-        return pd.DataFrame(columns=["pillar", "name", "n", "capture_raw", "capture_smh", "capture_sector", "same_lo_sector", "same_lo_raw", "same_lo_smh", "adjust_used", "weight", "flag"])
+        return pd.DataFrame(columns=["pillar", "name", "n", "capture_raw", "capture_smh", "capture_peer_equal", "same_lo_peer_equal", "capture_sector", "same_lo_sector", "same_lo_raw", "same_lo_smh", "adjust_used", "weight", "flag"])
     out = pd.DataFrame(rows)
     sig = out["same_lo_sector"] > 0.5
     out["weight"] = np.where(sig, out["capture_sector"], 0.0)

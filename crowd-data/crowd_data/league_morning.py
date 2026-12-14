@@ -169,6 +169,16 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     thin = [p for p in pillars if p not in set(wts["pillar"])] if len(wts) else list(pillars)
     ro = roles(wts, pillars, rk, edges, cfg, thin)
     anchors = [{"ticker": r.ticker, "date": str(pd.Timestamp(r.date).date()), "timing": r.timing, "source": r.source, "note": r.note, "binary": r.sign == 0} for r in cal.itertuples()]
+    timeline = None
+    try:
+        from . import league_timeline as TL
+        from .clean_options import read_options
+        news_all0 = LT.load_news(root)
+        tags_all = LT.tag_news(news_all0, bars, cfg) if len(news_all0) else pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing"])
+        spy_b = LA._bars(root, "SPY")
+        timeline = TL.build_timeline(root, cfg, now, {**bars, **({"SPY": spy_b} if spy_b is not None else {})}, wts, pillars, cal, tags_all, tags, read_options)
+    except Exception as e:                        # the board never fails because the scenario layer could not be built; the reason is printed on the page
+        timeline = {"error": f"{type(e).__name__}: {e}"}
     last_bar = max((b.index[-1] for b in bars.values()), default=None)
     news_all = LT.load_news(root)
     news_end = pd.to_datetime(news_all["time"], utc=True).max() if len(news_all) else None
@@ -178,7 +188,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
              f"Newest stored headline: {str(news_end)[:16] if news_end is not None else 'none'} UTC" + (" (STALE: today's headlines are not in this read, so a quiet tag list means nothing)" if news_end is None or (now - news_end) > pd.Timedelta(hours=int(M["look_back_hours"]) + 24) else "") + "."]
     return {"made_at": str(now), "made_et": et_now.strftime("%H:%M"), "before_bell": bool(before_bell), "freshness": fresh,
             "breadth": {"names_checked": len(bars), "near_52w_low": int(lows), "near_52w_high": int(highs)}, "other_extremes_not_listed": max(len(extremes) - len(show), 0), "board_date": str(today_et.date()), "universe": len(keep), "pillars": ro, "anchors": anchors, "headline_tags_24h": len(tags),
-            "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True,
+            "timeline": timeline, "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True,
             "read": [out[t]["text"] for t in order][:40],
             "notes": ["Binary anchors dose SIZE; direction abstains (never forced to a sign).", "Weights are measured on each pillar's big days, adjusted against the name's layer peers excluding the pillar.",
                       "Manual anchors are typed by hand and labelled; the Finnhub earnings calendar fills in once its key is set."]}
@@ -191,6 +201,17 @@ def to_md(doc: dict) -> str:
     L += ["## Pillars as measured", ""] + [f"- **{p['ticker']}**: {p['role']}, reaches {p['names_reached']} names (leave-one-out peers; raw {p.get('names_reached_raw', '?')}, vs SMH {p.get('names_reached_smh', '?')}); edges in the graph {p['edges']}" + (f"; top: {', '.join(n['name'] + ' ' + str(n['weight']) for n in p.get('top_names', []))}" if p.get("top_names") else "") for p in doc["pillars"]]
     L += ["", "## Today's and tonight's anchors", ""] + ([f"- {a['ticker']} {a['date']} {a['timing']} ({'binary' if a['binary'] else 'signed'}, {a['source']}): {a['note']}" for a in doc["anchors"]] or ["- none stored for the next two days"])
     L += ["", f"Headline tags in the last 24 hours: {doc['headline_tags_24h']}.", "", "## The board, name by name", ""] + (["- " + t for t in doc["read"]] or ["- nothing flagged"])
+    tl = doc.get("timeline") or {}
+    if tl.get("by_ticker"):
+        L += ["", "## Timelines and scenarios (what could happen; the app does not pick a door)", ""]
+        for t, v in tl["by_ticker"].items():
+            L += [f"### {t}"] + ["- " + e["text"] for e in v["events"]]
+            if v["stack"]:
+                k = v["stack"]
+                L += [f"- **Stacked, next {tl['window_sessions']} sessions ({k['events']} events):** expected {k['expected']:+.1f}%, middle half {k['p25']:+.1f}% to {k['p75']:+.1f}%, worst {k['worst']:+.1f}%, best {k['best']:+.1f}% ({k['combinations']} door combinations; {k['assumes']})."]
+            L += [""]
+    elif tl.get("error"):
+        L += ["", f"## Timelines: not built ({tl['error']})"]
     L += ["", "## Notes", ""] + ["- " + n for n in doc["notes"]]
     return "\n".join(L) + "\n"
 

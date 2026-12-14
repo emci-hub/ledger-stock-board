@@ -42,7 +42,7 @@ def test_leave_one_out_peers_exclude_the_pillar_and_keep_a_real_hub_effect():
     abn = pd.DataFrame(cols, index=d)
     layers = {"HUB": "chips", **{f"S{i}": "chips" for i in range(6)}, "LONE": "solo"}
     w = LP.pair_weights(abn, smh, ["HUB"], CFG, layers).set_index("name")
-    assert w.loc["S0", "adjust_used"].startswith("layer peers ex-pillar (5)")          # 6 chips names minus the pillar (not in its own list) minus itself
+    assert w.loc["S0", "adjust_used"].startswith("layer peers ex-pillar, beta") and w.loc["S0", "adjust_used"].endswith("(5)")          # 6 chips names minus the pillar (not in its own list) minus itself
     assert w.loc["LONE", "adjust_used"].startswith("SMH fallback")                     # fewer than min_peers peers
     assert w.loc["S0", "capture_raw"] > 0 and "capture_smh" in w.columns
 
@@ -67,3 +67,23 @@ def test_after_bell_manual_anchor_lands_next_session_and_tonight_table_flags_mis
     w = pd.DataFrame({"pillar": ["P"], "name": ["B"], "n": [20], "capture_raw": [1.0], "capture_sector": [0.5], "weight": [0.5], "flag": ["measured, sector-adjusted"]})
     t = LP.tonight_table(w, m, ["P", "B", "Z"]).set_index("name")
     assert t.loc["B", "binary_flag"] == 0.5 and t.loc["Z", "why"].startswith("no measured weight")
+
+
+def test_corrected_math_keeps_a_hub_whose_whole_layer_reacts_but_equal_weight_erases_it():
+    rng = np.random.default_rng(21)
+    n = 900
+    d = pd.bdate_range("2023-01-02", periods=n)
+    hub = rng.normal(0, 0.01, n)
+    hub[::9] *= 7                                                                  # the hub's big days
+    cols = {"HUB": hub}
+    for i in range(6):
+        cols[f"C{i}"] = 0.6 * hub + rng.normal(0, 0.01, n)                         # every chip name follows the hub, no other common factor
+    abn = pd.DataFrame(cols, index=d)
+    layers = {c: "chips" for c in cols}
+    new = LP.pair_weights(abn, None, ["HUB"], CFG, layers).set_index("name")
+    cfg_eq = copy.deepcopy(CFG)
+    cfg_eq["league"]["anchor"]["pillars"]["adjust"] = "peer_equal"
+    old = LP.pair_weights(abn, None, ["HUB"], cfg_eq, layers).set_index("name")
+    assert (new["weight"] > 0).sum() >= 5                                           # corrected: the hub still reaches its layer
+    assert (old["weight"] > 0).sum() == 0                                           # equal-weight subtraction erased it (the chip over-subtraction)
+    assert new["capture_peer_equal"].notna().all()                                   # old math still reported beside it

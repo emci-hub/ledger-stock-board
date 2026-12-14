@@ -1522,6 +1522,8 @@ league:                            # step 1 of linking the engines (emci 2026-12
       manual_anchors:               # dated forward anchors typed by hand until a free earnings calendar is stored (labelled manual, never a stored fact)
         - {ticker: ORCL, date: "2026-12-14", timing: after bell, sign: 0, note: "earnings tonight (emci 2026-12-14)"}
       tonight_names: [ORCL, NVDA, AVGO, MRVL, MSFT]
+      adjust: peer_beta_quiet       # Amendment 6 (primary): beta to layer peers estimated on days the pillar was quiet; old equal-weight kept as capture_peer_equal
+      quiet_x: 1.0                  # 'quiet' = pillar |move| < 1x its normal
       min_peers: 3                  # Amendment 4: layer peers needed for the leave-one-out adjustment, else SMH fallback (flagged)
       roles: {hub_min_names: 20, cluster_min_names: 5}   # Amendment 4: rule-based roles from measured reach
     join_columns:                   # Amendment 5: dial. OFF = league heads read the day-cell table as before
@@ -1536,4 +1538,17 @@ league:                            # step 1 of linking the engines (emci 2026-12
       range_extreme: 0.1            # flag a name within 10% of the bottom/top of its 252-session range
       range_extreme_show: 8         # list at most this many extremes by name; the rest are counted in one summary line
       look_back_hours: 24           # headlines newer than this count as today's
+    timeline:                       # Amendment 7 (frozen 2026-12-14): per-stock event timeline + two-door scenarios + stacked range. Descriptive, no AI, never picks a door.
+      min_n: 30                     # headline-type history needs this many cases before its average is more than context
+      min_n_doors: 8                # a stock's own earnings-day history needs this many reports
+      earnings_lookback: 12
+      window_sessions: 5
+      stack_factor: 0.56            # same-direction stacking is sub-additive (step 0 measured ratio)
+      max_binary_in_stack: 4
+      bottom_third: 0.3333
+      show_names: 25
+      manual_events:                # typed from emci's desk notes 2026-12-14 (manual, NOT source-verified; they carry no weight)
+        - {tickers: [NVDA], date: "2026-12-14", timing: intraday, sign: -1, type: senators, label: "Warren letter on export-license revocation", scope: own}
+        - {tickers: [NVDA], date: "2026-12-15", timing: unknown, sign: -1, type: lockup, label: "Anthropic lock-up expiry (via the ANT investor link)", scope: linked}
+        - {tickers: [NVDA], date: "2026-12-17", timing: unknown, sign: 0, type: hearing, label: "Lutnick hearing Thursday", scope: own}
 

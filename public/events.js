@@ -456,6 +456,25 @@
     (d.read || []).forEach(function (line) { ul2.appendChild(el("li", null, String(line).replace(/\*\*/g, ""))); });
     box.appendChild(ul2);
     (d.notes || []).forEach(function (n) { box.appendChild(el("p", "ev-thin", n)); });
+    renderTimeline(box, d.timeline);
+  }
+
+  function renderTimeline(box, tl) {
+    if (!tl) return;
+    box.appendChild(el("h3", null, "Timelines and scenarios: what could happen (the app does not pick a door)"));
+    if (tl.error) { box.appendChild(el("p", "ev-thin", "Not built: " + tl.error)); return; }
+    (tl.rules || []).forEach(function (r) { box.appendChild(el("p", "ev-thin", r)); });
+    Object.keys(tl.by_ticker || {}).forEach(function (t) {
+      var v = tl.by_ticker[t];
+      box.appendChild(el("h4", null, t));
+      var ul = el("ul");
+      v.events.forEach(function (e) { ul.appendChild(el("li", null, e.text)); });
+      if (v.stack) {
+        var k = v.stack;
+        ul.appendChild(el("li", null, "Stacked, next " + tl.window_sessions + " sessions (" + k.events + " events): expected " + k.expected + "%, middle half " + k.p25 + "% to " + k.p75 + "%, worst " + k.worst + "%, best " + k.best + "% (" + k.combinations + " door combinations; " + k.assumes + ")."));
+      }
+      box.appendChild(ul);
+    });
   }
 
   function renderIntegration(rows) {

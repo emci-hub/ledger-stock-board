@@ -23,3 +23,9 @@ test("python writes the structure document the page reads", () => {
   assert.match(py, /league_structure\.json/);
   assert.match(py, /doc_out\["structure"\]/);
 });
+
+test("timeline renderer shows event lines and the stacked range, never a pick", () => {
+  assert.match(js, /function renderTimeline\(box, tl\)/);
+  assert.match(js, /the app does not pick a door/);
+  assert.match(js, /Stacked, next/);
+});

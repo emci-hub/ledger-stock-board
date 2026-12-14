@@ -461,12 +461,12 @@
 
   function renderTimeline(box, tl) {
     if (!tl) return;
-    box.appendChild(el("h3", null, "Timelines and scenarios: what could happen (the app does not pick a door)"));
+    box.appendChild(el("h3", null, "Timelines and scenarios: good / bad / wait (both doors always shown, the call is yours)"));
     if (tl.error) { box.appendChild(el("p", "ev-thin", "Not built: " + tl.error)); return; }
     (tl.rules || []).forEach(function (r) { box.appendChild(el("p", "ev-thin", r)); });
     Object.keys(tl.by_ticker || {}).forEach(function (t) {
       var v = tl.by_ticker[t];
-      box.appendChild(el("h4", null, t));
+      box.appendChild(el("h4", null, t + ((v.wait_days || []).length ? "  WAIT DAYS: " + v.wait_days.join(", ") : "")));
       var ul = el("ul");
       v.events.forEach(function (e) { ul.appendChild(el("li", null, e.text)); });
       if (v.stack) {

@@ -49,6 +49,9 @@ def test_line_for_signed_and_binary_never_pick_a_door():
            "stats": {"n": 845, "thin": False, "mean": -0.4, "p25": -1.5, "p75": 0.8, "p_bottom": 0.36, "p_top": 0.28, "n_loc": 840}}
     assert "BAD" in TL.line_for(sig) and "n=845" in TL.line_for(sig) and "36%" in TL.line_for(sig)
     bi = {"kind": "binary", "sign": 0.0, "date": "2026-12-15", "timing": "after bell", "label": "ORCL earnings", "source": "x", "doors": {"n": 12, "thin": False, "good": {"move": 1.9, "p": 0.52, "n": 6}, "bad": {"move": -2.1, "p": 0.48, "n": 6}}, "implied": None}
-    t = TL.line_for(bi)
-    assert "does not pick a door" in t and "+1.9%" in t and "-2.1%" in t and "Implied move not stored" in t
-    assert "does not pick" not in TL.line_for({**bi, "doors": {"n": 3, "thin": True}})
+    t = TL.line_for(bi, CFG)
+    assert "WAIT" in t and "Both doors are shown; the call is yours" in t and "+1.9%" in t and "-2.1%" in t and "Implied move not stored" in t and "No lean" in t   # 52/48 is below the lean threshold
+    lean = TL.line_for({**bi, "doors": {"n": 12, "thin": False, "good": {"move": 1.9, "p": 0.7, "n": 8}, "bad": {"move": -2.1, "p": 0.3, "n": 4}}}, CFG)
+    assert "leans good (70% vs 30%)" in lean and "not a call" in lean and "-2.1%" in lean                      # a lean never hides the other door
+    thin = TL.line_for({**bi, "doors": {"n": 3, "thin": True}}, CFG)
+    assert "Both doors are shown" not in thin and "leans" not in thin

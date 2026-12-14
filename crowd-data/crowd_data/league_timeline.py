@@ -179,7 +179,20 @@ def fmt_move(x) -> str:
     return "n/a" if x is None else f"{x:+.1f}%"
 
 
-def line_for(e: dict) -> str:
+def lean(d: dict, cfg: dict) -> str:
+    """A statement of the counted split, never an instruction. Silent when the history is thin."""
+    if not d or d.get('thin') or not d.get('good') or not d.get('bad'):
+        return ''
+    th = float(settings(cfg)['lean_threshold'])
+    g, b = d['good']['p'], d['bad']['p']
+    if g >= th:
+        return f" On history it leans good ({g:.0%} vs {b:.0%}); that is a count, not a call."
+    if b >= th:
+        return f" On history it leans bad ({b:.0%} vs {g:.0%}); that is a count, not a call."
+    return ' No lean: history is close to even.'
+
+
+def line_for(e: dict, cfg: dict | None = None) -> str:
     when = f"{e['date']} {e['timing']}"
     head = f"{when}: {e['label']} [{e['source']}]"
     if e["kind"] == "signed":
@@ -191,13 +204,13 @@ def line_for(e: dict) -> str:
                 f"closed in the bottom third {s['p_bottom']:.0%} and top third {s['p_top']:.0%} of cases (n={s['n_loc']}; any ordinary day is about {e['base_bottom']:.0%} bottom / {e['base_top']:.0%} top).")
     d = e.get("doors")
     if not d or d.get("thin"):
-        tail = f"Two doors not shown: only {d['n'] if d else 0} cases in history (need more)." if True else ""
+        tail = f"Two doors not shown: only {d['n'] if d else 0} cases in history (need more)."
     else:
         g, b = d["good"], d["bad"]
-        tail = f"Two doors from history (n={d['n']}): good {fmt_move(g['move'])} in {g['p']:.0%} of cases, bad {fmt_move(b['move'])} in {b['p']:.0%}. The app does not pick a door."
+        tail = f"Two doors from history (n={d['n']}): good {fmt_move(g['move'])} in {g['p']:.0%} of cases, bad {fmt_move(b['move'])} in {b['p']:.0%}. Both doors are shown; the call is yours."
     imp = e.get("implied")
     tail += f" Option-implied move {imp['pct']}% (to {imp['expiry']}, as of {imp['asof']}; includes non-event days)." if imp else " Implied move not stored."
-    return f"{head}: BINARY (direction unknown). " + tail + (f" {e['note']}" if e.get("note") else "")
+    return f"{head}: WAIT (binary, direction unknown). " + tail + (lean(d, cfg) if cfg is not None else "") + (f" {e['note']}" if e.get("note") else "")
 
 
 def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd.DataFrame, pillars: list[str], cal: pd.DataFrame, tags_all: pd.DataFrame,
@@ -273,10 +286,12 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
             if e["kind"] == "binary":
                 dd = e["doors"]
                 e["good"], e["bad"] = (dd.get("good"), dd.get("bad")) if not dd.get("thin") else (None, None)
-            e["text"] = line_for(e)
+            e["state"] = "wait" if e["kind"] == "binary" else ("bad" if e["sign"] < 0 else "good")
+            e["text"] = line_for(e, cfg)
         win = [e for e in evs if pd.Timestamp(e["lands"]) <= horizon]
-        out[t] = {"events": evs, "stack": stack_range(win, cfg), "stack_events_in_window": len(win)}
+        out[t] = {"events": evs, "stack": stack_range(win, cfg), "stack_events_in_window": len(win),
+                  "wait_days": sorted({e["lands"] for e in evs if e["state"] == "wait"})}
     return {"type_history": {k: {kk: v for kk, v in s.items() if kk in ("n", "thin", "mean", "median", "p_bottom", "p_top")} for k, s in stats.items()}, "base_rates": base, "by_ticker": out,
             "window_sessions": int(T["window_sessions"]), "stack_factor": float(T["stack_factor"]),
-            "rules": ["The app shows what could happen and does not pick a door.", "Averages are counted from stored headlines (about one year) and about 12 earnings per name; case counts sit beside every number.",
+            "rules": ["Three states per event: good, bad, wait. The app shows what could happen from counted history and always shows both doors; the call is the user's.", "Averages are counted from stored headlines (about one year) and about 12 earnings per name; case counts sit beside every number.",
                       "Manual events are typed from desk notes and not source-verified; they carry statistics only if their headline type exists in stored history."]}

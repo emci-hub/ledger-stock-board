@@ -1543,6 +1543,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       min_n_doors: 8                # a stock's own earnings-day history needs this many reports
       earnings_lookback: 12
       window_sessions: 5
+      lean_threshold: 0.6           # Amendment 8: a lean is stated only when >= 60% of past cases sit on one side; both doors are always shown
       stack_factor: 0.56            # same-direction stacking is sub-additive (step 0 measured ratio)
       max_binary_in_stack: 4
       bottom_third: 0.3333
@@ -1551,4 +1552,3 @@ league:                            # step 1 of linking the engines (emci 2026-12
         - {tickers: [NVDA], date: "2026-12-14", timing: intraday, sign: -1, type: senators, label: "Warren letter on export-license revocation", scope: own}
         - {tickers: [NVDA], date: "2026-12-15", timing: unknown, sign: -1, type: lockup, label: "Anthropic lock-up expiry (via the ANT investor link)", scope: linked}
         - {tickers: [NVDA], date: "2026-12-17", timing: unknown, sign: 0, type: hearing, label: "Lutnick hearing Thursday", scope: own}
-

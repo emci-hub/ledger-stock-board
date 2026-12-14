@@ -203,9 +203,9 @@ def to_md(doc: dict) -> str:
     L += ["", f"Headline tags in the last 24 hours: {doc['headline_tags_24h']}.", "", "## The board, name by name", ""] + (["- " + t for t in doc["read"]] or ["- nothing flagged"])
     tl = doc.get("timeline") or {}
     if tl.get("by_ticker"):
-        L += ["", "## Timelines and scenarios (what could happen; the app does not pick a door)", ""]
+        L += ["", "## Timelines and scenarios (good / bad / wait; both doors always shown, the call is yours)", ""]
         for t, v in tl["by_ticker"].items():
-            L += [f"### {t}"] + ["- " + e["text"] for e in v["events"]]
+            L += [f"### {t}" + (f"  WAIT DAYS: {', '.join(v['wait_days'])}" if v.get("wait_days") else "")] + ["- " + e["text"] for e in v["events"]]
             if v["stack"]:
                 k = v["stack"]
                 L += [f"- **Stacked, next {tl['window_sessions']} sessions ({k['events']} events):** expected {k['expected']:+.1f}%, middle half {k['p25']:+.1f}% to {k['p75']:+.1f}%, worst {k['worst']:+.1f}%, best {k['best']:+.1f}% ({k['combinations']} door combinations; {k['assumes']})."]

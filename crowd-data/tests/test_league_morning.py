@@ -67,10 +67,10 @@ def test_end_to_end_binary_anchor_doses_size_on_followers_and_logs(tmp_path):
     assert doc["pillars"][0]["ticker"] == "HUB" and doc["no_trade_call"] and doc["anchors"][0]["binary"]
     assert doc["timeline"].get("error") is None, doc["timeline"]
     tl = doc["timeline"]["by_ticker"]
-    assert "A0" in tl and "pillar event" in tl["A0"]["events"][0]["label"] and "does not pick a door" not in tl["A0"]["events"][0]["text"]   # thin history in this world: no doors shown
+    assert "A0" in tl and "pillar event" in tl["A0"]["events"][0]["label"] and "Both doors are shown" not in tl["A0"]["events"][0]["text"] and tl["A0"]["events"][0]["state"] == "wait"   # thin history in this world: no doors shown
     assert "NVDA" in tl and any(e["kind"] == "signed" and "Warren" in e["label"] for e in tl["NVDA"]["events"]) and "never invented" in tl["NVDA"]["events"][0]["text"] + tl["NVDA"]["events"][1]["text"]
     md = LM.cli(tmp_path, cfg)
-    assert "no trade call" in md and "Timelines and scenarios" in md and (tmp_path / "league" / "morning" / "morning_log.jsonl").exists() and (tmp_path / "reports" / "league_structure.json").exists()
+    assert "no trade call" in md and "Timelines and scenarios" in md and "WAIT DAYS" in md and (tmp_path / "league" / "morning" / "morning_log.jsonl").exists() and (tmp_path / "reports" / "league_structure.json").exists()
 
 
 def test_freshness_label_breadth_and_capped_extremes(tmp_path):

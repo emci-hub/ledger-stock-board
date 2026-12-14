@@ -105,3 +105,20 @@ def test_hand_check_misses_now_stamped():
     assert LT.tag_headline("Lam Research beats on earnings and revenue, shares climb 5%", rules)
     assert LT.info_kind("Cisco Systems Sees Q2 GAAP EPS $1.07-$1.09 vs $0.97 Est", ir) == "guidance"
     assert LT.info_kind("Palantir (PLTR) Q2 2025 Earnings Call Transcript", ir) == "call_coverage"
+
+
+def test_hand_check_false_positives_fixed():
+    c = load_config()
+    from crowd_data import league_tiers as TI
+    rules, TR = LT.compile_rules(c), TI.compile_rules(c)
+    al = {"MU": {"micron"}, "ADBE": {"adobe"}, "AVGO": {"broadcom"}}
+
+    def st(t, h):
+        return LV.classify(t, h, "Yahoo", "", pd.Timestamp("2026-12-14 15:00", tz="UTC"), c, TR, rules, aliases=al)["stamp"]
+    assert st("MU", "Micron upgraded, Instacart downgraded (WS calls)") == "info" or st("MU", "Micron upgraded, Instacart downgraded") == "good"
+    assert st("MU", "Micron upgraded, Instacart downgraded") == "good"
+    assert st("ADBE", "Adobe downgraded, Roblox upgraded") == "bad"
+    assert st("ADBE", "Buy, Sell, or Hold? Monday's Top Upgrades and Downgrades: Adobe, Apple") != "mixed"
+    assert st("MU", "Will Micron (MU) Beat Estimates Again in Its Next Earnings Report?") == "untagged"
+    assert st("AVGO", "Watching Broadcom; Hearing Investor Business Daily SwingTrader Buys Stock") != "wait"
+    assert st("AVGO", "NetApp Unveils Novus, AI Data Engine Upgrades, says Broadcom") != "good"

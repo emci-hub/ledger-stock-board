@@ -208,4 +208,5 @@ def test_relevance_is_not_fooled_by_tickers_that_are_english_words():
     assert LV.relevance("NOW", "What to do now with your portfolio", al, wt) is False
     assert LV.relevance("NOW", "ServiceNow beats estimates", al, wt) is True
     assert LV.relevance("NVDA", "NVDA stock gains", al, wt) is True and LV.relevance("NVDA", "Apple signs wind deal", al, wt) is False
-    assert LV.relevance("ZZZ", "anything", al, wt) is True                                       # unknown ticker is trusted
+    assert LV.relevance("ZZZ", "anything", al, wt) is False                                      # unknown company name: only the written symbol counts
+    assert LV.relevance("ZZZ", "ZZZ jumps", al, wt) is True

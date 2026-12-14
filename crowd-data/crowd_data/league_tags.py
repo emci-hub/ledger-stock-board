@@ -14,7 +14,13 @@ def settings(cfg: dict) -> dict:
     return LA.settings(cfg)
 
 
+_VETO: list = []                                                  # (types, [compiled patterns]) from config `veto`: a headline that only LOOKS like the type (forward-looking, product upgrade ...)
+_LISTS: list = []
+
+
 def compile_rules(cfg: dict) -> dict:
+    _VETO[:] = [(set(v["types"]), [re.compile(p) for p in v["patterns"]]) for v in settings(cfg).get("veto", [])]
+    _LISTS[:] = [re.compile(p) for p in settings(cfg).get("list_patterns", [])]
     kw = dict(settings(cfg)["keywords"])
     if settings(cfg).get("live", {}).get("extra_types"):          # dial: deal / results types so real good news gets a stamp
         kw.update(settings(cfg).get("keywords_extra", {}))
@@ -49,7 +55,17 @@ def cap_types(types: dict, cfg: dict) -> dict:
 
 def tag_headline(text, rules: dict) -> list[str]:
     t = str(text or "").lower()
-    return [k for k, (_, pats) in rules.items() if any(p.search(t) for p in pats)]
+    out = [k for k, (_, pats) in rules.items() if any(p.search(t) for p in pats)]
+    for types, pats in _VETO:
+        if any(p.search(t) for p in pats):
+            out = [k for k in out if k not in types]
+    return out
+
+
+def is_list(text) -> bool:
+    """Roundup headlines (upgrade/downgrade lists, rankings): one headline about many companies, never a dose for any single one."""
+    t = str(text or "").lower()
+    return any(p.search(t) for p in _LISTS)
 
 
 def timing_of(ts: pd.Timestamp, cfg: dict) -> str:

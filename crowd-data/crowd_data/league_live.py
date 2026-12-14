@@ -27,12 +27,28 @@ def stamp(types: dict) -> str:
     return "mixed" if len(signs) > 1 else ("good" if signs == {1} else "bad")
 
 
+def focus(ticker: str, headline: str, al: dict | None, word_tickers: set | None = None) -> str:
+    """Roundup headlines like "Micron upgraded, Instacart downgraded": keep only the clause that names this company, so one company's sign is not mixed with another's."""
+    import re
+    if al is None or not re.search(r"upgrad|downgrad|\bbeats?\b|\bmisses?\b", headline.lower()) or not re.search(r",| as | while | but ", headline):
+        return headline
+    parts = re.split(r",| as | while | but ", headline)
+    mine = [p for p in parts if relevance(ticker, p, al, word_tickers)]
+    return " ".join(mine) if 0 < len(mine) < len(parts) else headline
+
+
 def classify(ticker: str, headline: str, source: str, url: str, ts: pd.Timestamp, cfg: dict, TR: dict, rules: dict, sessions: pd.DatetimeIndex | None = None,
              types_override: dict | None = None, tier_override: str | None = None, aliases: dict | None = None) -> dict:
     A = cfg["league"]["anchor"]
     tier, why = (tier_override, "filed paper (SEC EDGAR)") if tier_override else TI.tier_of(headline, source, url, TR)
     w = TI.knob_weight(tier, cfg) if A["tiers"].get("apply") else 1.0
-    types = dict(types_override) if types_override is not None else {k: int(rules[k][0]) for k in LT.tag_headline(headline, rules)}
+    wt = set(A["live"].get("word_tickers", []))
+    if types_override is not None:
+        types = dict(types_override)
+    elif LT.is_list(headline):
+        types = {}
+    else:
+        types = {k: int(rules[k][0]) for k in LT.tag_headline(focus(ticker, headline, aliases, wt), rules)}
     types = LT.cap_types(types, cfg)                                     # one dose per headline: no double count
     st = stamp(types)
     if st == "untagged" and LT.info_kind(headline, LT.info_rules(cfg)):        # dial live.info_types: material, unsigned: tagged `info`, never dosed
@@ -64,6 +80,8 @@ def aliases(root: Path, cfg: dict) -> dict | None:
             w = [x for x in re.findall(r"[a-z0-9]+", str(v.get("name") or "").lower()) if x not in drop]
             if w and len(w[0]) >= int(S["alias_min_chars"]):
                 out[t] = {w[0]}
+            elif len(w) >= 2 and len(w[0]) >= 2 and len(w[1]) >= int(S["alias_min_chars"]):
+                out[t] = {f"{w[0]} {w[1]}"}                                # a short first word (GE Vernova) is used with the second word
     for t, extra in (S.get("aliases") or {}).items():
         out.setdefault(t, set()).update(x.lower() for x in extra)
     return out
@@ -71,9 +89,12 @@ def aliases(root: Path, cfg: dict) -> dict | None:
 
 def relevance(ticker: str, headline: str, al: dict | None, word_tickers: set | None = None) -> bool:
     """The headline names the company (any alias, whole words) or its ticker. A ticker that is also an English word (ON, NOW, NET, APP...) counts only as (T), $T or EXCHANGE:T.
-    No alias known = trusted (missing data never blocks)."""
-    if al is None or ticker not in al:
+    A ticker with no alias known counts only when its symbol is written in capitals (an unknown company name must not let every headline through)."""
+    if al is None:
         return True
+    if ticker not in al:
+        import re as _re
+        return bool(_re.search(rf"\b{_re.escape(ticker)}\b", str(headline)))
     import re
     h = str(headline)
     if ticker in (word_tickers or set()):

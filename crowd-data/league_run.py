@@ -1,7 +1,7 @@
 """Run the league table on the PC (measurement only). Needs league.enabled true in config.local.yaml.
-    python crowd-data\\league_run.py --task direction|size|trust|all [--table path\\to\\day_cells_table.parquet]
+    python crowd-data\\league_run.py --task direction|size|trust|checks|judge|all [--table path\\to\\day_cells_table.parquet]
 direction = question 1 (up or down), size = question 2 (big or quiet), trust = question 3 (when is our lean right).
-trust reads the saved direction predictions; `--from-saved` re-scores them without refitting (direction only) (<data_root>/league/league_preds.parquet); `all` runs direction first and hands them over.
+checks = size stability + timing vs name-picking, judge = strangle replay on real bid/ask (both read the saved size predictions, no refits); trust reads the saved direction predictions; `--from-saved` re-scores them without refitting (direction only) (<data_root>/league/league_preds.parquet); `all` runs direction first and hands them over.
 Writes league_report.md (direction) or league_report_<task>.md, plus the predictions parquet, under <data_root>/league/ and prints the report."""
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pandas as pd  # noqa: E402
 
 from crowd_data import league as LG  # noqa: E402
+from crowd_data import league_judge as JG  # noqa: E402
+from crowd_data.clean_options import read_options  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
 
 
@@ -27,11 +29,36 @@ def _save(res: dict, out: Path, task: str) -> None:
     print()
 
 
+def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out: Path) -> int:
+    f = out / "league_size_preds.parquet"
+    if not f.exists():
+        print(f"{task} needs the saved size predictions at {f}: run --task size first")
+        return 4
+    try:
+        LG._gate(cfg["league"], True)
+        sp = pd.read_parquet(f)
+        if task == "checks":
+            md = LG.report_checks(LG.stability(sp, cfg), LG.within_ticker(sp, cfg))
+            (out / "league_report_checks.md").write_text(md, encoding="utf-8")
+        else:
+            years = sorted({int(y) for y in pd.to_datetime(sp["date"]).dt.year.unique()} | {int(y) + 1 for y in pd.to_datetime(sp["date"]).dt.year.unique()})
+            store = root / "store"
+            res = JG.run_judge(sp, table, cfg, lambda t: read_options(store, t, cfg, years=years), require_enabled=True)
+            res["trades"].to_parquet(out / "league_judge_trades.parquet", index=False)
+            md = JG.report_md(res)
+            (out / "league_report_judge.md").write_text(md, encoding="utf-8")
+    except PermissionError as e:
+        print(e)
+        return 3
+    print(md)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge"], default="all")
     ap.add_argument("--table")
-    ap.add_argument("--from-saved", action="store_true", help="direction only: re-score the saved league_preds.parquet (no refits), e.g. to add calibration and the sniper check")
+    ap.add_argument("--from-saved", action="store_true", help="direction or size: re-score the saved predictions (no refits), e.g. to add calibration, the sniper check or the context-only layout")
     a = ap.parse_args(argv)
     cfg = load_config()
     root = data_root(cfg)
@@ -42,6 +69,8 @@ def main(argv: list[str]) -> int:
     out = root / cfg["league"]["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
     table = pd.read_parquet(src)
+    if a.task in ("checks", "judge"):
+        return _checks_or_judge(a.task, table, cfg, root, out)
     tasks = ["direction", "size", "trust"] if a.task == "all" else [a.task]
     dir_preds = None
     try:
@@ -60,6 +89,16 @@ def main(argv: list[str]) -> int:
             elif t == "direction":
                 res = LG.run(table, cfg, require_enabled=True)
                 dir_preds = res["preds"]
+            elif t == "size" and a.from_saved:
+                f = out / "league_size_preds.parquet"
+                if not f.exists():
+                    print(f"no saved size predictions at {f}")
+                    return 4
+                LG._gate(cfg["league"], True)
+                sp = pd.read_parquet(f)
+                res = LG.score(sp, cfg, kind="size")
+                res.update({"task": "size", "n_rows": int(len(sp)), "preds": sp, "tickers": int(sp["ticker"].nunique()), "big_share": float(sp["big"].mean()),
+                            "context_engines": list(cfg["league"]["size"].get("context_engines", [])), "window": [str(sp["date"].min())[:10], str(sp["date"].max())[:10]]})
             elif t == "size":
                 res = LG.run_size(table, cfg, require_enabled=True)
             else:

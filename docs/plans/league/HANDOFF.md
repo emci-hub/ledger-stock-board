@@ -7,4 +7,6 @@
 - Direction re-score without refits: `python crowd-data\league_run.py --task direction --from-saved` (adds calibration + sniper to the saved direction predictions).
 - Later: 20-day label (needs a day-cell table rebuild). Unify steps 3-5 (referee stacking on walk-forward predictions only, STORE EVERY GUESS log, paper loop) wait for emci's go.
 - Later (needs emci's yes after he sees the ranking): options judge (expected move vs IV), CALL/PUT/STRANGLE/NO TRADE, blend/gate/funnel, forward-only grading of watchlist grade / face-card count, old Crowd Signal specialists on option P&L, overlap drop rule.
-- Chunk status: L1 done+run, L3 built, run pending.
+- **Step 3 built** (emci approved 2026-12-14 with 3 amendments; JUDGE-PREREG.md frozen before any result): `league.stability`, `league.within_ticker` (timing vs name-picking), `crowd_data/league_judge.py` (strangle / NO TRADE replay on REAL bid/ask from `<data_root>/store/options`), counted demoted to context-only, boost carried, dumb_vol permanent control. 44 league tests pass (Python 3.13 sandbox).
+- Run on PC: `python crowd-data\league_run.py --task size --from-saved`, then `--task checks`, then `--task judge` (all read saved size predictions, no refits; judge reads the options store).
+- Chunk status: L1 done+run, L3 done+run, Amendment 2 done+run, Step 3 built, run pending.

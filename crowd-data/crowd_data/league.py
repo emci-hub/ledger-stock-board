@@ -340,6 +340,83 @@ def score_trust(preds: pd.DataFrame, cfg: dict) -> dict:
     return {"table": rows, "alpha_each": alpha_each}
 
 
+def stability(preds: pd.DataFrame, cfg: dict) -> dict:
+    """JUDGE-PREREG check 1: is the carried engine's size edge over the base rate (and over the dumb baseline) steady month by month?"""
+    L = settings(cfg)
+    J, C, St = L["judge"]["engine"], L["judge"]["control"], L["stability"]
+    d = preds.copy()
+    up = d["big"].to_numpy().astype(float)
+    se = {e: (d[f"p_{e}"].to_numpy() - up) ** 2 for e in ("base_rate", J, C)}
+    month = d["date"].dt.to_period("M").astype(str).to_numpy()
+    rows = []
+    for m in sorted(set(month)):
+        i = month == m
+        if int(i.sum()) < int(St["min_month_rows"]) or se["base_rate"][i].sum() <= 0:
+            continue
+        sb, sd = 1 - se[J][i].sum() / se["base_rate"][i].sum(), 1 - se[C][i].sum() / se["base_rate"][i].sum()
+        rows.append({"month": m, "n": int(i.sum()), "skill_boost": float(sb), "skill_dumb": float(sd), "diff": float(sb - sd)})
+    if not rows:
+        return {"months": [], "share": None, "verdict": "UNDECIDED", "carry_months": [], "engine": J, "control": C}
+    win = [r["month"] for r in rows if r["diff"] > 0]
+    share = len(win) / len(rows)
+    return {"months": rows, "share": float(share), "carry_months": win, "engine": J, "control": C,
+            "verdict": "STABLE" if share >= float(St["min_month_share"]) else "ONE STRETCH"}
+
+
+def within_ticker(preds: pd.DataFrame, cfg: dict) -> dict:
+    """JUDGE-PREREG check 2 (emci): timing vs name-picking. Each ticker's own average is removed from the truth and from every engine's P(big)
+    (full test-window means: a diagnostic, never a prediction), then scored against the same de-meaned base rate."""
+    L = settings(cfg)
+    J, C = L["judge"]["engine"], L["judge"]["control"]
+    alpha_each = float(L["alpha"]) / int(L["alpha_families"])
+    d = preds.reset_index(drop=True).copy()
+    g = d.groupby("ticker")
+    big = d["big"].to_numpy().astype(float)
+    big_dm = big - g["big"].transform("mean").to_numpy()
+    dm = {e: d[f"p_{e}"].to_numpy() - g[f"p_{e}"].transform("mean").to_numpy() for e in ("base_rate", J, C)}
+    err_b = (big_dm - dm["base_rate"]) ** 2
+    err = {e: (big_dm - dm[e]) ** 2 for e in (J, C)}
+    over = {e: 1 - ((big - d[f"p_{e}"].to_numpy()) ** 2).sum() / ((big - d["p_base_rate"].to_numpy()) ** 2).sum() for e in (J, C)}
+    draws = _boot_draws(d["date"], L)
+
+    def within(e, i=None):
+        i = slice(None) if i is None else i
+        return 1 - err[e][i].sum() / err_b[i].sum() if err_b[i].sum() > 0 else float("nan")
+
+    boots = {e: np.array([within(e, i) for i in draws] or [np.nan]) for e in (J, C)}
+    diff = boots[J] - boots[C]
+    rows = []
+    for e in (J, C):
+        corr = d.assign(_p=d[f"p_{e}"]).groupby("ticker").apply(lambda x: pd.Series(x["_p"].to_numpy()).corr(pd.Series(x["big"].to_numpy()), method="spearman"), include_groups=False)
+        rows.append({"engine": e, "overall_skill": float(over[e]), "within_skill": float(within(e)),
+                     "within_ci90": [float(np.nanquantile(boots[e], .05)), float(np.nanquantile(boots[e], .95))],
+                     "within_lo": float(np.nanquantile(boots[e], alpha_each)), "mean_ticker_corr": float(np.nanmean(corr))})
+    jr = rows[0]
+    dlo = float(np.nanquantile(diff, alpha_each))
+    if jr["within_lo"] > 0 and dlo > 0:
+        v = "TIMING"
+    elif jr["overall_skill"] > 0 and jr["within_lo"] <= 0:
+        v = "NAME-PICKING ONLY"
+    else:
+        v = "UNDECIDED"
+    return {"table": rows, "boost_minus_dumb_lo": dlo, "boost_minus_dumb": float(within(J) - within(C)), "verdict": v, "engine": J, "control": C, "alpha_each": alpha_each, "n_rows": int(len(d))}
+
+
+def report_checks(stab: dict, within: dict) -> str:
+    J, C = stab["engine"], stab["control"]
+    out = ["# League checks: is the size edge steady, and is it timing or just name-picking? (measurement only, changes no live number)", "",
+           f"## Month by month: {J} vs the {C} baseline (skill vs base rate)", "", f"| Month | Rows | {J} | {C} | Difference |", "|---|---|---|---|---|"]
+    out += [f"| {r['month']} | {r['n']} | {_f(r['skill_boost'])} | {_f(r['skill_dumb'])} | {_f(r['diff'])} |" for r in stab["months"]]
+    out += ["", f"**{stab['verdict']}**" + (f": {J} beat {C} in {stab['share']:.0%} of the months with enough rows ({', '.join(stab['carry_months']) or 'none'})." if stab["share"] is not None else ": not enough rows per month."),
+            "", "## Timing vs name-picking (each ticker's own average removed)", "", "| Engine | Overall skill | Within-ticker skill | 90% range | Mean per-ticker rank correlation |", "|---|---|---|---|---|"]
+    out += [f"| {r['engine']} | {_f(r['overall_skill'])} | {_f(r['within_skill'])} | {_f(r['within_ci90'][0])} to {_f(r['within_ci90'][1])} | {_f(r['mean_ticker_corr'])} |" for r in within["table"]]
+    out += ["", f"Within-ticker, {J} minus {C}: {_f(within['boost_minus_dumb'])} (lower end {_f(within['boost_minus_dumb_lo'])}). **{within['verdict']}.** "
+            + {"TIMING": "It tells WHEN a name gets jumpy, not just WHICH names are jumpy.", "NAME-PICKING ONLY": "It mostly knows which names are jumpy; day-to-day timing adds nothing provable.",
+               "UNDECIDED": "Not enough to call it timing."}[within["verdict"]],
+            "The within-ticker averages are full-window means: a diagnostic of what the engine knows, never a prediction.", "", "Measurement only. Nothing is blended, gated or wired here."]
+    return "\n".join(out)
+
+
 def _gate(L: dict, require_enabled: bool):
     if require_enabled and not L.get("enabled"):
         raise PermissionError("league.enabled is false: flip it in crowd-data/config.local.yaml (measurement only, changes no live number)")
@@ -371,6 +448,7 @@ def run_size(table: pd.DataFrame, cfg: dict, require_enabled: bool = False) -> d
     res["window"] = [str(preds["date"].min())[:10], str(preds["date"].max())[:10]]
     res["tickers"] = int(preds["ticker"].nunique())
     res["big_share"] = float(preds["big"].mean())
+    res["context_engines"] = list(L["size"].get("context_engines", []))
     return res
 
 
@@ -417,10 +495,17 @@ def _report_size(res: dict) -> str:
             f"(bigger than the top share of past 5-day moves, cut set from past rows only) or quiet? {res['big_share']:.0%} of scored days were big.",
             "Bars: the plain base rate, and the **dumb volatility baseline** (recent realized volatility plus IV percentile: does today's calm or noise already predict tomorrow's?). An engine that only matches recent volatility adds nothing from our event work.", "",
             "| Rank | Engine | Verdict | Skill vs base rate | 90% range | Adds over the dumb volatility baseline? | AUC | Top-10% days: big share vs usual | Coverage | Calibration gap (ECE) |", "|---|---|---|---|---|---|---|---|---|---|"]
-    for r in res["table"]:
-        add = {True: "yes", False: "no", None: "n/a"}[r["adds_over_bench"]]
-        out.append(f"| {r['rank']} | {r['engine']} | {r['verdict']} | {_f(r['brier_skill'])} | {_f(r['skill_ci90'][0])} to {_f(r['skill_ci90'][1])} | {add} | "
-                   f"{'n/a' if r['engine'] == 'base_rate' else format(r['auc'], '.3f')} | {r['top_hit_share']:.0%} vs {r['base_share']:.0%} | {r['coverage']:.0%} | {r['ece']:.3f} |")
+    ctx = set(res.get("context_engines", []))
+    ranked = [r for r in res["table"] if r["engine"] not in ctx]
+    row = lambda i, r: (f"| {i} | {r['engine']} | {r['verdict']} | {_f(r['brier_skill'])} | {_f(r['skill_ci90'][0])} to {_f(r['skill_ci90'][1])} | "
+                        f"{ {True: 'yes', False: 'no', None: 'n/a'}[r['adds_over_bench']] } | "
+                        f"{'n/a' if r['engine'] == 'base_rate' else format(r['auc'], '.3f')} | {r['top_hit_share']:.0%} vs {r['base_share']:.0%} | {r['coverage']:.0%} | {r['ece']:.3f} |")
+    for i, r in enumerate(ranked, 1):
+        out.append(row(i, r))
+    if ctx:
+        out += ["", "## Context only (explainer, not ranked, not carried forward)", "", "| | Engine | Verdict | Skill vs base rate | 90% range | Adds over the dumb volatility baseline? | AUC | Top-10% days: big share vs usual | Coverage | Calibration gap (ECE) |",
+                "|---|---|---|---|---|---|---|---|---|---|"]
+        out += [row("-", r) for r in res["table"] if r["engine"] in ctx]
     out += _sniper_md(res.get("sniper"), "size")
     out += ["", "Baselines: **recent volatility** = the table's recent-move column alone; **IV percentile** = our option store's IV percentile alone; **dumb volatility baseline** = both together. "
             "Calibration gap: 0 = when an engine says 30% it happens 30% of the time. Coverage = share of days an engine speaks (the counted engine abstains when a cell has too few past cases).",

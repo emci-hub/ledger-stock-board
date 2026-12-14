@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--from-saved", action="store_true", help="direction or size: re-score the saved predictions (no refits), e.g. to add calibration, the sniper check or the context-only layout")
     a = ap.parse_args(argv)
@@ -90,6 +90,10 @@ def main(argv: list[str]) -> int:
         feats = PM.feature_columns(j, cfg["paper_desk"]["models"])
         res = LJ.check(base, j, feats, cfg)
         print(res)
+        return 0
+    if a.task == "fixture":
+        from crowd_data import league_fixture as LF
+        print(LF.run(root, cfg))
         return 0
     if a.task == "calendar":
         from crowd_data import league_calendar as LC

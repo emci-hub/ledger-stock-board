@@ -111,7 +111,7 @@ def doors(moves: pd.Series, min_n: int) -> dict:
             "bad": {"move": round(float(dn.mean()), 2) if len(dn) else None, "p": round(len(dn) / len(m), 3), "n": int(len(dn))}, "abs_mean": round(float(m.abs().mean()), 2)}
 
 
-def implied_move(root: Path, cfg: dict, ticker: str, event_day: pd.Timestamp, read_options) -> dict | None:
+def implied_move(root: Path, cfg: dict, ticker: str, event_day: pd.Timestamp, read_options, asof: pd.Timestamp | None = None) -> dict | None:
     """Nearest expiry on or after the event, ATM straddle mid / spot, from the newest stored quote date. Includes non-event days; as-of date shown."""
     try:
         o = read_options(root / "store", ticker, cfg, years=[event_day.year, event_day.year - 1])
@@ -119,6 +119,10 @@ def implied_move(root: Path, cfg: dict, ticker: str, event_day: pd.Timestamp, re
         return None
     if o is None or o.empty:
         return None
+    if asof is not None:
+        o = o[pd.to_datetime(o["date"]) <= asof]                 # data freeze: no quote dated after the as-of day can be read
+        if o.empty:
+            return None
     last = pd.to_datetime(o["date"]).max()
     d = o[pd.to_datetime(o["date"]) == last]
     exp = sorted(e for e in pd.to_datetime(d["expiry"]).unique() if pd.Timestamp(e) >= event_day)

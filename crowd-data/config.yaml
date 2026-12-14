@@ -1552,3 +1552,11 @@ league:                            # step 1 of linking the engines (emci 2026-12
         - {tickers: [NVDA], date: "2026-12-14", timing: intraday, sign: -1, type: senators, label: "Warren letter on export-license revocation", scope: own}
         - {tickers: [NVDA], date: "2026-12-15", timing: unknown, sign: -1, type: lockup, label: "Anthropic lock-up expiry (via the ANT investor link)", scope: linked}
         - {tickers: [NVDA], date: "2026-12-17", timing: unknown, sign: 0, type: hearing, label: "Lutnick hearing Thursday", scope: own}
+    fixture:                        # Amendment 9 (frozen 2026-12-14). Manual event from emci's desk notes, not source-verified.
+      ticker: NVDA
+      asof: "2026-12-09"
+      event: {date: "2026-12-10", timing: intraday, type: hearing, label: "Jensen Huang House Intelligence Committee appearance"}
+      freeze_cutoff_et: "16:00"
+      reliability_buckets: [0.0, 0.4, 0.5, 0.6, 0.7, 1.0]
+      min_n_backtest: 30
+

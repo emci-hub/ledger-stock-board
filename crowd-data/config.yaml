@@ -1512,4 +1512,11 @@ league:                            # step 1 of linking the engines (emci 2026-12
       min_lift: 1.5
       bootstrap_reps: 2000
       alpha_rows: 8                 # pooled row + 7 signed types
+    pillars:                        # structure audit Q7/Q8 (emci 2026-12-14). Candidates named by emci; the ranking is measured, the list is not trusted.
+      named: [NVDA, ORCL, META, TSLA, MSFT, AVGO, ANT]
+      start: "2022-11-30"
+      big_x: 2.0                    # a pillar big day = |abnormal move| >= 2x its own normal (same rule as graph.move_days)
+      min_days: 8                   # a pillar-to-name weight needs 8+ big days
+      top_k: 7
+      drag_top: 5
 

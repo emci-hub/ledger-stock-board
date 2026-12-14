@@ -67,8 +67,9 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll"], default="all")
     ap.add_argument("--table")
+    ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
     ap.add_argument("--headline")
     ap.add_argument("--ticker")
     ap.add_argument("--source", default="")
@@ -98,6 +99,13 @@ def main(argv: list[str]) -> int:
     if a.task == "tiers":
         from crowd_data import league_tiers as LTI
         print(LTI.run(root, cfg))
+        return 0
+    if a.task == "live-poll":
+        import driver_lab as DL
+        from crowd_data import league_live as LV, talk_sources as TS
+        get, F = DL._finnhub_get(cfg)
+        res = LV.poll(root, cfg, get, TS.Limiter(F["per_minute"]), force=a.force)
+        print(LV.report_md(res))
         return 0
     if a.task == "sample":
         from crowd_data import league_tiers as LTI

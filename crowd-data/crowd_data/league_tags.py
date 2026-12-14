@@ -15,7 +15,21 @@ def settings(cfg: dict) -> dict:
 
 
 def compile_rules(cfg: dict) -> dict:
-    return {k: (int(v["sign"]), [re.compile(p) for p in v["patterns"]]) for k, v in settings(cfg)["keywords"].items()}
+    kw = dict(settings(cfg)["keywords"])
+    if settings(cfg).get("live", {}).get("extra_types"):          # dial: deal / results types so real good news gets a stamp
+        kw.update(settings(cfg).get("keywords_extra", {}))
+    return {k: (int(v["sign"]), [re.compile(p) for p in v["patterns"]]) for k, v in kw.items()}
+
+
+def cap_types(types: dict, cfg: dict) -> dict:
+    """Dial `live.cap_one_dose`: one headline carries ONE dose. Same-sign types keep the first (config order); opposite signs keep none (mixed); only binary keeps the binary type."""
+    if not settings(cfg).get("live", {}).get("cap_one_dose") or len(types) <= 1:
+        return types
+    signs = {v for v in types.values() if v != 0}
+    if len(signs) > 1:
+        return types                                                    # mixed: all kept, the stamp says mixed and the dose is 0
+    nz = [(k, v) for k, v in types.items() if v != 0]
+    return dict(nz[:1]) if nz else dict(list(types.items())[:1])
 
 
 def tag_headline(text, rules: dict) -> list[str]:
@@ -62,6 +76,10 @@ def tag_news(news: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
         if b is None:
             continue
         types = tag_headline(r.headline, rules)
+        if types and settings(cfg).get("live", {}).get("cap_one_dose"):
+            capped = cap_types({k: rules[k][0] for k in types}, cfg)
+            sg = {v for v in capped.values() if v != 0}
+            types = [] if len(sg) > 1 else list(capped)                       # mixed headline: no dose row
         if not types:
             continue
         d0 = effective_day(r.time, b.index, cfg)

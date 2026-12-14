@@ -1560,6 +1560,21 @@ league:                            # step 1 of linking the engines (emci 2026-12
       freeze_cutoff_et: "16:00"
       reliability_buckets: [0.0, 0.4, 0.5, 0.6, 0.7, 1.0]
       min_n_backtest: 30
+    live:                           # Amendment 13 (emci 2026-12-14 "go, dial off until I check"): live news poll, deal/results types, one dose per headline
+      enabled: false                # DIAL (off): the poll does nothing while false
+      extra_types: false            # DIAL (off): adds `keywords_extra` (contract wins, acquisitions, results beat/miss) to the keyword types
+      cap_one_dose: false           # DIAL (off): a headline carries one dose (same-sign types keep one; opposite signs = mixed, no dose)
+      timeline_update: true         # refresh the morning read / timeline file in the same poll cycle when new headlines arrived
+      poll_minutes: 5               # how often the scheduled task asks (the task, not this poll, owns the cadence)
+      hours_et: ["09:25", "16:30"]  # weekdays only, New York time
+      lock_minutes: 10              # a poll still running blocks the next one for this long
+      backfill_days: 2              # first ask for a ticker with no stored headlines
+      out_dir: store/talk/live      # classified.parquet (tier, types, stamp, dose per headline), linked_dose.parquet, poll_log.jsonl
+    keywords_extra:                 # only read when live.extra_types is true. acquisition is binary (target up, buyer unclear) so it stamps WAIT, never a forced sign
+      contract_win:   {sign: 1,  patterns: ["(signs|wins|awarded|lands|secures|inks) .{0,40}(deal|contract|order|agreement|lease|pact)", "(multi-?year|multibillion|billion).{0,20}(deal|contract|order)"]}
+      acquisition:    {sign: 0,  patterns: ["\\b(to acquire|acquires|acquired|agrees to (buy|acquire)|takeover bid|merger)\\b"]}
+      results_beat:   {sign: 1,  patterns: ["(beats?|tops?|exceeds?) .{0,20}(estimates|expectations|forecasts)", "better-than-expected", "record (revenue|sales|quarter|results|earnings)", "earnings beat", "(raises|lifts) .{0,15}(outlook|forecast)"]}
+      results_miss:   {sign: -1, patterns: ["(misses|missed|falls short|lags) .{0,20}(estimates|expectations|forecasts)", "worse-than-expected", "earnings miss", "(slashes|lowers|cuts) .{0,15}(outlook|forecast)"]}
     tiers:                          # Amendment 10 (frozen 2026-12-14): real / reported / rumor. Rules by keyword + outlet, $0. apply = dial.
       shadow: false                 # display only: the timeline shows each events tier and the dose weight it would get; no number changes
       apply: true                   # ON (emci 2026-12-14 "tiers on, with fixes"): tag dose x trust knob / 10 of the headline tier; hype/rumor = flag, no dose

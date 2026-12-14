@@ -141,6 +141,8 @@ def run(root: Path, cfg: dict) -> dict:
     pillars = [p for p in S["named"] if p in abn]
     layers = layer_map(root, cfg)
     wts = pair_weights(abn, smh, pillars, cfg, layers)
+    (root / cfg["league"]["out_dir"]).mkdir(parents=True, exist_ok=True)
+    wts.to_parquet(root / cfg["league"]["out_dir"] / "pillar_weights.parquet", index=False)     # the live poll reads these to dose linked names
     bars = {t: b for t in abn.columns if (b := AU.LA._bars(root, t)) is not None}
     manual = manual_anchor_rows(cfg, bars)
     tn = tonight_table(wts, manual, S["tonight_names"])

@@ -103,3 +103,9 @@ Finding first (code reading): the app does NOT filter rumor from real today. Sto
 - Announced deals and reported results are tier 1 (`real_event_patterns`), unless unnamed-source or hedge wording ("in talks", "eyes", "weighs", "plans to").
 - `timeline.door_shrink` true with k = 0.0 (fit on the first 60% of earnings days): door percentages read 50/50, move sizes stay as counted.
 - `league_run.py --task sources`: near-duplicate cross-outlet share and how many tier calls rest on the outlet name alone. Assessment only; no source changes.
+
+### Amendment 13 (2026-12-14, emci go, all dials default off): live news poll
+- `league_run.py --task live-poll` (dial `league.anchor.live.enabled`): every cycle asks Finnhub only for recent company news (from the newest stored date to today; no year re-download; same url = same story, never reprocessed), classifies each NEW headline by keyword rules (tier, type tags, stamp good / bad / mixed / wait / untagged, dose = base dose x trust knob / 10, hype/rumor = flag only), stores the result with the record (`store/talk/live/classified.parquet`), doses the pillar-linked names from the saved pillar weights (`linked_dose.parquet`), and refreshes the timeline in the same cycle. Cadence 5 minutes, weekdays 09:25-16:30 ET, via an optional scheduled task (`setup_live_news_schedule.ps1`, not registered by the code). Finnhub use: about one call per ticker per cycle at 30 a minute (free limit 60).
+- Dial `live.extra_types`: contract wins and results beat/miss are signed types; acquisitions are binary (WAIT, never a forced sign).
+- Dial `live.cap_one_dose`: one headline carries one dose (same-sign types keep the first; opposite signs = mixed, no dose). Applies to the batch tags too.
+- Every poll cycle is timed (fetch / classify / link / timeline) in `poll_log.jsonl` and `age_minutes` (publication to receipt) is stored per headline. Finnhub's own delay is not measured by us.

@@ -28,8 +28,16 @@ def atm_iv(ledger, ticker: str, day: str, S: dict):
     return float(near["iv"].mean())
 
 
+def fresh_rows(cells: pd.DataFrame, day: str, cfg: dict) -> pd.DataFrame:
+    """Per name: a ticker whose newest cells row is older than max_cells_age_days is left out (some names lag the others)."""
+    age = (pd.Timestamp(day) - pd.to_datetime(cells["date"]).dt.normalize()).dt.days
+    return cells[age <= cfg["paper_desk"]["day"]["max_cells_age_days"]]
+
+
 def rows_for_model(cells: pd.DataFrame, model, ledger, day: str, cfg: dict) -> pd.DataFrame:
     S, D = PT.T(cfg), cfg["paper_desk"]["day"]
+    if "date" in cells:
+        cells = fresh_rows(cells, day, cfg).reset_index(drop=True)
     out = []
     p = model.predict(cells) if len(cells) else []
     for t, pu, mv in zip(cells["ticker"], p, cells.get(D["expected_move_column"], pd.Series([None] * len(cells)))):

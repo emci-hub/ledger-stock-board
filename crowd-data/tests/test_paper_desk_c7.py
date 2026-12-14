@@ -115,3 +115,8 @@ def test_stale_cells_never_drive_a_trade(tmp_path, monkeypatch):
     res = PD.run_day(L, CFG, old, models, lambda t: (100.0, _chain()), now, sleep=lambda s: None)
     assert res["stale_cells"] is True and L.count("paper_trades") == 0
     assert PD.cells_stale(pd.DataFrame(columns=["ticker"]), now, CFG)
+
+
+def test_a_lagging_name_is_left_out_while_fresh_names_still_trade():
+    cells = pd.DataFrame([dict(ticker="NVDA", date=pd.Timestamp("2026-12-11")), dict(ticker="AMD", date=pd.Timestamp("2026-11-01"))])
+    assert list(PD.fresh_rows(cells, "2026-12-14", CFG)["ticker"]) == ["NVDA"]

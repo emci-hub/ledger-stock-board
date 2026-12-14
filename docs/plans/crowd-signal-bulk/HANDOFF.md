@@ -22,6 +22,6 @@
 
 ## Update 2026-12-13 (late): finishing round
 - emci said yes to scheduling the daily PC run and asked for the best time. **Time: weekdays 8:15 AM PC time (Calgary).** Reason: Yahoo options are 15-minute delayed OPRA (Yahoo help page), so an 8:15 AM MT run (10:15 ET) sees quotes from about 10:00 ET, after the opening spreads settle and with overnight open interest in (the open-interest timing is common practice, not verified on a page). Decisions use the previous evening's cells; entry quotes are this morning's, so nothing after the decision leaks in.
-- Added: `crowd_data/paper_export.py` (driver_lab `pilot` now writes the day-cell table + today's cells when `timeline_model.cells.enabled` is true in config.local.yaml), stale-cells guard (`max_cells_age_days`), `paper_desk_daily.ps1` (snapshot -> export -> trade -> optional push, Desktop note on failure), `setup_paper_desk_schedule.ps1` (admin, hidden S4U task, time from config).
-- Order inside the task: snapshot FIRST, then the slow export, then trading.
+- Added: `crowd_data/paper_export.py` (driver_lab `event-objects` (the evening filings run) now writes the day-cell table + today's cells when `timeline_model.cells.enabled` is true in config.local.yaml), stale-cells guard (`max_cells_age_days`), `paper_desk_daily.ps1` (snapshot -> export -> trade -> optional push, Desktop note on failure), `setup_paper_desk_schedule.ps1` (admin, hidden S4U task, time from config).
+- Order inside the task: snapshot FIRST, then trading only (the evening filings run already exports the cells).
 - Registering the task needs an ADMIN PowerShell; see the report for the one command.

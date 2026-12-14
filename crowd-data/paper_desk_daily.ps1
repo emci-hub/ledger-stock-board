@@ -1,9 +1,10 @@
 # Crowd Signal paper desk daily run (paper only, never real money). Hidden weekday task; silent when all is well, a Desktop note on error.
 #   powershell -ExecutionPolicy Bypass -File crowd-data\paper_desk_daily.ps1            (snapshot, export cells, trade, no push)
 #   powershell -ExecutionPolicy Bypass -File crowd-data\paper_desk_daily.ps1 -Push      (also send the card + scoreboard to /signals)
-# Order matters: the option snapshot goes FIRST (entry quotes are this morning's), then the day-cell export (slow, uses the
-# previous evening's data), then the trade step. Needs user variables CROWD_DATA_ROOT and (for -Push) CROWD_SIGNAL_SYNC_TOKEN, and in
-# config.local.yaml: driver_lab.timeline_model.cells.enabled: true (the export rides on that existing run).
+# The day-cell table is exported by the evening filings run (driver_lab.py event-objects, in daily_reader.ps1) when
+# driver_lab.timeline_model.cells.enabled is true in config.local.yaml; this task only reads it. If that file is older than
+# paper_desk.day.max_cells_age_days the trade step trades nothing (stale = no trade). Order: snapshot first, then trade.
+# Needs user variables CROWD_DATA_ROOT and (for -Push) CROWD_SIGNAL_SYNC_TOKEN.
 param([switch]$Push, [string]$Python = "python", [string]$AlertFile = "CROWD SIGNAL - paper desk FAILED.txt")
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -32,7 +33,6 @@ try {
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
     $log = Join-Path $logDir "paperdesk_$day.log"
     Step "option chain snapshot (Yahoo, free, 2 s between stocks)" @($Python, "crowd-data\snapshot_chain.py")
-    Step "day-cell export (existing run, no download)" @($Python, "crowd-data\driver_lab.py", "pilot")
     if ($Push) { Step "paper desk: settle, trade, govern, push" @($Python, "crowd-data\paper_desk_day.py", "--push") }
     else { Step "paper desk: settle, trade, govern" @($Python, "crowd-data\paper_desk_day.py") }
     "== done $day" | Tee-Object -FilePath $log -Append

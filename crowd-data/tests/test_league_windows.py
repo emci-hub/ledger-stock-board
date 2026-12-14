@@ -75,3 +75,16 @@ def test_morning_drops_wrong_company():
     al = {"CSCO": {"cisco"}}
     assert LV.relevance("CSCO", "Cisco guides EPS above estimate", al)
     assert not LV.relevance("CSCO", "AMD results beat estimates", al)
+
+
+def test_types_study_runs_with_filter(tmp_path):
+    from crowd_data import league_types as LY
+    import pathlib
+    root = tmp_path
+    d = root / "store" / "talk" / "finnhub_news"
+    d.mkdir(parents=True)
+    pd.DataFrame({"ticker": ["MU", "CSCO", "NVDA"], "time": pd.to_datetime(["2026-12-01"] * 3, utc=True), "headline": ["Micron beats estimates", "AMD results beat estimates", "Nvidia stock market today"], "source": ["Reuters"] * 3, "url": [""] * 3}).to_parquet(d / "a.parquet")
+    c = load_config()
+    r = LY.study(root, c, 5)
+    assert abs(sum(r["arms"]["same + wrong-company filter"].values()) - 1.0) < 1e-6
+    assert any(x["tier"].startswith("stamp:") for x in r["sample"])

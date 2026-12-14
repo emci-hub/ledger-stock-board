@@ -66,6 +66,12 @@ def study(root: Path, cfg: dict, n_per_tier: int = 100, seed: int = 7) -> dict:
         pick = g.iloc[rng.choice(len(g), size=min(n_per_tier, len(g)), replace=False)]
         for r in pick.itertuples():
             samp.append({"tier": t, "ticker": r.ticker, "stamp": last.loc[r.Index], "source": getattr(r, "source", ""), "headline": str(r.headline)[:160]})
+    for st in ("good", "bad", "mixed", "wait"):                       # precision check: sample drawn BY STAMP (after the wrong-company filter), so every real stamp is judged
+        g = news[last == st]
+        if len(g):
+            pick = g.iloc[rng.choice(len(g), size=min(n_per_tier, len(g)), replace=False)]
+            for r in pick.itertuples():
+                samp.append({"tier": f"stamp:{st}", "ticker": r.ticker, "stamp": st, "source": getattr(r, "source", ""), "headline": str(r.headline)[:160], "tier_of": r.tier})
     return {"n": int(len(news)), "arms": res, "by_tier_after": by_tier, "top_words_left": words.most_common(40), "top_pairs_left": grams.most_common(40), "sample": samp}
 
 

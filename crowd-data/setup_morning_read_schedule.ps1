@@ -1,7 +1,8 @@
 # Morning read + grade schedule, weekdays, hidden. Run ONCE from PowerShell (admin only if the plain run is refused):
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_morning_read_schedule.ps1            (install / update)
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_morning_read_schedule.ps1 -Uninstall
-# Times are PC local (Calgary = New York minus 2 h): read at 07:15 = 09:15 ET, 15 minutes before the bell; grade at 18:30 = 20:30 ET, after the 18:00 daily price run.
+# Times are PC local. This PC runs UTC-6 and New York is UTC-5 in winter, so read at 07:15 = 08:15 ET (75 minutes before the 9:30 bell); grade at 18:30 = 19:30 ET, after the 18:00 daily price run.
+# Needs admin PowerShell on this PC. Pass -Venv <folder of the venv that has the packages> (the crowd-work .venv-crowd on this PC).
 param([string]$Venv = "", [string]$ReadAt = "07:15AM", [string]$GradeAt = "06:30PM", [switch]$Uninstall)
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
@@ -11,6 +12,7 @@ if ($Uninstall) {
     exit 0
 }
 if (-not $Venv) { $Venv = Join-Path $repo ".venv-crowd" }
+if (-not (Test-Path (Join-Path $Venv "Scripts\python.exe"))) { $alt = Join-Path (Split-Path -Parent $repo) "crowd-work\.venv-crowd"; if (Test-Path (Join-Path $alt "Scripts\python.exe")) { $Venv = $alt } }
 $python = Join-Path $Venv "Scripts\python.exe"
 if (-not (Test-Path $python)) { Write-Host "Python not found at $python (use -Venv)." -ForegroundColor Red; exit 1 }
 $runner = Join-Path $PSScriptRoot "morning_read.ps1"

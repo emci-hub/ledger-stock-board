@@ -33,8 +33,12 @@ try {
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
     $log = Join-Path $logDir "paperdesk_$day.log"
     Step "option chain snapshot (Yahoo, free, 2 s between stocks)" @($Python, "crowd-data\snapshot_chain.py")
-    if ($Push) { Step "paper desk: settle, trade, govern, push" @($Python, "crowd-data\paper_desk_day.py", "--push") }
-    else { Step "paper desk: settle, trade, govern" @($Python, "crowd-data\paper_desk_day.py") }
+    Step "paper desk: settle, trade, govern" @($Python, "crowd-data\paper_desk_day.py")
+    if ($Push) {
+        # A push that fails (for example the site is not updated yet) must not fail the run: the ledger already has the day.
+        try { Step "push card + scoreboard to /signals" @($Python, "crowd-data\push_paper_desk.py") }
+        catch { "   push skipped: $($_.Exception.Message) (trades are safe in the ledger)" | Tee-Object -FilePath $log -Append }
+    }
     "== done $day" | Tee-Object -FilePath $log -Append
     if (Test-Path $alert) { Remove-Item $alert -Force }
     exit 0

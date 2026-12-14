@@ -15,7 +15,7 @@ def settings(cfg: dict) -> dict:
 def compile_rules(cfg: dict) -> dict:
     S = settings(cfg)
     c = lambda k: [re.compile(p, re.I) for p in S[k]]
-    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"), "scheduled": c("scheduled_patterns"),
+    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"), "scheduled": c("scheduled_patterns"), "unnamed": c("unnamed_source_patterns"), "notconf": c("not_confirmation_patterns"),
             "primary": [x.lower() for x in S["primary_sources"]], "reputable": [x.lower() for x in S["reputable_sources"]], "social": [x.lower() for x in S["social_sources"]]}
 
 
@@ -40,9 +40,9 @@ def tier_of(headline, source, url, R: dict) -> tuple[str, str]:
     sc = source_class(source, url, R)
     if sc == "primary":
         return "1", "primary source"
-    if any(p.search(h) for p in R["scheduled"]):
+    if any(p.search(h) for p in R["scheduled"]) and not any(p.search(h) for p in R["unnamed"]):
         return "1", "scheduled event (date/paper beats soft wording)"
-    conf = any(p.search(h) for p in R["confirm"])
+    conf = any(p.search(h) for p in R["confirm"]) and not any(p.search(h) for p in R["notconf"])
     rum = any(p.search(h) for p in R["rumor"])
     paper = any(p.search(h) for p in R["datepaper"])
     if conf and not (rum and not paper):

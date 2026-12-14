@@ -54,3 +54,12 @@ def test_letter_is_paper_and_shadow_weights_do_not_change_numbers():
     assert t("Warren letter on export-license revocation", "") == "1" or t("Sen. Warren letter to Commerce on export licenses", "") == "1"
     assert TI.dose_weight("3", CFG) == 1.0                                                    # dial off: unchanged
     assert TI.shadow_weight("3", CFG) == 0.0 and TI.shadow_weight("2", CFG) == 0.5 and TI.shadow_weight("1", CFG) == 1.0
+
+
+def test_review_fixes_reportedly_may_unnamed_scheduled_opinion_and_year():
+    assert t("Nvidia reportedly in deal to buy startup", "Reuters") == "3"
+    assert t("Nvidia may cut orders", "Reuters") == "3"
+    assert t("Nvidia reports earnings on May 20", "Reuters") == "1"                           # month May is not the word may
+    assert t("Nvidia earnings date could move, sources say", "Reuters") == "3"                # scheduled but rests on unnamed sources
+    assert t("CIBC Initiates Coverage On Talen Energy, Announces Price Target of $499", "Benzinga") != "1"
+    assert t("Quantum Computing Is Eyeing a 2028 Breakthrough, 2 ETFs Could Capture It", "Benzinga") == "3"   # a year is not a date

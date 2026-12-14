@@ -1436,7 +1436,7 @@ paper_desk:
     task_name: "Crowd Signal paper desk"
 
 league:                            # step 1 of linking the engines (emci 2026-12-14): walk-forward league table. MEASUREMENT ONLY, changes no live number.
-  enabled: false                   # dial, default off. league_run.py refuses until emci flips it in config.local.yaml
+  enabled: true                    # ON (emci 2026-12-14: no off-switches). Measurement only; still paper, no trade call
   label: y                         # forward 5-session abnormal move from the day-cell table
   horizon: 5                       # sessions y looks ahead; a row is trainable for session d only if its date <= d minus this many sessions
   start: "2026-01-02"              # first test session (this year); end = newest row with a known y
@@ -1545,7 +1545,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       window_sessions: 5
       lean_threshold: 0.6           # Amendment 8: a lean is stated only when >= 60% of past cases sit on one side; both doors are always shown
       door_shrink: {apply: true, k: 0.0}   # dial: stated door chance = 0.5 + k * (counted share - 0.5). k comes from the earnings-day calibration report (fit on the first 60%, checked on the last 40%)
-      linked_events: {enabled: false, skip_info_kinds: [market_recap, analyst_move]}   # DIAL (off, Amendment 14): a pillar's own headline also lands on each linked name's timeline as a size flag (direction 50/50, no sign carried)
+      linked_events: {enabled: true, skip_info_kinds: [market_recap, analyst_move]}   # DIAL (off, Amendment 14): a pillar's own headline also lands on each linked name's timeline as a size flag (direction 50/50, no sign carried)
       stack_factor: 0.56            # same-direction stacking is sub-additive (step 0 measured ratio)
       max_binary_in_stack: 4
       bottom_third: 0.3333
@@ -1562,16 +1562,16 @@ league:                            # step 1 of linking the engines (emci 2026-12
       reliability_buckets: [0.0, 0.4, 0.5, 0.6, 0.7, 1.0]
       min_n_backtest: 30
     live:                           # Amendment 13 (emci 2026-12-14 "go, dial off until I check"): live news poll, deal/results types, one dose per headline
-      enabled: false                # DIAL (off): the poll does nothing while false
-      extra_types: false            # DIAL (off): adds `keywords_extra` (contract wins, acquisitions, results beat/miss) to the keyword types
-      cap_one_dose: false           # DIAL (off): a headline carries one dose (same-sign types keep one; opposite signs = mixed, no dose)
+      enabled: true                 # ON (emci 2026-12-14: no off-switches, graded live): the poll runs when the scheduled task asks
+      extra_types: true             # ON: adds `keywords_extra` (contract wins, acquisitions, results beat/miss) to the keyword types
+      cap_one_dose: true            # ON: a headline carries one dose (same-sign types keep one; opposite signs = mixed, no dose)
       timeline_update: true         # refresh the morning read / timeline file in the same poll cycle when new headlines arrived
       poll_minutes: 5               # how often the scheduled task asks (the task, not this poll, owns the cadence)
       hours_et: ["09:25", "16:30"]  # weekdays only, New York time
       lock_minutes: 10              # a poll still running blocks the next one for this long
       backfill_days: 2              # first ask for a ticker with no stored headlines
-      info_types: false             # DIAL (off): unsigned material headlines (analyst moves, offerings, exec changes, recaps...) get the stamp `info` instead of `untagged`; no dose, no wait flag
-      relevance: false              # DIAL (off): a headline that never names the company (or its ticker) gets no dose and the stamp off_topic (Finnhub tags articles to every company they mention)
+      info_types: true              # ON: unsigned material headlines (analyst moves, offerings, exec changes, recaps...) get the stamp `info` instead of `untagged`; no dose, no wait flag
+      relevance: true               # ON: a headline that never names the company (or its ticker) gets no dose and the stamp off_topic (Finnhub tags articles to every company they mention)
       alias_min_chars: 4            # an auto name word shorter than this is not used alone (explicit aliases below cover those)
       word_tickers: [ON, AI, BE, NOW, NET, APP, IT, ALL, ARE, FOR, CAN, SO, LOW, WELL, FLEX, PATH, GEN, CORE, ONE, TRUE, NEXT, OPEN, ARM, FIVE, CAR, KEY, FAST, BIG, TECH, AMP]   # tickers that are ordinary English words
       aliases: {ON: ["on semiconductor", onsemi], NOW: [servicenow], NET: [cloudflare], APP: [applovin], BE: ["bloom energy"], AI: ["c3.ai", "c3 ai"], GOOGL: [google, alphabet], GOOG: [google, alphabet], META: [meta, facebook, instagram], AMD: [amd, advanced micro], AVGO: [broadcom], TSM: [tsmc, taiwan semiconductor], MU: [micron], MSFT: [microsoft, azure], AMZN: [amazon, aws], ORCL: [oracle], NVDA: [nvidia], TSLA: [tesla]}
@@ -1613,7 +1613,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       results_beat:   {sign: 1,  patterns: ["(beats?|tops?|exceeds?) .{0,20}(estimates|expectations|forecasts)", "better-than-expected", "record (revenue|sales|quarter|results|earnings)", "earnings beat", "(raises|lifts) .{0,15}(outlook|forecast)"]}
       results_miss:   {sign: -1, patterns: ["(misses|missed|falls short|lags) .{0,20}(estimates|expectations|forecasts)", "worse-than-expected", "earnings miss", "(slashes|lowers|cuts) .{0,15}(outlook|forecast)"]}
     windows:                        # Amendment 14 (frozen 2026-12-14): display-only size flags + state line; no call/put language
-      enabled: false                # DIAL (off): state line + window flags in the morning read
+      enabled: true                 # ON: state line + window flags in the morning read
       iv_cheap_max: 0.30            # IV percentile at or below = cheap
       iv_rich_min: 0.70             # at or above = rich
       big_stack: 0.8                # |stacked dose| at or above flags a big-day expectation
@@ -1625,7 +1625,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       apply: true                   # ON (emci 2026-12-14 "tiers on, with fixes"): tag dose x trust knob / 10 of the headline tier; hype/rumor = flag, no dose
       trust: {real: 10, reported: 5, rumor: 0, untiered: 5}   # emci 2026-12-14: start mid-trust at 5 (the 2.5-10 test was a near tie), adjust by calibration   # emci 2026-12-14: 0-10 trust knob per tier, dose weight = knob / 10. Untiered starts at the value `--task knob` supports on stored 2026 history, then adjusts by calibration (not set by hand after a result)
       knob: {grid: [0, 2.5, 5, 10], train_end: "2026-07-01", min_days: 200}   # walk-forward test of the untiered knob: pick on days before train_end, score after
-      dedup: {apply: false, key_chars: 60}   # collapse near-identical headlines (same ticker, same day, same first key_chars letters/digits) before dosing
+      dedup: {apply: true, key_chars: 60}   # collapse near-identical headlines (same ticker, same day, same first key_chars letters/digits) before dosing
       primary_sources: [sec, edgar, business wire, businesswire, pr newswire, prnewswire, globenewswire, globe newswire, accesswire, nasdaq, nyse, federal reserve, whitehouse, white house, congress, house.gov, senate.gov, company press release]
       reputable_sources: [reuters, bloomberg, wall street journal, wsj, financial times, ft.com, cnbc, barron, new york times, nytimes, associated press, ap news, the information, washington post, marketwatch, investopedia, the verge, axios, politico, benzinga, yahoo]
       social_sources: [reddit, stocktwits, twitter, x.com, tiktok, youtube, telegram, discord, facebook, seeking alpha, seekingalpha, motley fool, fool.com, zerohedge, insider monkey, investorplace]

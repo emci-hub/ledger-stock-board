@@ -19,6 +19,14 @@ def _on():
     return c
 
 
+def _off():
+    """The pre-Amendment-13 behaviour, kept only so the tests can prove what the types add (nothing in the app ships off)."""
+    c = copy.deepcopy(CFG)
+    L = c["league"]["anchor"]["live"]
+    L["enabled"] = L["extra_types"] = L["cap_one_dose"] = L["info_types"] = L["relevance"] = False
+    return c
+
+
 def _cls(c, h, src="Reuters"):
     return LV.classify("NVDA", h, src, "u", pd.Timestamp("2026-12-14 17:00", tz="UTC"), c, TI.compile_rules(c), LT.compile_rules(c))
 
@@ -33,7 +41,7 @@ def test_one_dose_per_headline_and_new_types_stamp_good_news():
     r = _cls(c, "Alphabet reportedly targets $25B debt offering, record revenue seen", "Yahoo")
     assert r["tier"] == "3" and r["dose"] == 0.0                                                    # hype / rumor: stamp may exist, dose is zero
     assert _cls(c, "Nvidia moves in afternoon trading")["stamp"] == "untagged"
-    off = _cls(copy.deepcopy(CFG), "Verizon signs $1 billion dark-fiber deal for Google data centers: Reuters")
+    off = _cls(_off(), "Verizon signs $1 billion dark-fiber deal for Google data centers: Reuters")
     assert off["stamp"] == "untagged"                                                               # dials off: nothing new
 
 
@@ -76,7 +84,7 @@ def test_poll_is_incremental_stores_classification_and_doses_linked_names(tmp_pa
 def test_poll_respects_dial_hours_and_lock(tmp_path):
     class Lim:
         def wait(self): pass
-    assert "dial" in LV.poll(tmp_path, CFG, None, Lim(), now=pd.Timestamp("2026-12-14 16:00", tz="UTC"))["skipped"]
+    assert "dial" in LV.poll(tmp_path, _off(), None, Lim(), now=pd.Timestamp("2026-12-14 16:00", tz="UTC"))["skipped"]
     c = _on()
     assert "market hours" in LV.poll(tmp_path, c, None, Lim(), now=pd.Timestamp("2026-12-13 16:00", tz="UTC"))["skipped"]       # Sunday
     (tmp_path / c["league"]["anchor"]["live"]["out_dir"]).mkdir(parents=True)
@@ -91,7 +99,7 @@ def test_batch_tags_obey_the_one_dose_cap():
     news = pd.DataFrame({"time": pd.Timestamp("2026-12-07 15:00", tz="UTC"), "ticker": "A", "source": "Reuters", "url": "",
                          "headline": ["Sen. Elizabeth Warren letter demands answers from Nvidia"]})
     assert len(LT.tag_news(news, {"A": b}, c)) == 1                              # senators + demand_letter -> one row
-    assert len(LT.tag_news(news, {"A": b}, copy.deepcopy(CFG))) == 2             # dial off: as before
+    assert len(LT.tag_news(news, {"A": b}, _off())) == 2             # dial off: as before
 
 
 def _world(tmp_path, tickers=("AAA", "BBB")):

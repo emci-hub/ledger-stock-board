@@ -30,7 +30,7 @@ def test_dose_weight_is_one_while_the_dial_is_off_and_tiered_when_on():
     assert TI.dose_weight("3", CFG) == 1.0 and TI.dose_weight("untiered", CFG) == 1.0         # off: nothing changes
     on = copy.deepcopy(CFG)
     on["league"]["anchor"]["tiers"]["apply"] = True
-    assert (TI.dose_weight("1", on), TI.dose_weight("2", on), TI.dose_weight("3", on), TI.dose_weight("untiered", on)) == (1.0, 0.5, 0.0, 0.5)
+    assert (TI.dose_weight("1", on), TI.dose_weight("2", on), TI.dose_weight("3", on), TI.dose_weight("untiered", on)) == (1.0, 0.5, 0.0, 1.0)
 
 
 def test_audit_counts_shares_examples_and_flags_unlisted_sources():
@@ -102,3 +102,13 @@ def test_knob_test_runs_walk_forward_and_prefers_the_weight_that_sees_big_days(t
     k = TI.knob_test(tmp_path, CFG)
     assert k.get("error") is None and list(k["table"]["untiered_knob"]) == CFG["league"]["anchor"]["tiers"]["knob"]["grid"]
     assert k["train_days"] > 0 and k["test_days"] > 0 and "table" in k and TI.knob_md(k).startswith("# Untiered trust knob")
+
+
+def test_eyeball_fixes_signs_recaps_own_results_and_listicles():
+    assert t("Are There Signs Cisco Stock Is Going To Swing Big?", "Yahoo") != "1"
+    assert t("Hut 8 signs $9.8 billion AI data center lease", "Yahoo") == "1"
+    assert t("Shares of semiconductor companies are trading higher as sentiment improves", "Benzinga") != "1"
+    assert t("TI reports first quarter 2026 financial results and shareholder returns", "Yahoo") == "1"
+    assert t("Will the Iran War Cause a Stock Market Crash? Nine Decades of History Weigh In.", "Yahoo") != "2"
+    assert t("Bitcoin pushes above $90,000 as traders eye change in pattern", "Yahoo") == "2"
+    assert TI.knobs(CFG)["untiered"] == 10                                                       # the knob test's pick on train days

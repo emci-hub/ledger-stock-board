@@ -16,7 +16,7 @@ def settings(cfg: dict) -> dict:
 def compile_rules(cfg: dict) -> dict:
     S = settings(cfg)
     c = lambda k: [re.compile(p, re.I) for p in S[k]]
-    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"), "scheduled": c("scheduled_patterns"), "unnamed": c("unnamed_source_patterns"), "notconf": c("not_confirmation_patterns"),
+    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"), "scheduled": c("scheduled_patterns"), "unnamed": c("unnamed_source_patterns"), "notconf": c("not_confirmation_patterns"), "notrep": c("not_reporting_patterns"),
             "primary": [x.lower() for x in S["primary_sources"]], "reputable": [x.lower() for x in S["reputable_sources"]], "social": [x.lower() for x in S["social_sources"]]}
 
 
@@ -52,7 +52,7 @@ def tier_of(headline, source, url, R: dict) -> tuple[str, str]:
         if sc == "reputable" and paper and rum:
             return "2", "reputable outlet, unnamed-source wording but a date/paper word"
         return "3", "rumor wording" if rum else "social / unvetted source"
-    if sc == "reputable" and any(p.search(h) for p in R["reporting"]):
+    if sc == "reputable" and any(p.search(h) for p in R["reporting"]) and not any(p.search(h) for p in R["notrep"]):
         return "2", "reputable outlet reporting"
     return "untiered", "no rule placed it" + ("" if sc != "unlisted" else " (source not in any list)")
 

@@ -1519,4 +1519,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       min_days: 8                   # a pillar-to-name weight needs 8+ big days
       top_k: 7
       drag_top: 5
+      manual_anchors:               # dated forward anchors typed by hand until a free earnings calendar is stored (labelled manual, never a stored fact)
+        - {ticker: ORCL, date: "2026-12-14", timing: after bell, sign: 0, note: "earnings tonight (emci 2026-12-14)"}
+      tonight_names: [ORCL, NVDA, AVGO, MRVL, MSFT]
 

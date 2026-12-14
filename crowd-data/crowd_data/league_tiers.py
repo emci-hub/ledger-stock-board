@@ -16,7 +16,7 @@ def settings(cfg: dict) -> dict:
 def compile_rules(cfg: dict) -> dict:
     S = settings(cfg)
     c = lambda k: [re.compile(p, re.I) for p in S[k]]
-    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"), "scheduled": c("scheduled_patterns"), "unnamed": c("unnamed_source_patterns"), "notconf": c("not_confirmation_patterns"), "notrep": c("not_reporting_patterns"), "realev": c("real_event_patterns"), "hedge": c("hedge_patterns"),
+    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"), "scheduled": c("scheduled_patterns"), "unnamed": c("unnamed_source_patterns"), "notconf": c("not_confirmation_patterns"), "notrep": c("not_reporting_patterns"), "realev": c("real_event_patterns"), "hedge": c("hedge_patterns"), "notreal": c("not_real_event_patterns"),
             "primary": [x.lower() for x in S["primary_sources"]], "reputable": [x.lower() for x in S["reputable_sources"]], "social": [x.lower() for x in S["social_sources"]]}
 
 
@@ -41,9 +41,9 @@ def tier_of(headline, source, url, R: dict) -> tuple[str, str]:
     sc = source_class(source, url, R)
     if sc == "primary":
         return "1", "primary source"
-    if any(p.search(h) for p in R["scheduled"]) and not any(p.search(h) for p in R["unnamed"]):
+    if any(p.search(h) for p in R["scheduled"]) and not any(p.search(h) for p in R["unnamed"]) and not any(p.search(h) for p in R["notreal"]):
         return "1", "scheduled event (date/paper beats soft wording)"
-    if any(p.search(h) for p in R["realev"]) and not any(p.search(h) for p in R["unnamed"]) and not any(p.search(h) for p in R["rumor"]) and not any(p.search(h) for p in R["hedge"]):
+    if any(p.search(h) for p in R["realev"]) and not any(p.search(h) for p in R["unnamed"]) and not any(p.search(h) for p in R["rumor"]) and not any(p.search(h) for p in R["hedge"]) and not any(p.search(h) for p in R["notreal"]):
         return "1", "announced deal or reported results"
     conf = any(p.search(h) for p in R["confirm"]) and not any(p.search(h) for p in R["notconf"])
     rum = any(p.search(h) for p in R["rumor"])
@@ -287,3 +287,69 @@ def run(root: Path, cfg: dict) -> str:
     out.mkdir(parents=True, exist_ok=True)
     (out / "league_report_tiers.md").write_text(md, encoding="utf-8")
     return md
+
+
+def sample(root: Path, cfg: dict, ticker: str, headline: str, source: str, time_iso: str, url: str = "") -> dict:
+    """Read-only audit: run ONE headline through every classification step with the stored rules and time each step. Writes nothing."""
+    import json
+    import time as _t
+    from . import league_tags as LT
+    out: dict = {"stages": []}
+
+    def stage(name, fn):
+        t0 = _t.perf_counter()
+        v = fn()
+        out["stages"].append({"step": name, "ms": round((_t.perf_counter() - t0) * 1000, 2), "result": v})
+        return v
+    rec = stage("receive (record exactly as stored)", lambda: {"ticker": ticker, "time": time_iso, "headline": headline, "source": source, "url": url})
+    ts = pd.Timestamp(time_iso)
+    ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+
+    def dup():
+        p = root / "store" / "talk" / "finnhub_news" / f"{ticker}.parquet"
+        if not p.exists():
+            return "no stored file for this ticker, cannot check"
+        old = pd.read_parquet(p)
+        d = pd.to_datetime(old["time"], utc=True).dt.strftime("%Y-%m-%d") == ts.strftime("%Y-%m-%d")
+        n = int(settings(cfg)["dedup"]["key_chars"])
+        hit = old[d & (old["headline"].map(lambda h: _norm(h, n)) == _norm(headline, n))]
+        return f"duplicate of {len(hit)} stored headline(s) the same day" if len(hit) else "new story"
+    stage("dedup (same ticker, same day, same opening text)", dup)
+    R = compile_rules(cfg)
+    tier, why = stage("tier sort", lambda: tier_of(headline, source, url, R))
+    w = knob_weight(tier, cfg) if settings(cfg).get("apply") else 1.0
+    rules = LT.compile_rules(cfg)
+    types = stage("keyword type tag", lambda: {k: rules[k][0] for k in LT.tag_headline(headline, rules)})
+    signs = {v for v in types.values() if v != 0}
+    state = "wait" if (not types or (types and not signs and True)) and not signs else ("mixed" if len(signs) > 1 else ("good" if signs == {1} else "bad"))
+    state = stage("good / bad / mixed / wait stamp", lambda: state if types else "untagged (no type matched)")
+    timing = stage("timing vs the bell", lambda: LT.timing_of(ts, cfg))
+    dose = round(float(cfg["league"]["anchor"]["news_tag_dose"]) * w, 3)
+    signed = {k: dose * v for k, v in types.items() if v != 0}
+    stage("dose to the stock (base dose x trust knob / 10)", lambda: {"tier": tier, "trust_weight": w, "dose_size": dose, "signed_by_type": signed, "note": "hype/rumor = flag only, no dose" if w == 0 else ""})
+    sp = root / "reports" / "league_structure.json"
+
+    def linked():
+        if not sp.exists():
+            return "no saved structure file (run --task morning first)"
+        d = json.loads(sp.read_text(encoding="utf-8"))
+        pr = [p for p in d.get("pillars", []) if p.get("ticker") == ticker]
+        return pr[0] if pr else f"{ticker} is not a named pillar, so no propagation to linked names"
+    stage("dose to pillar-linked names (saved pillar weights)", linked)
+
+    def hist():
+        if not sp.exists():
+            return "no saved structure file"
+        th = json.loads(sp.read_text(encoding="utf-8")).get("timeline", {}).get("type_history", {})
+        return {k: th.get(k) for k in types} or "no type, no history"
+    stage("both-doors / averages from headline-type history", hist)
+    out["total_ms"] = round(sum(s["ms"] for s in out["stages"]), 2)
+    out["record"] = rec
+    return out
+
+
+def sample_md(s: dict) -> str:
+    L = [f"# One headline through every step (read-only, $0). Total {s['total_ms']} ms", ""]
+    for st in s["stages"]:
+        L.append(f"- **{st['step']}** ({st['ms']} ms): {st['result']}")
+    return "\n".join(L) + "\n"

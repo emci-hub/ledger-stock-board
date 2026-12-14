@@ -157,7 +157,7 @@ def report_md(fx: dict, bt: dict, frozen: dict) -> str:
          f"- Brier before {bt['shrink']['brier_before_all']} -> after {bt['shrink']['brier_after_all']} (coin 0.25); in-sample, one parameter",
          f"- Holdout (last 40% by date, n={bt['shrink']['holdout_last_40pct']['n']}): before {bt['shrink']['holdout_last_40pct']['brier_before']} -> after {bt['shrink']['holdout_last_40pct']['brier_after_with_k_from_first_60pct']} using the k from the first 60%",
          "- reliability AFTER shrink (stated vs realized):", "```\n" + bt["shrink"]["reliability_after"].to_string(index=False) + "\n```",
-         "Turning it on = set `league.anchor.timeline.door_shrink` apply true and k to the value above (dial, default off)."] if bt.get("shrink") else [])
+         "Switch: `league.anchor.timeline.door_shrink` (apply + k). Current setting is in config."] if bt.get("shrink") else [])
     return "\n".join(L) + "\n"
 
 

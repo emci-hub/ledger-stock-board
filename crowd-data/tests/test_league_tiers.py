@@ -148,3 +148,19 @@ def test_tag_news_applies_trust_knob_and_source_study_counts_cross_outlet_duplic
                   "headline": ["Nvidia wins big chip order from Meta", "Nvidia wins big chip order from Meta, report says", "Totally different story today"]}).to_parquet(nd / "A.parquet")
     r = TI.source_study(tmp_path, CFG)
     assert r["headlines"] == 3 and r["near_duplicate_cross_outlet"] == 1 and "matrix" in r and TI.source_md(r).startswith("# One news platform")
+
+
+def test_results_rule_is_not_fooled_by_questions_and_advice_pieces():
+    assert t("Should You Buy, Sell or Hold Broadcom Stock Post Q4 Earnings Beat?", "Yahoo") != "1"
+    assert t("Why Is Micron Down 14.9% Since Last Earnings Report?", "Yahoo") != "1"
+    assert t("Micron Sees Q3 Adj EPS $3.40 Above Estimates", "Benzinga") == "1"
+    assert t("IBM reports solid Q1, but investors focus on consulting soft spot", "Yahoo") == "1"
+
+
+def test_sample_runs_one_headline_through_every_step_read_only(tmp_path):
+    s = TI.sample(tmp_path, CFG, "NVDA", "Sen. Warren letter to Commerce demands answers on Nvidia export licenses", "Reuters", "2026-12-14T17:00:00Z")
+    names = [x["step"] for x in s["stages"]]
+    assert len(names) == 9 and names[0].startswith("receive") and s["total_ms"] >= 0
+    res = {x["step"]: x["result"] for x in s["stages"]}
+    assert res["tier sort"][0] == "1" and res["good / bad / mixed / wait stamp"] == "bad"
+    assert "senators" in res["keyword type tag"] and TI.sample_md(s).startswith("# One headline")

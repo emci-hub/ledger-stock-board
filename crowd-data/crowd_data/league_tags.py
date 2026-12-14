@@ -52,6 +52,10 @@ def tag_news(news: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
     if settings(cfg).get("tiers", {}).get("dedup", {}).get("apply"):        # dial: one syndicated story counts once
         from . import league_tiers as _TI
         news = _TI.dedup(news, cfg)
+    TI = TR = None
+    if settings(cfg).get("tiers", {}).get("apply"):                          # dial: tag dose x trust knob of the headline's tier (hype/rumor = flag only)
+        from . import league_tiers as TI
+        TR = TI.compile_rules(cfg)
     rows = []
     for r in news.itertuples():
         b = bars.get(r.ticker)
@@ -64,14 +68,18 @@ def tag_news(news: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
         if d0 is None:
             continue
         tm = timing_of(r.time, cfg)
+        tier, w = "off", 1.0
+        if TI is not None:
+            tier = TI.tier_of(r.headline, getattr(r, "source", ""), getattr(r, "url", ""), TR)[0]
+            w = TI.knob_weight(tier, cfg)
         for k in types:
-            rows.append({"ticker": r.ticker, "day0": d0, "type": k, "sign": rules[k][0], "timing": tm,
+            rows.append({"ticker": r.ticker, "day0": d0, "type": k, "sign": rules[k][0], "timing": tm, "trust": w, "tier": tier,
                          "filed": pd.Timestamp(r.time).tz_convert(settings(cfg)["market_tz"]).tz_localize(None).normalize(), "headline": r.headline})
     if not rows:
         return pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing", "filed", "headline", "n_headlines"])
     d = pd.DataFrame(rows)
     g = d.groupby(["ticker", "day0", "type"], as_index=False).agg(sign=("sign", "first"), timing=("timing", "first"), filed=("filed", "first"),
-                                                                    headline=("headline", "first"), n_headlines=("headline", "size"))
+                                                                    headline=("headline", "first"), n_headlines=("headline", "size"), trust=("trust", "max"), tier=("tier", "first"))
     return g
 
 
@@ -95,7 +103,7 @@ def tags_as_events(tags: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
         pre = ex.iloc[max(0, i - 5):i].sum() * 100
         tier = "binary" if r.sign == 0 else ("good" if r.sign > 0 else "confirmed")
         rows.append({"ticker": r.ticker, "accession": f"tag-{r.ticker}-{pd.Timestamp(r.day0).date()}-{r.type}", "tier": tier, "category": r.type,
-                     "grade": float(s["news_tag_dose"]) * 10, "filed": r.filed, "day0": pd.Timestamp(r.day0), "abn0": a0, "x0": x0,
+                     "grade": float(s["news_tag_dose"]) * 10 * float(getattr(r, "trust", 1.0)), "filed": r.filed, "day0": pd.Timestamp(r.day0), "abn0": a0, "x0": x0,
                      "fwd_1_5": fwd, "pre_drift": pre, "source": "tag", "timing_tag": r.timing})
     ev = pd.DataFrame(rows)
     return ev

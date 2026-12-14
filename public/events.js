@@ -458,7 +458,7 @@
     (d.notes || []).forEach(function (n) { box.appendChild(el("p", "ev-thin", n)); });
     if (d.knobs) {
       var kb = d.knobs;
-      box.appendChild(el("p", "ev-thin", "Trust knobs (0 to 10, dose weight = knob / 10): real " + kb.real + ", reported " + kb.reported + ", rumor " + kb.rumor + ", untiered " + kb.untiered +
+      box.appendChild(el("p", "ev-thin", "Trust knobs (0 to 10, dose weight = knob / 10): real " + kb.real + ", reported " + kb.reported + ", hype/rumor " + kb.rumor + ", untiered " + kb.untiered +
         ". Tiers are " + (kb.tiers_apply ? "ON" : "OFF (shadow only)") + ". Door shrink toward 50%: " + (kb.door_shrink && kb.door_shrink.apply ? "ON, k " + kb.door_shrink.k : "OFF") + "."));
     }
     renderTimeline(box, d.timeline);

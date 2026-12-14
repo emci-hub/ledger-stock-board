@@ -62,6 +62,7 @@ def test_door_shrink_moves_percentages_toward_half_and_keeps_move_sizes():
     from crowd_data import league_timeline as TL
     d = {"n": 20, "thin": False, "good": {"move": 2.0, "p": 0.75, "n": 15}, "bad": {"move": -1.5, "p": 0.25, "n": 5}}
     off = copy.deepcopy(CFG)
+    off["league"]["anchor"]["timeline"]["door_shrink"]["apply"] = False
     assert TL.shrink_doors(d, off) == d                                                       # dial off: untouched
     on = copy.deepcopy(CFG)
     on["league"]["anchor"]["timeline"]["door_shrink"] = {"apply": True, "k": 0.4}

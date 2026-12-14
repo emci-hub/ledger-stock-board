@@ -7,6 +7,8 @@ from crowd_data.config import load_config
 
 CFG = load_config()
 R = TI.compile_rules(CFG)
+OFF = copy.deepcopy(CFG)
+OFF["league"]["anchor"]["tiers"]["apply"] = False
 
 
 def t(h, source="", url=""):
@@ -27,10 +29,10 @@ def test_tiers_by_emci_definition():
 
 
 def test_dose_weight_is_one_while_the_dial_is_off_and_tiered_when_on():
-    assert TI.dose_weight("3", CFG) == 1.0 and TI.dose_weight("untiered", CFG) == 1.0         # off: nothing changes
+    assert TI.dose_weight("3", OFF) == 1.0 and TI.dose_weight("untiered", OFF) == 1.0         # off: nothing changes
     on = copy.deepcopy(CFG)
     on["league"]["anchor"]["tiers"]["apply"] = True
-    assert (TI.dose_weight("1", on), TI.dose_weight("2", on), TI.dose_weight("3", on), TI.dose_weight("untiered", on)) == (1.0, 0.5, 0.0, 1.0)
+    assert (TI.dose_weight("1", on), TI.dose_weight("2", on), TI.dose_weight("3", on), TI.dose_weight("untiered", on)) == (1.0, 0.5, 0.0, 0.5)
 
 
 def test_audit_counts_shares_examples_and_flags_unlisted_sources():
@@ -39,7 +41,7 @@ def test_audit_counts_shares_examples_and_flags_unlisted_sources():
     a = TI.audit(news, CFG)
     assert a["counts"] == {"1": 1, "2": 1, "3": 1, "untiered": 2} and abs(sum(a["share"].values()) - 1) < 1e-9 and a["unlisted_top"] == {"Odd Blog": 2}
     assert len(a["examples"]["3"]) == 1 and "rumor" in a["examples"]["3"]["headline"].iloc[0]
-    assert "OFF" in TI.report_md(a)
+    assert "ON" in TI.report_md(a) or "OFF" in TI.report_md(a)
 
 
 def test_scheduled_events_are_tier_1_even_with_soft_wording_and_unsourced_rumor_is_tier_3():
@@ -52,7 +54,7 @@ def test_scheduled_events_are_tier_1_even_with_soft_wording_and_unsourced_rumor_
 
 def test_letter_is_paper_and_shadow_weights_do_not_change_numbers():
     assert t("Warren letter on export-license revocation", "") == "1" or t("Sen. Warren letter to Commerce on export licenses", "") == "1"
-    assert TI.dose_weight("3", CFG) == 1.0                                                    # dial off: unchanged
+    assert TI.dose_weight("3", OFF) == 1.0                                                    # dial off: unchanged
     assert TI.shadow_weight("3", CFG) == 0.0 and TI.shadow_weight("2", CFG) == 0.5 and TI.shadow_weight("1", CFG) == 1.0
 
 
@@ -111,10 +113,38 @@ def test_eyeball_fixes_signs_recaps_own_results_and_listicles():
     assert t("TI reports first quarter 2026 financial results and shareholder returns", "Yahoo") == "1"
     assert t("Will the Iran War Cause a Stock Market Crash? Nine Decades of History Weigh In.", "Yahoo") != "2"
     assert t("Bitcoin pushes above $90,000 as traders eye change in pattern", "Yahoo") == "2"
-    assert TI.knobs(CFG)["untiered"] == 10                                                       # the knob test's pick on train days
+    assert TI.knobs(CFG)["untiered"] == 5                                                       # the knob test's pick on train days
 
 
 def test_last_three_eyeball_misses():
     assert t("Prediction: Mark Zuckerberg Will Make an Announcement on July 29 That Sends Meta Stock Soaring", "Yahoo") != "1"
     assert t("ETFs to Buy as META-AMD Sign $100 Billion Worth AI Chip Deal", "Yahoo") != "1"
     assert t("AMD to Report Fiscal Third Quarter 2026 Financial Results", "Yahoo") == "1"
+
+
+def test_acquisitions_and_results_are_real_but_talks_and_rumors_are_not():
+    assert t("nVent Electric To Acquire Maverick Power For $1.75B, Including Potential Consideration", "Benzinga") == "1"
+    assert t("IBM reports solid Q1, but investors focus on consulting soft spot", "Yahoo") == "1"
+    assert t("Amtech Systems shares are trading lower after the company reported worse-than-expected Q1 financial results.", "Benzinga") == "1"
+    assert t("Nvidia in talks to acquire chip startup", "Reuters") != "1"
+    assert t("Nvidia to acquire startup, sources say", "Reuters") == "3"
+    assert TI.settings(CFG)["labels"]["3"] == "hype / rumor"
+
+
+def test_tag_news_applies_trust_knob_and_source_study_counts_cross_outlet_duplicates(tmp_path):
+    import numpy as np
+    from crowd_data import league_tags as LT
+    idx = pd.bdate_range("2026-01-02", periods=30)
+    b = pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0}, index=idx)
+    news = pd.DataFrame({"time": pd.Timestamp("2026-01-12 15:00", tz="UTC"), "ticker": "A", "source": ["Reuters", "SeekingAlpha"],
+                         "url": "", "headline": ["Analyst downgrade hits Acme as sources say demand slows", "Analyst downgrade hits Acme as sources say demand slows"]})
+    g = LT.tag_news(news, {"A": b}, CFG)
+    assert (g["trust"] == 0.0).all() and (g["tier"] == "3").all()                              # hype/rumor: flag stays, dose weight 0
+    off = LT.tag_news(news, {"A": b}, OFF)
+    assert (off["trust"] == 1.0).all()
+    nd = tmp_path / "store" / "talk" / "finnhub_news"
+    nd.mkdir(parents=True)
+    pd.DataFrame({"ticker": "A", "time": pd.Timestamp("2026-01-12 15:00", tz="UTC"), "source": ["Yahoo", "Benzinga", "Yahoo"], "url": "",
+                  "headline": ["Nvidia wins big chip order from Meta", "Nvidia wins big chip order from Meta, report says", "Totally different story today"]}).to_parquet(nd / "A.parquet")
+    r = TI.source_study(tmp_path, CFG)
+    assert r["headlines"] == 3 and r["near_duplicate_cross_outlet"] == 1 and "matrix" in r and TI.source_md(r).startswith("# One news platform")

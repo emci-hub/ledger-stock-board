@@ -150,8 +150,8 @@ def run(root: Path, cfg: dict) -> dict:
     lc = root / cfg["league"]["out_dir"]
     if (lc / "anchor_tags.parquet").exists() and (lc / "anchor_columns.parquet").exists():
         tg = pd.read_parquet(lc / "anchor_tags.parquet")
-        a = tg[tg["ticker"].isin(pillars)][["ticker", "day0", "sign"]].copy()
-        a["dose"] = float(cfg["league"]["anchor"]["news_tag_dose"])
+        a = tg[tg["ticker"].isin(pillars)][[c for c in ("ticker", "day0", "sign", "trust") if c in tg.columns]].copy()
+        a["dose"] = float(cfg["league"]["anchor"]["news_tag_dose"]) * (a.pop("trust") if "trust" in a.columns else 1.0)
         a = pd.concat([a, manual[["ticker", "day0", "sign", "dose"]]], ignore_index=True) if len(manual) else a
         pr = propagate(a, wts, bars)
         cols = pd.read_parquet(lc / "anchor_columns.parquet").drop(columns=[c for c in ("prop_dose", "prop_binary") if c in pd.read_parquet(lc / "anchor_columns.parquet").columns])

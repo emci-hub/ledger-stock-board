@@ -97,3 +97,9 @@ Finding first (code reading): the app does NOT filter rumor from real today. Sto
 - **Dedup** of near-identical headlines (same ticker, same UTC day, same first `key_chars` letters/digits) before dosing: dial `tiers.dedup.apply`, off; the knob test always dedups.
 - **Door shrink**: stated door chance = 0.5 + k (counted share - 0.5), k = least squares through the origin on the earnings-day backtest, clipped 0..1; fit on the first 60% by date, scored on the last 40%; before/after calibration table in the fixture report. Move sizes unchanged. Dial `timeline.door_shrink`, off.
 - **Warren bug**: "warren" alone no longer tags NVDA bad. Needs Sen./Senator/Elizabeth Warren or Warren + letter/demand/urge/ask/press/slam/call.
+
+### Amendment 12 (2026-12-14, emci go): tiers ON, door shrink ON, source structure
+- `tiers.apply` true: each tagged headline carries a trust weight (knob / 10) from its tier; a ticker-day-type keeps the strongest headline's weight. Tag dose = `news_tag_dose` x trust in the anchor columns, morning read and pillar propagation. Hype / rumor (tier 3, renamed from "rumor") stays as a flag with no dose. Untiered knob starts at 5 (emci), adjusts by calibration; real 10, reported 5, hype/rumor 0.
+- Announced deals and reported results are tier 1 (`real_event_patterns`), unless unnamed-source or hedge wording ("in talks", "eyes", "weighs", "plans to").
+- `timeline.door_shrink` true with k = 0.0 (fit on the first 60% of earnings days): door percentages read 50/50, move sizes stay as counted.
+- `league_run.py --task sources`: near-duplicate cross-outlet share and how many tier calls rest on the outlet name alone. Assessment only; no source changes.

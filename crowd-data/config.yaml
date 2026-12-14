@@ -1544,7 +1544,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       earnings_lookback: 12
       window_sessions: 5
       lean_threshold: 0.6           # Amendment 8: a lean is stated only when >= 60% of past cases sit on one side; both doors are always shown
-      door_shrink: {apply: false, k: 1.0}   # dial: stated door chance = 0.5 + k * (counted share - 0.5). k comes from the earnings-day calibration report (fit on the first 60%, checked on the last 40%)
+      door_shrink: {apply: true, k: 0.0}   # dial: stated door chance = 0.5 + k * (counted share - 0.5). k comes from the earnings-day calibration report (fit on the first 60%, checked on the last 40%)
       stack_factor: 0.56            # same-direction stacking is sub-additive (step 0 measured ratio)
       max_binary_in_stack: 4
       bottom_third: 0.3333
@@ -1562,8 +1562,8 @@ league:                            # step 1 of linking the engines (emci 2026-12
       min_n_backtest: 30
     tiers:                          # Amendment 10 (frozen 2026-12-14): real / reported / rumor. Rules by keyword + outlet, $0. apply = dial.
       shadow: false                 # display only: the timeline shows each events tier and the dose weight it would get; no number changes
-      apply: false                  # OFF: tag doses unchanged. ON: tag dose x tier weight, rumor = flag only
-      trust: {real: 10, reported: 5, rumor: 0, untiered: 10}   # emci 2026-12-14: 0-10 trust knob per tier, dose weight = knob / 10. Untiered starts at the value `--task knob` supports on stored 2026 history, then adjusts by calibration (not set by hand after a result)
+      apply: true                   # ON (emci 2026-12-14 "tiers on, with fixes"): tag dose x trust knob / 10 of the headline tier; hype/rumor = flag, no dose
+      trust: {real: 10, reported: 5, rumor: 0, untiered: 5}   # emci 2026-12-14: start mid-trust at 5 (the 2.5-10 test was a near tie), adjust by calibration   # emci 2026-12-14: 0-10 trust knob per tier, dose weight = knob / 10. Untiered starts at the value `--task knob` supports on stored 2026 history, then adjusts by calibration (not set by hand after a result)
       knob: {grid: [0, 2.5, 5, 10], train_end: "2026-07-01", min_days: 200}   # walk-forward test of the untiered knob: pick on days before train_end, score after
       dedup: {apply: false, key_chars: 60}   # collapse near-identical headlines (same ticker, same day, same first key_chars letters/digits) before dosing
       primary_sources: [sec, edgar, business wire, businesswire, pr newswire, prnewswire, globenewswire, globe newswire, accesswire, nasdaq, nyse, federal reserve, whitehouse, white house, congress, house.gov, senate.gov, company press release]
@@ -1573,6 +1573,9 @@ league:                            # step 1 of linking the engines (emci 2026-12
       rumor_patterns: ["rumou?r", "unconfirmed", "speculat", "chatter", "\\bbuzz\\b", "sources? (say|said|tell|told|claim)", "people (familiar|close)", "according to sources", "anonymous", "\\bwhispers?\\b", "\\bcould\\b", "\\bmay\\b.{0,25}\\b(talks|deal|bid|merge)", "\\bmight\\b", "\\breportedly\\b", "(?<!\\bin )(?<!\\bon )(?<!\\bof )(?<!\\bby )\\bmay (?!\\d)", "\\bviral\\b", "going viral"]
       reporting_patterns: ["\\breports?\\b", "\\breported", "according to", "in talks", "plans? to", "said to", "\\beyes?\\b", "\\bweighs?\\b", "\\bconsider"]
       date_or_paper_words: ["\\bon (mon|tues|wednes|thurs|fri|satur|sun)day\\b", "\\bon (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", "\\bfiling\\b", "\\bdocument", "\\bletter\\b"]
+      labels: {"1": "real / scheduled", "2": "reported", "3": "hype / rumor", untiered: "untiered"}
+      real_event_patterns: ["\\b(to acquire|acquires?|acquired|acquisition of)\\b", "\\bagrees? to (buy|acquire|sell|merge)", "\\bcompletes? (the )?(acquisition|merger|deal)", "\\b(reports?|reported|posts?) .{0,40}\\b(q[1-4]|quarter|quarterly|financial results|earnings)\\b", "\\b(beat|beats|missed|misses)\\b .{0,25}(estimates|expectations)", "better-than-expected|worse-than-expected"]   # an announced deal or reported results is a filed fact: tier 1 (emci 2026-12-14), unless it rests on unnamed sources or a hedge word
+      hedge_patterns: ["\\bin talks\\b", "\\beyes?\\b", "\\bweighs?\\b", "\\bconsider(s|ing)\\b", "\\bplans? to\\b", "\\bseeks? to\\b", "\\bwould\\b", "\\bpredict", "\\bwill (report|make)\\b .{0,10}(prediction)"]
       scheduled_patterns: ["earnings (date|call|report|release)", "(reports?|to report|will report|set to report) .{0,70}(earnings|results)", "\\bearnings (tonight|tomorrow|this week|after the bell)", "hearing (on|is|set|scheduled|next|this|thursday|friday|monday|tuesday|wednesday)", "(house|senate) .{0,30}hearing", "lock-?up (expir|end|period ends)", "ex-dividend date", "annual meeting"]   # scheduled calendar events: tier 1 even when the wording is soft (emci 2026-12-14: date + paper beats wording)
       unnamed_source_patterns: ["sources? (say|said|tell|told|claim)", "people (familiar|close)", "according to sources", "anonymous", "\\breportedly\\b", "unconfirmed", "rumou?r"]   # a scheduled-event headline that rests on these is rumor, not real
       not_confirmation_patterns: ["^prediction", "^\\w+ prediction", "\\betfs? to (buy|watch)", "to make announcements", "shares (of .{0,60})?are trading", "busiest week", "week ahead", "\\bsigns\\b .{0,20}(stock|going|swing)", "earnings call summary", "initiat", "price target", "buy, sell or hold", "buy, hold or sell", "should you buy", "\\bpreview\\b", "what to expect"]   # opinion/analyst pieces never count as confirmation wording

@@ -58,7 +58,7 @@ def items_today(cal: pd.DataFrame, tags: pd.DataFrame, idx_by: dict, cfg: dict) 
         rows.append({"ticker": r.ticker, "day0": land(r.date, r.timing, idx), "sign": float(r.sign), "dose": 0.5, "kind": "earnings" if r.source != "manual" else "manual anchor",
                      "timing": r.timing, "note": r.note, "source": r.source})
     for r in tags.itertuples():
-        rows.append({"ticker": r.ticker, "day0": pd.Timestamp(r.day0), "sign": float(r.sign), "dose": float(s["news_tag_dose"]), "kind": r.type, "timing": r.timing, "note": r.headline[:140], "source": "finnhub headline"})
+        rows.append({"ticker": r.ticker, "day0": pd.Timestamp(r.day0), "sign": float(r.sign), "dose": float(s["news_tag_dose"]) * float(getattr(r, "trust", 1.0)), "kind": r.type, "timing": r.timing, "note": r.headline[:140], "source": "finnhub headline"})
     return pd.DataFrame(rows, columns=["ticker", "day0", "sign", "dose", "kind", "timing", "note", "source"])
 
 

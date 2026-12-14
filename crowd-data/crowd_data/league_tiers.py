@@ -16,7 +16,7 @@ def settings(cfg: dict) -> dict:
 def compile_rules(cfg: dict) -> dict:
     S = settings(cfg)
     c = lambda k: [re.compile(p, re.I) for p in S[k]]
-    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"), "scheduled": c("scheduled_patterns"), "unnamed": c("unnamed_source_patterns"), "notconf": c("not_confirmation_patterns"), "notrep": c("not_reporting_patterns"),
+    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"), "scheduled": c("scheduled_patterns"), "unnamed": c("unnamed_source_patterns"), "notconf": c("not_confirmation_patterns"), "notrep": c("not_reporting_patterns"), "realev": c("real_event_patterns"), "hedge": c("hedge_patterns"),
             "primary": [x.lower() for x in S["primary_sources"]], "reputable": [x.lower() for x in S["reputable_sources"]], "social": [x.lower() for x in S["social_sources"]]}
 
 
@@ -43,6 +43,8 @@ def tier_of(headline, source, url, R: dict) -> tuple[str, str]:
         return "1", "primary source"
     if any(p.search(h) for p in R["scheduled"]) and not any(p.search(h) for p in R["unnamed"]):
         return "1", "scheduled event (date/paper beats soft wording)"
+    if any(p.search(h) for p in R["realev"]) and not any(p.search(h) for p in R["unnamed"]) and not any(p.search(h) for p in R["rumor"]) and not any(p.search(h) for p in R["hedge"]):
+        return "1", "announced deal or reported results"
     conf = any(p.search(h) for p in R["confirm"]) and not any(p.search(h) for p in R["notconf"])
     rum = any(p.search(h) for p in R["rumor"])
     paper = any(p.search(h) for p in R["datepaper"])
@@ -51,7 +53,7 @@ def tier_of(headline, source, url, R: dict) -> tuple[str, str]:
     if rum or sc == "social":
         if sc == "reputable" and paper and rum:
             return "2", "reputable outlet, unnamed-source wording but a date/paper word"
-        return "3", "rumor wording" if rum else "social / unvetted source"
+        return "3", "hype / rumor wording" if rum else "social / unvetted source"
     if sc == "reputable" and any(p.search(h) for p in R["reporting"]) and not any(p.search(h) for p in R["notrep"]):
         return "2", "reputable outlet reporting"
     return "untiered", "no rule placed it" + ("" if sc != "unlisted" else " (source not in any list)")
@@ -88,7 +90,7 @@ def knob_weight(tier: str, cfg: dict, untiered: float | None = None) -> float:
 
 def knobs(cfg: dict) -> dict:
     S = settings(cfg)
-    return {"real": S["trust"]["real"], "reported": S["trust"]["reported"], "rumor": S["trust"]["rumor"], "untiered": S["trust"]["untiered"], "scale": "0-10 (dose weight = knob / 10)",
+    return {"real": S["trust"]["real"], "reported": S["trust"]["reported"], "rumor": S["trust"]["rumor"], "labels": S.get("labels", {}), "untiered": S["trust"]["untiered"], "scale": "0-10 (dose weight = knob / 10)",
             "tiers_apply": bool(S.get("apply")), "door_shrink": cfg["league"]["anchor"]["timeline"]["door_shrink"]}
 
 
@@ -205,9 +207,68 @@ def report_md(a: dict) -> str:
     L = ["# Real vs reported vs rumor (keyword + outlet rules, $0; a sorting aid to check by eye)", "",
          f"Stored headlines: {a['headlines']}. Share by tier: {a['share']} (counts {a['counts']}). Dose wiring dial `tiers.apply` is {'ON' if a['dial_apply'] else 'OFF (nothing changes yet)'}.",
          f"Outlet classes (primary / reputable / social / unlisted): {a['source_class_share']}", f"Most common outlets not in any list: {a['unlisted_top']}", "", "## Outlets and how their headlines sorted", f(a["sources"])]
-    for k, name in (("1", "Tier 1 real / scheduled"), ("2", "Tier 2 reported"), ("3", "Tier 3 rumor"), ("untiered", "Untiered (no rule placed it)")):
+    for k, name in (("1", "Tier 1 real / scheduled"), ("2", "Tier 2 reported"), ("3", "Tier 3 hype / rumor"), ("untiered", "Untiered (no rule placed it)")):
         L += ["", f"## Examples: {name}", f(a["examples"][k])]
     return "\n".join(L) + "\n"
+
+
+def _tokens(h) -> frozenset:
+    import re as _re
+    stop = {"the", "a", "an", "of", "to", "in", "on", "for", "and", "as", "is", "at", "by", "with", "from", "its", "it", "stock", "stocks", "shares"}
+    return frozenset(w for w in _re.findall(r"[a-z0-9$%.]+", str(h).lower()) if w not in stop and len(w) > 1)
+
+
+def source_study(root: Path, cfg: dict, min_jaccard: float = 0.6) -> dict:
+    """One news platform + SEC paper, tier by type not outlet: what would change? (1) how many stored headlines are the same story under another outlet (near-duplicates: same ticker, same UTC day,
+    word overlap >= min_jaccard); (2) how many tier decisions rest on the outlet name alone; (3) the tier table with outlet lists emptied vs as now."""
+    import copy
+    from . import league_tags as LT
+    news = LT.load_news(root)
+    if news.empty:
+        return {"error": "no stored headlines"}
+    n = len(news)
+    day = pd.to_datetime(news["time"], utc=True).dt.strftime("%Y-%m-%d")
+    news = news.assign(_d=day.to_numpy(), _tok=news["headline"].map(_tokens))
+    dup = 0
+    multi_outlet = 0
+    for _, g in news.groupby(["ticker", "_d"]):
+        toks, srcs = list(g["_tok"]), list(g["source"].fillna(""))
+        seen: list[int] = []
+        for i, a in enumerate(toks):
+            hit = next((j for j in seen if srcs[j] != srcs[i] and len(a) >= 3 and len(toks[j]) >= 3 and len(a & toks[j]) / len(a | toks[j]) >= min_jaccard), None)
+            if hit is not None:
+                dup += 1
+                multi_outlet += 1
+            else:
+                seen.append(i)
+    t_now = tier_news(news.drop(columns=["_d", "_tok"]), cfg)
+    c2 = copy.deepcopy(cfg)
+    for k in ("primary_sources", "reputable_sources", "social_sources"):
+        c2["league"]["anchor"]["tiers"][k] = []
+    t_no = tier_news(news.drop(columns=["_d", "_tok"]), c2)
+    mat = pd.crosstab(t_now["tier"].rename("with outlet lists"), t_no["tier"].rename("wording only"))
+    changed = int((t_now["tier"].to_numpy() != t_no["tier"].to_numpy()).sum())
+    outlet_why = t_now["why"].isin(["primary source", "social / unvetted source", "reputable outlet reporting"]).sum()
+    return {"headlines": n, "near_duplicate_cross_outlet": dup, "near_duplicate_share": round(dup / n, 4), "tiers_changed_if_outlet_ignored": changed, "changed_share": round(changed / n, 4),
+            "decided_by_outlet_name": int(outlet_why), "matrix": mat, "outlets": int(news["source"].nunique()), "top_outlet_share": round(float(news["source"].value_counts(normalize=True).iloc[0]), 3)}
+
+
+def source_md(r: dict) -> str:
+    if r.get("error"):
+        return "# News source structure\n\n" + r["error"] + "\n"
+    return "\n".join(["# One news platform + SEC paper: what would change? ($0, stored headlines)", "",
+                      f"Headlines {r['headlines']} from {r['outlets']} outlets (largest outlet {r['top_outlet_share']:.0%}).",
+                      f"Same story under another outlet (same ticker and day, word overlap >= 0.6): {r['near_duplicate_cross_outlet']} headlines ({r['near_duplicate_share']:.1%}).",
+                      f"Tier decisions that rest on the outlet name: {r['decided_by_outlet_name']}; tier changes if outlet lists are ignored (wording only): {r['tiers_changed_if_outlet_ignored']} ({r['changed_share']:.1%}).", "",
+                      "```", r["matrix"].to_string(), "```"]) + "\n"
+
+
+def run_source(root: Path, cfg: dict) -> str:
+    md = source_md(source_study(root, cfg))
+    out = root / cfg["league"]["out_dir"]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "league_report_sources.md").write_text(md, encoding="utf-8")
+    return md
 
 
 def run_knob(root: Path, cfg: dict) -> str:

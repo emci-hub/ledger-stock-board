@@ -19,3 +19,4 @@
 - Frozen: docs/plans/league/ANCHOR-PREREG.md. Code: crowd_data/league_anchor.py, CLI `league_run.py --task anchor`, config league.anchor, 6 tests.
 - Run on PC: python crowd-data\league_run.py --task anchor  -> league\league_report_anchor.md
 - Not stored (listed, not invented): hearings, demand letters, downgrades, "senators demand" type headlines; intraday tape (daily OHLC only); Finnhub news until key lands.
+- Amendment 1 (frozen first): keyword tags on stored Finnhub headlines, anchor columns (anchor_dose, stack_dose capped, spill_dose sourced + hypothesis, close_loc_proxy, range_pos_252), coverage before/after, NVDA fixture. Code: crowd_data/league_tags.py; run `python crowd-data\league_run.py --task tags` -> league\league_report_tags.md, anchor_columns.parquet, anchor_tags.parquet. Gate: after-tag coverage < 20% -> park direction.

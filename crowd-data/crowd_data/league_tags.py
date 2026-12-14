@@ -1,0 +1,284 @@
+"""Keyword tags on stored Finnhub headlines + unified anchor columns (ANCHOR-PREREG Amendment 1). $0, no model calls, measurement only."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import league_anchor as LA
+
+
+def settings(cfg: dict) -> dict:
+    return LA.settings(cfg)
+
+
+def compile_rules(cfg: dict) -> dict:
+    return {k: (int(v["sign"]), [re.compile(p) for p in v["patterns"]]) for k, v in settings(cfg)["keywords"].items()}
+
+
+def tag_headline(text, rules: dict) -> list[str]:
+    t = str(text or "").lower()
+    return [k for k, (_, pats) in rules.items() if any(p.search(t) for p in pats)]
+
+
+def timing_of(ts: pd.Timestamp, cfg: dict) -> str:
+    s = settings(cfg)
+    et = pd.Timestamp(ts).tz_convert(s["market_tz"]) if pd.Timestamp(ts).tzinfo else pd.Timestamp(ts).tz_localize("UTC").tz_convert(s["market_tz"])
+    hm = et.strftime("%H:%M")
+    if et.weekday() >= 5 or hm >= s["bell_close"]:
+        return "after bell"
+    return "before bell" if hm < s["bell_open"] else "intraday"
+
+
+def effective_day(ts, sessions: pd.DatetimeIndex, cfg: dict):
+    """Session the headline's effect lands on: same session if before the close, else the next one; None if beyond the bars."""
+    s = settings(cfg)
+    et = pd.Timestamp(ts).tz_convert(s["market_tz"])
+    day = pd.Timestamp(et.date())
+    tm = timing_of(ts, cfg)
+    i = sessions.searchsorted(day, side="left")
+    if tm == "after bell":
+        i = sessions.searchsorted(day, side="right")
+    elif i < len(sessions) and sessions[i] != day:       # holiday: next session
+        pass
+    return sessions[i] if i < len(sessions) else None
+
+
+def tag_news(news: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
+    """One row per ticker-day-type: sign, timing, headline count, example headline."""
+    rules = compile_rules(cfg)
+    rows = []
+    for r in news.itertuples():
+        b = bars.get(r.ticker)
+        if b is None:
+            continue
+        types = tag_headline(r.headline, rules)
+        if not types:
+            continue
+        d0 = effective_day(r.time, b.index, cfg)
+        if d0 is None:
+            continue
+        tm = timing_of(r.time, cfg)
+        for k in types:
+            rows.append({"ticker": r.ticker, "day0": d0, "type": k, "sign": rules[k][0], "timing": tm,
+                         "filed": pd.Timestamp(r.time).tz_convert(settings(cfg)["market_tz"]).tz_localize(None).normalize(), "headline": r.headline})
+    if not rows:
+        return pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing", "filed", "headline", "n_headlines"])
+    d = pd.DataFrame(rows)
+    g = d.groupby(["ticker", "day0", "type"], as_index=False).agg(sign=("sign", "first"), timing=("timing", "first"), filed=("filed", "first"),
+                                                                    headline=("headline", "first"), n_headlines=("headline", "size"))
+    return g
+
+
+def tags_as_events(tags: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
+    """Shape tags like event objects so the same direction / type tables read them. Tape stats come from stored daily bars."""
+    s = settings(cfg)
+    spy = bars.get("SPY")
+    rows = []
+    for r in tags.itertuples():
+        b = bars.get(r.ticker)
+        if b is None or pd.Timestamp(r.day0) not in b.index:
+            continue
+        ex = b["close"].pct_change()
+        if spy is not None:
+            ex = ex - spy["close"].pct_change().reindex(b.index)
+        i = b.index.get_loc(pd.Timestamp(r.day0))
+        base = ex.iloc[max(0, i - 250):i].abs().median() * 1.4826
+        a0 = ex.iloc[i]
+        x0 = a0 / base if base and np.isfinite(base) else np.nan
+        fwd = ex.iloc[i + 1:i + 6].sum() if i + 5 < len(b) else np.nan
+        pre = ex.iloc[max(0, i - 5):i].sum() * 100
+        tier = "binary" if r.sign == 0 else ("good" if r.sign > 0 else "confirmed")
+        rows.append({"ticker": r.ticker, "accession": f"tag-{r.ticker}-{pd.Timestamp(r.day0).date()}-{r.type}", "tier": tier, "category": r.type,
+                     "grade": float(s["news_tag_dose"]) * 10, "filed": r.filed, "day0": pd.Timestamp(r.day0), "abn0": a0, "x0": x0,
+                     "fwd_1_5": fwd, "pre_drift": pre, "source": "tag", "timing_tag": r.timing})
+    ev = pd.DataFrame(rows)
+    return ev
+
+
+def load_news(root: Path) -> pd.DataFrame:
+    fs = sorted((root / "store" / "talk" / "finnhub_news").glob("*.parquet"))
+    return pd.concat([pd.read_parquet(f) for f in fs], ignore_index=True) if fs else pd.DataFrame(columns=["ticker", "time", "headline"])
+
+
+# ---------- coverage before / after ----------
+def _anchor_sets(root: Path, ev: pd.DataFrame, bars: dict) -> dict:
+    out = {}
+    for r in ev.itertuples():
+        out.setdefault(r.ticker, set()).add(pd.Timestamp(r.day0))
+    for t in bars:
+        p = root / "store" / "earnings" / f"{t}.parquet"
+        if p.exists():
+            e = pd.read_parquet(p)
+            col = next((c for c in ("date", "report_date", "earnings_date") if c in e), None)
+            if col:
+                out.setdefault(t, set()).update(pd.to_datetime(e[col]))
+    return out
+
+
+def coverage_compare(root: Path, reader_ev: pd.DataFrame, tag_ev: pd.DataFrame, bars: dict, cfg: dict, window_start: pd.Timestamp) -> dict:
+    s = settings(cfg)
+    near = int(s["near_sessions"])
+    before, after = _anchor_sets(root, reader_ev, bars), _anchor_sets(root, pd.concat([reader_ev, tag_ev[["ticker", "day0"]]], ignore_index=True), bars)
+    by_type = {}
+    tag_days = {}
+    for r in tag_ev.itertuples():
+        tag_days.setdefault(r.ticker, {}).setdefault(pd.Timestamp(r.day0), set()).add(r.category)
+    big = hb = ha = 0
+    spy = bars.get("SPY")
+    for t, b in bars.items():
+        if t == "SPY":
+            continue
+        ex = b["close"].pct_change() - (spy["close"].pct_change().reindex(b.index) if spy is not None else 0)
+        base = ex[:window_start].abs().tail(250).median() * 1.4826
+        if not np.isfinite(base) or base == 0:
+            continue
+        days = ex[window_start:]
+        days = days[days.abs() >= float(s["big_x"]) * base]
+        idx = b.index
+        for d in days.index:
+            big += 1
+            lo, hi = idx.get_loc(d) - near, idx.get_loc(d) + near
+            win = set(idx[max(lo, 0):hi + 1])
+            if win & before.get(t, set()):
+                hb += 1
+            if win & after.get(t, set()):
+                ha += 1
+                for dd, cats in tag_days.get(t, {}).items():
+                    if dd in win:
+                        for c in cats:
+                            by_type[c] = by_type.get(c, 0) + 1
+    return {"window_start": str(window_start.date()), "big_move_days": big, "covered_before": hb, "covered_after": ha,
+            "share_before": round(hb / big, 3) if big else np.nan, "share_after": round(ha / big, 3) if big else np.nan,
+            "gate_20pct": "PASSES (>= 20%)" if big and ha / big >= 0.2 else "UNDER 20% -> park direction", "covered_by_tag_type": by_type}
+
+
+# ---------- unified columns ----------
+def edge_weights(cfg: dict) -> tuple[list, list]:
+    g = cfg["driver_lab"]["graph"]
+    ok = set(settings(cfg)["spill_edge_status"])
+    non = set(g.get("non_traded", []))
+    sourced, allp = [], []
+    for e in g["edges"]:
+        if e["src"] in non or e["dst"] in non:
+            continue
+        allp.append((e["src"], e["dst"]))
+        if e["status"] in ok:
+            sourced.append((e["src"], e["dst"]))
+    return sourced, allp
+
+
+def build_columns(items: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
+    """items: ticker, day0, sign (+1/-1/0), dose (>=0 size). One row per ticker-day of the primary window, every column labelled."""
+    s = settings(cfg)
+    start = pd.Timestamp(s["primary_start"])
+    cap, w, win, rw = float(s["stack_cap"]), float(s["spill_weight_default"]), int(s["stack_window"]), int(s["range_window"])
+    sourced, allp = edge_weights(cfg)
+
+    def neighbours(pairs):
+        n = {}
+        for a, b in pairs:
+            n.setdefault(a, set()).add(b)
+            n.setdefault(b, set()).add(a)
+        return n
+    nb_s, nb_h = neighbours(sourced), neighbours(allp)
+    it = items.copy()
+    it["day0"] = pd.to_datetime(it["day0"])
+    it["signed"] = it["sign"].fillna(0) * it["dose"]
+    own = it.groupby(["ticker", "day0"]).agg(anchor_dose=("signed", "sum"), anchor_binary_n=("sign", lambda x: int((x == 0).sum()))).reset_index()
+    own_ix = own.set_index(["ticker", "day0"])
+    frames = []
+    for t, b in bars.items():
+        if t == "SPY":
+            continue
+        d = pd.DataFrame(index=b.index[b.index >= start])
+        d["ticker"], d["date"] = t, d.index
+        full = b
+        rng = full["high"] - full["low"]
+        loc = ((full["close"] - full["low"]) / rng.where(rng > 0)).reindex(d.index)
+        d["close_loc_proxy"] = loc.values                          # PROXY from daily bars, never intraday tape
+        d["close_loc_proxy_lag1"] = ((full["close"] - full["low"]) / rng.where(rng > 0)).shift(1).reindex(d.index).values
+        hi, lo = full["high"].rolling(rw, min_periods=60).max(), full["low"].rolling(rw, min_periods=60).min()
+        d["range_pos_252"] = ((full["close"] - lo) / (hi - lo).where(hi > lo)).reindex(d.index).values
+        a = own_ix.reindex(pd.MultiIndex.from_product([[t], d.index])).droplevel(0)
+        d["anchor_dose"] = a["anchor_dose"].fillna(0.0).values
+        d["anchor_binary_n"] = a["anchor_binary_n"].fillna(0).astype(int).values
+        # stacked dose: sum of own signed doses over the trailing window, saturating
+        sm = d["anchor_dose"].rolling(win, min_periods=1).sum()
+        d["stack_dose"] = cap * np.tanh(sm / cap)
+        d["stack_n"] = (d["anchor_dose"] != 0).astype(int).rolling(win, min_periods=1).sum() + d["anchor_binary_n"].rolling(win, min_periods=1).sum()
+        frames.append(d.reset_index(drop=True))
+    cols = pd.concat(frames, ignore_index=True)
+    sd = it.groupby(["ticker", "day0"])["signed"].sum()
+    bn = it[it["sign"] == 0].groupby(["ticker", "day0"]).size()
+    def spill(nb, src_series):
+        out = np.zeros(len(cols))
+        key = pd.MultiIndex.from_arrays([cols["ticker"], cols["date"]])
+        ser = pd.Series(0.0, index=key)
+        for (t, d0), v in src_series.items():
+            for n in nb.get(t, ()):
+                if (n, d0) in ser.index:
+                    ser[(n, d0)] += w * v
+        return ser.values
+    cols["spill_dose"] = np.clip(spill(nb_s, sd), -cap, cap)
+    cols["spill_dose_hyp"] = np.clip(spill(nb_h, sd), -cap, cap)
+    cols["spill_binary_n_hyp"] = spill(nb_h, bn.astype(float) / w)
+    cols["spill_binary_n_hyp"] = cols["spill_binary_n_hyp"].round().astype(int)
+    return cols
+
+
+def fixture(cols: pd.DataFrame, ticker: str = "NVDA", date: str | None = None) -> dict:
+    """The NVDA worked example: which of the recipe's columns exist for that ticker-day, which are missing (the disagreement is the diagnosis)."""
+    d = cols[cols["ticker"] == ticker]
+    if d.empty:
+        return {"ticker": ticker, "status": "no rows"}
+    r = d[d["date"] == pd.Timestamp(date)] if date else d.tail(1)
+    if r.empty:
+        return {"ticker": ticker, "status": f"no row for {date}; last stored date {d['date'].max().date()}"}
+    r = r.iloc[0]
+    return {"ticker": ticker, "date": str(r["date"].date()), "signed_headlines": float(r["anchor_dose"]), "stack_dose": round(float(r["stack_dose"]), 2),
+            "binary_anchors": int(r["anchor_binary_n"]), "spill_dose_sourced": float(r["spill_dose"]), "spill_dose_hypothesis": float(r["spill_dose_hyp"]),
+            "range_pos_252": None if pd.isna(r["range_pos_252"]) else round(float(r["range_pos_252"]), 2),
+            "close_loc_proxy_yesterday": None if pd.isna(r["close_loc_proxy_lag1"]) else round(float(r["close_loc_proxy_lag1"]), 2),
+            "not_stored": ["intraday tape shape (daily bars only)", "hearing / demand-letter dates unless a headline carried them", "lock-up dates unless a headline carried them"]}
+
+
+def run(root: Path, cfg: dict) -> dict:
+    ev_path = root / "store" / "driver_lab" / "events" / "event_objects.parquet"
+    reader = pd.read_parquet(ev_path) if ev_path.exists() else pd.DataFrame(columns=["ticker", "day0"])
+    news = load_news(root)
+    names = set(news["ticker"]) | set(reader["ticker"]) | {"SPY"}
+    sourced, allp = edge_weights(cfg)
+    names |= {x for p in allp for x in p}
+    bars = {t: b for t in names if (b := LA._bars(root, t)) is not None}
+    tags = tag_news(news, bars, cfg)
+    tev = tags_as_events(tags, bars, cfg)
+    tev = LA.add_tape(LA.sign_dose(tev, cfg), bars) if len(tev) else tev
+    s = settings(cfg)
+    window_start = max(pd.Timestamp(s["primary_start"]), pd.to_datetime(news["time"]).min().tz_localize(None).normalize()) if len(news) else pd.Timestamp(s["primary_start"])
+    reader_t = LA.add_tape(LA.sign_dose(reader, cfg), bars) if len(reader) else reader
+    cov = coverage_compare(root, reader[["ticker", "day0"]], tev, bars, cfg, window_start)
+    both = pd.concat([reader_t, tev], ignore_index=True)
+    items = pd.concat([
+        reader_t[reader_t["sign"].notna()].assign(dose=lambda d: d["dose"].abs())[["ticker", "day0", "sign", "dose"]] if len(reader_t) else None,
+        tev.assign(dose=lambda d: d["dose"].abs())[["ticker", "day0", "sign", "dose"]] if len(tev) else None], ignore_index=True)
+    cols = build_columns(items.assign(sign=items["sign"].fillna(0)), bars, cfg)
+    return {"tags": tags, "tag_events": tev, "coverage": cov, "direction_tags": LA.direction(tev, cfg, "2026") if len(tev) else pd.DataFrame(),
+            "direction_both": LA.direction(both, cfg, "2026") if len(both) else pd.DataFrame(),
+            "types": LA.headline_types(tev, cfg) if len(tev) else pd.DataFrame(), "columns": cols, "fixture": fixture(cols, "NVDA"),
+            "news": {"files": int(news["ticker"].nunique()) if len(news) else 0, "headlines": len(news),
+                     "first": str(pd.to_datetime(news["time"]).min()) if len(news) else None, "last": str(pd.to_datetime(news["time"]).max()) if len(news) else None}}
+
+
+def report_md(res: dict) -> str:
+    f = lambda d: "```\n" + d.to_string(index=False) + "\n```" if len(d) else "(none)"
+    c = res["coverage"]
+    tagc = res["tags"].groupby(["type", "sign"]).agg(ticker_days=("ticker", "size"), headlines=("n_headlines", "sum")).reset_index() if len(res["tags"]) else pd.DataFrame()
+    return "\n".join(["# Keyword tags + unified anchor columns (measurement only, $0)", "", f"News read: {res['news']}", "",
+                      "## Tags found", f(tagc), "", "## Anchor coverage (same window before and after)", str(c), "",
+                      "## (b) Direction on tagged signed days, 2026", f(res["direction_tags"]), "",
+                      "## (b) Direction, reader events + tags, 2026", f(res["direction_both"]), "",
+                      "## (c) Headline types from tags", f(res["types"]), "",
+                      "## NVDA fixture (columns the app has vs the desk recipe)", str(res["fixture"]), ""])

@@ -1487,4 +1487,25 @@ league:                            # step 1 of linking the engines (emci 2026-12
     big_x: 2.0
     tiers_bad: [confirmed, watch]
     tiers_good: [good]
+    # ---- keyword tagging of stored Finnhub headlines (ANCHOR-PREREG Amendment 1, frozen 2026-12-14 before any count). No AI, $0. ----
+    keywords:                       # type: {sign: +1 good / -1 bad / 0 binary (scheduled, direction unknown), patterns (regex, lower case)}
+      downgrade:       {sign: -1, patterns: ["downgrad", "cuts? .{0,20}(price )?target", "lowers? .{0,20}(price )?target"]}
+      upgrade:         {sign: 1,  patterns: ["upgrad", "raises? .{0,20}(price )?target"]}
+      hearing:         {sign: 0,  patterns: ["hearing", "testif", "to testify"]}
+      senators:        {sign: -1, patterns: ["senator", "lawmakers? (demand|urge|call|press)", "warren"]}
+      demand_letter:   {sign: -1, patterns: ["demand letter", "letter to .{0,40}(ceo|nvidia|microsoft|amd|oracle)", "demands? (answers|that)"]}
+      lockup:          {sign: -1, patterns: ["lock-?up"]}
+      earnings_tonight: {sign: 0, patterns: ["earnings (tonight|today|tomorrow|this week|preview|on)", "to report (earnings|results)", "ahead of (its )?earnings", "earnings (due|set for)"]}
+      investigation:   {sign: -1, patterns: ["investigat", "\\bprobe", "subpoena", "antitrust", "sec (charges|inquiry)"]}
+      guidance_cut:    {sign: -1, patterns: ["(cuts?|lowers?|slashes|reduces?) .{0,20}(guidance|outlook|forecast)", "guidance cut"]}
+      guidance_raise:  {sign: 1,  patterns: ["(raises?|boosts?|lifts?) .{0,20}(guidance|outlook|forecast)"]}
+    market_tz: America/New_York
+    bell_open: "09:30"
+    bell_close: "16:00"
+    news_tag_dose: 0.5              # grade-equivalent for a keyword tag (reader grades 1-10 are /10; a tag has no grade)
+    stack_cap: 1.5                  # saturation: stacked dose = cap * tanh(sum / cap), same cap as graph.spill
+    spill_weight_default: 0.3       # display-scale prior; the direction test reads only the SIGN, never the size
+    spill_edge_status: [verified, reported]   # sourced edges feed spill_dose; unverified edges feed spill_dose_hyp only (labelled hypothesis)
+    near_sessions: 1
+    range_window: 252
 

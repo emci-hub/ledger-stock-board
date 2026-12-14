@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--from-saved", action="store_true", help="direction or size: re-score the saved predictions (no refits), e.g. to add calibration, the sniper check or the context-only layout")
     a = ap.parse_args(argv)
@@ -80,6 +80,15 @@ def main(argv: list[str]) -> int:
     out = root / cfg["league"]["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
     table = pd.read_parquet(src)
+    if a.task == "tags":
+        from crowd_data import league_tags as LT
+        res = LT.run(root, cfg)
+        res["columns"].to_parquet(out / "anchor_columns.parquet", index=False)
+        res["tags"].to_parquet(out / "anchor_tags.parquet", index=False)
+        md = LT.report_md(res)
+        (out / "league_report_tags.md").write_text(md, encoding="utf-8")
+        print(md)
+        return 0
     if a.task == "anchor":
         from crowd_data import league_anchor as LA
         res = LA.run(root, cfg)

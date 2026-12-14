@@ -21,10 +21,15 @@ def _cfg_with(cfg: dict, extra: bool, info: bool) -> dict:
     return c
 
 
-def _stamp_col(news: pd.DataFrame, cfg: dict) -> pd.Series:
+def _stamp_col(news: pd.DataFrame, cfg: dict, al: dict | None = None) -> pd.Series:
+    from . import league_live as LV
     rules, ir = LT.compile_rules(cfg), LT.info_rules(cfg)
+    wt = set(cfg["league"]["anchor"]["live"].get("word_tickers", []))
     out = []
-    for h in news["headline"].fillna(""):
+    for t, h in zip(news["ticker"], news["headline"].fillna("")):
+        if al is not None and not LV.relevance(t, h, al, wt):
+            out.append("off_topic")                                   # the headline never names this company
+            continue
         ks = LT.tag_headline(h, rules)
         if ks:
             signs = {int(rules[k][0]) for k in ks if rules[k][0] != 0}
@@ -39,18 +44,22 @@ def study(root: Path, cfg: dict, n_per_tier: int = 100, seed: int = 7) -> dict:
     TR = TI.compile_rules(cfg)
     tier = [TI.tier_of(r.headline, getattr(r, "source", ""), getattr(r, "url", ""), TR)[0] for r in news.itertuples()]
     news = news.assign(tier=tier)
-    arms = {"before (base keywords)": (False, False), "plus deal/results types": (True, False), "plus deal/results + info types": (True, True)}
+    from . import league_live as LV
+    arms = {"before (base keywords)": (False, False), "plus deal/results types": (True, False), "plus deal/results + info types": (True, True), "same + wrong-company filter": (True, True)}
     res, cols = {}, {}
+    al_cfg = _cfg_with(cfg, True, True)
+    al_cfg["league"]["anchor"]["live"]["relevance"] = True
+    al = LV.aliases(root, al_cfg)
     for name, (e, i) in arms.items():
-        s = _stamp_col(news, _cfg_with(cfg, e, i))
+        s = _stamp_col(news, _cfg_with(cfg, e, i), al if "filter" in name else None)
         cols[name] = s
         c = s.value_counts(normalize=True)
         res[name] = {k: float(c.get(k, 0.0)) for k in ("good", "bad", "mixed", "wait", "info", "untagged")}
-    last = cols["plus deal/results + info types"]
+    last = cols["same + wrong-company filter"]
     left = news.loc[last == "untagged", "headline"].fillna("").str.lower()
     words = Counter(w for h in left for w in set(re.findall(r"[a-z']{4,}", h)))
     grams = Counter(g for h in left for g in set(" ".join(p) for p in zip(*(lambda t: (t, t[1:]))(re.findall(r"[a-z']{3,}", h)))))
-    by_tier = {t: {k: float((last[news["tier"] == t] == k).mean()) for k in ("good", "bad", "mixed", "wait", "info", "untagged")} for t in sorted(news["tier"].unique())}
+    by_tier = {t: {k: float((last[news["tier"] == t] == k).mean()) for k in ("good", "bad", "mixed", "wait", "info", "untagged", "off_topic")} for t in sorted(news["tier"].unique())}
     rng = np.random.default_rng(seed)
     samp = []
     for t, g in news.groupby("tier"):
@@ -61,12 +70,12 @@ def study(root: Path, cfg: dict, n_per_tier: int = 100, seed: int = 7) -> dict:
 
 
 def md(r: dict) -> str:
-    L = [f"# Headline stamp coverage on {r['n']:,} stored headlines ($0, keyword rules)", "", "| arm | good | bad | mixed | wait | info | untagged |", "|---|---|---|---|---|---|---|"]
+    L = [f"# Headline stamp coverage on {r['n']:,} stored headlines ($0, keyword rules)", "", "| arm | good | bad | mixed | wait | info | untagged | off-topic |", "|---|---|---|---|---|---|---|---|"]
     for k, v in r["arms"].items():
-        L.append(f"| {k} | " + " | ".join(f"{v[c]:.1%}" for c in ("good", "bad", "mixed", "wait", "info", "untagged")) + " |")
+        L.append(f"| {k} | " + " | ".join(f"{v[c]:.1%}" for c in ("good", "bad", "mixed", "wait", "info", "untagged", "off_topic")) + " |")
     L += ["", "After widening, by tier:", ""]
     for t, v in r["by_tier_after"].items():
-        L.append(f"- tier {t}: " + ", ".join(f"{c} {v[c]:.1%}" for c in ("good", "bad", "mixed", "wait", "info", "untagged")))
+        L.append(f"- tier {t}: " + ", ".join(f"{c} {v[c]:.1%}" for c in ("good", "bad", "mixed", "wait", "info", "untagged", "off_topic")))
     L += ["", "Most common words left untagged: " + ", ".join(f"{w} ({c})" for w, c in r["top_words_left"]), "", "Most common pairs left untagged: " + ", ".join(f"{w} ({c})" for w, c in r["top_pairs_left"]), ""]
     return "\n".join(L)
 

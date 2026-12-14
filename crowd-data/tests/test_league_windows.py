@@ -68,3 +68,10 @@ def test_linked_does_not_make_wait_days():
     tl = TL.build_timeline(None, c, idx[-1].tz_localize("UTC") + pd.Timedelta(hours=14), bars, wts, ["NVDA"], pd.DataFrame(columns=["ticker", "date", "timing", "source", "note", "sign"]), pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing", "filed", "headline"]), tr)
     av = tl["by_ticker"]["AVGO"]
     assert len(av["events"]) == 1 and av["events"][0]["kind"] == "linked" and av["wait_days"] == []
+
+
+def test_morning_drops_wrong_company():
+    from crowd_data import league_live as LV
+    al = {"CSCO": {"cisco"}}
+    assert LV.relevance("CSCO", "Cisco guides EPS above estimate", al)
+    assert not LV.relevance("CSCO", "AMD results beat estimates", al)

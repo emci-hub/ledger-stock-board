@@ -70,10 +70,13 @@ def recent_tags(root: Path, cfg: dict, bars: dict, now: pd.Timestamp, keep: set[
     news = news[news["ticker"].isin(keep)]
     news = news[pd.to_datetime(news["time"], utc=True) >= now - pd.Timedelta(hours=int(cfg["league"]["anchor"]["morning"]["look_back_hours"]))]
     rules = LT.compile_rules(cfg)
+    from . import league_live as LV
+    al = LV.aliases(root, cfg)                                    # None unless live.relevance (dial): then a headline that never names the company is dropped
+    wt = set(s["live"].get("word_tickers", []))
     rows = []
     for r in news.itertuples():
         types = LT.tag_headline(r.headline, rules)
-        if not types:
+        if not types or not LV.relevance(r.ticker, r.headline, al, wt):
             continue
         tm = LT.timing_of(pd.Timestamp(r.time), cfg)
         et = pd.Timestamp(r.time).tz_convert(s["market_tz"]).tz_localize(None)

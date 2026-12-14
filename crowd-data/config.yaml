@@ -1432,3 +1432,17 @@ paper_desk:
                                    # opening spreads have settled and overnight open-interest is in. Decisions use the PREVIOUS evening's cells (filings, closes
                                    # all known by then), entry quotes come from this morning: no peeking at anything that happened after the decision.
     task_name: "Crowd Signal paper desk"
+
+league:                            # step 1 of linking the engines (emci 2026-12-14): walk-forward league table. MEASUREMENT ONLY, changes no live number.
+  enabled: false                   # dial, default off. league_run.py refuses until emci flips it in config.local.yaml
+  label: y                         # forward 5-session abnormal move from the day-cell table
+  horizon: 5                       # sessions y looks ahead; a row is trainable for session d only if its date <= d minus this many sessions
+  start: "2026-01-02"              # first test session (this year); end = newest row with a known y
+  refit_every: 5                   # sessions between refits (the training window expands each time)
+  min_train_rows: 500              # fewer than this and an engine falls back to the base rate that session
+  min_cell_n: 30                   # counted engine: a past-case cell needs this many closed cases, else it abstains
+  min_n: 30                        # fewer scored rows than this = UNDECIDED
+  alpha: 0.05                      # family-wise; divided by the number of engines compared (Bonferroni)
+  bootstrap: {reps: 2000, seed: 20261214}   # weekly-block bootstrap, same resample for every engine
+  engines: [base_rate, ridge, boost, counted]   # ridge and boost reuse the paper_desk.models specs of the same kind
+  out_dir: league                  # under data_root; predictions parquet + league_report.md

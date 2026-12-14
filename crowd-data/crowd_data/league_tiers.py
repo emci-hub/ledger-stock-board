@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlparse
 
+import numpy as np
 import pandas as pd
 
 
@@ -69,13 +70,120 @@ def dose_weight(tier: str, cfg: dict) -> float:
     S = settings(cfg)
     if not S.get("apply"):
         return 1.0                                       # dial OFF: nothing changes
-    return float(S["dose"].get(int(tier), 0.0)) if tier in ("1", "2", "3") else 0.0
+    return knob_weight(tier, cfg)
 
 
 def shadow_weight(tier: str, cfg: dict) -> float:
     """The weight the dial WOULD give (shadow mode shows it without changing any number)."""
+    return knob_weight(tier, cfg)
+
+
+def knob_weight(tier: str, cfg: dict, untiered: float | None = None) -> float:
+    """Trust knob 0-10 per tier; dose weight = knob / 10 (tier 1 real, 2 reported, 3 rumor, 'untiered')."""
+    T = settings(cfg)["trust"]
+    name = {"1": "real", "2": "reported", "3": "rumor"}.get(tier, "untiered")
+    v = untiered if (untiered is not None and name == "untiered") else T[name]
+    return float(v) / 10.0
+
+
+def knobs(cfg: dict) -> dict:
     S = settings(cfg)
-    return float(S["dose"].get(int(tier), 0.0)) if tier in ("1", "2", "3") else 0.0
+    return {"real": S["trust"]["real"], "reported": S["trust"]["reported"], "rumor": S["trust"]["rumor"], "untiered": S["trust"]["untiered"], "scale": "0-10 (dose weight = knob / 10)",
+            "tiers_apply": bool(S.get("apply")), "door_shrink": cfg["league"]["anchor"]["timeline"]["door_shrink"]}
+
+
+def _norm(h, n: int) -> str:
+    import re as _re
+    return _re.sub(r"[^a-z0-9]", "", str(h).lower())[:n]
+
+
+def dedup(news: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Collapse near-identical headlines (same ticker, same UTC day, same leading letters/digits): one syndicated story is one story."""
+    n = int(settings(cfg)["dedup"]["key_chars"])
+    day = pd.to_datetime(news["time"], utc=True).dt.strftime("%Y-%m-%d")
+    key = news["headline"].map(lambda h: _norm(h, n))
+    return news.loc[~pd.DataFrame({"t": news["ticker"].to_numpy(), "d": day.to_numpy(), "k": key.to_numpy()}).duplicated().to_numpy()].reset_index(drop=True)
+
+
+def _auc(score: np.ndarray, hit: np.ndarray) -> float:
+    s = pd.Series(score).rank()
+    n1 = int(hit.sum()); n0 = len(hit) - n1
+    if n1 == 0 or n0 == 0:
+        return float("nan")
+    return float((s[hit.astype(bool)].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
+
+
+def knob_test(root: Path, cfg: dict) -> dict:
+    """Walk-forward test of the untiered knob (0 / 2.5 / 5 / 10) on stored 2026 headlines. Score = |net signed tag dose| on a ticker-day; target = a big market-adjusted day-0 move
+    (|x| >= big_x). Pick the knob on days before train_end, report the same knob on the days after. Size only: direction is a coin flip and is not scored here."""
+    from . import league_anchor as LA, league_tags as LT
+    S = cfg["league"]["anchor"]; K = settings(cfg)["knob"]
+    news = LT.load_news(root)
+    if news.empty:
+        return {"error": "no stored headlines"}
+    n_raw = len(news)
+    news = dedup(news, cfg)
+    t = tier_news(news, cfg)
+    rules = LT.compile_rules(cfg)
+    bars = {x: b for x in set(t["ticker"]) | {"SPY"} if (b := LA._bars(root, x)) is not None}
+    spy = bars.get("SPY")
+    rows = []
+    for r in t.itertuples():
+        b = bars.get(r.ticker)
+        if b is None:
+            continue
+        types = [k for k in LT.tag_headline(r.headline, rules) if rules[k][0] != 0]
+        if not types:
+            continue
+        d0 = LT.effective_day(r.time, b.index, cfg)
+        if d0 is None:
+            continue
+        for k in types:
+            rows.append((r.ticker, d0, r.tier, rules[k][0]))
+    d = pd.DataFrame(rows, columns=["ticker", "day0", "tier", "sign"])
+    if d.empty:
+        return {"error": "no tagged headlines"}
+    cache: dict = {}
+
+    def x0(tk, day):
+        key = (tk, day)
+        if key not in cache:
+            b = bars[tk]
+            ex = b["close"].pct_change() - spy["close"].pct_change().reindex(b.index)
+            i = b.index.get_loc(day)
+            base = ex.iloc[max(0, i - 250):i].abs().median() * 1.4826
+            cache[key] = ex.iloc[i] / base if base and np.isfinite(base) else np.nan
+        return cache[key]
+    grp = d.groupby(["ticker", "day0"])
+    days = grp.size().reset_index(name="n")[["ticker", "day0"]]
+    days["x"] = [abs(x0(a, b)) for a, b in zip(days["ticker"], days["day0"])]
+    days = days[days["x"].notna()].reset_index(drop=True)
+    days["big"] = (days["x"] >= float(S["big_x"])).astype(int)
+    tcount = {tt: d[d["tier"] == tt].groupby(["ticker", "day0"])["sign"].sum() for tt in ("1", "2", "3", "untiered")}   # signed sum per tier
+    cut = pd.Timestamp(K["train_end"])
+    out = []
+    for kn in K["grid"]:
+        sc = np.zeros(len(days))
+        net = sum(tcount[tt].reindex(pd.MultiIndex.from_frame(days[["ticker", "day0"]])).fillna(0).to_numpy() * knob_weight(tt, cfg, untiered=kn) for tt in tcount)
+        sc = np.abs(net)
+        tr, te = (days["day0"] < cut).to_numpy(), (days["day0"] >= cut).to_numpy()
+        out.append({"untiered_knob": kn, "train_auc": round(_auc(sc[tr], days["big"].to_numpy()[tr]), 4), "test_auc": round(_auc(sc[te], days["big"].to_numpy()[te]), 4)})
+    tab = pd.DataFrame(out)
+    tr_n, te_n = int((days["day0"] < cut).sum()), int((days["day0"] >= cut).sum())
+    thin = tr_n < int(K["min_days"]) or te_n < int(K["min_days"])
+    best = tab.sort_values(["train_auc", "untiered_knob"], ascending=[False, True]).iloc[0]
+    return {"headlines_raw": n_raw, "headlines_after_dedup": len(news), "ticker_days": len(days), "train_days": tr_n, "test_days": te_n, "big_share": round(float(days["big"].mean()), 3),
+            "table": tab, "chosen_on_train": float(best["untiered_knob"]), "test_auc_at_chosen": float(tab.loc[tab["untiered_knob"] == best["untiered_knob"], "test_auc"].iloc[0]), "thin": thin,
+            "note": "AUC 0.5 = no skill. Pick on train days only; the test column is the honest number. Size only. Fixed tier knobs (real 10, reported 5, rumor 0) are held as set."}
+
+
+def knob_md(k: dict) -> str:
+    if k.get("error"):
+        return f"# Untiered knob test\n\n{k['error']}\n"
+    return "\n".join(["# Untiered trust knob, walk-forward on stored 2026 headlines ($0)", "",
+                      f"Headlines {k['headlines_raw']} -> {k['headlines_after_dedup']} after dedup of near-identical stories. Ticker-days {k['ticker_days']} (train {k['train_days']}, test {k['test_days']}); big-move share {k['big_share']}.",
+                      "", "```", k["table"].to_string(index=False), "```", "",
+                      f"Chosen on train days: untiered knob {k['chosen_on_train']} (test AUC {k['test_auc_at_chosen']}). {'THIN: too few days either side, treat as a start only. ' if k['thin'] else ''}{k['note']}"]) + "\n"
 
 
 def audit(news: pd.DataFrame, cfg: dict, seed: int = 20261214) -> dict:
@@ -100,6 +208,14 @@ def report_md(a: dict) -> str:
     for k, name in (("1", "Tier 1 real / scheduled"), ("2", "Tier 2 reported"), ("3", "Tier 3 rumor"), ("untiered", "Untiered (no rule placed it)")):
         L += ["", f"## Examples: {name}", f(a["examples"][k])]
     return "\n".join(L) + "\n"
+
+
+def run_knob(root: Path, cfg: dict) -> str:
+    md = knob_md(knob_test(root, cfg))
+    out = root / cfg["league"]["out_dir"]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "league_report_knob.md").write_text(md, encoding="utf-8")
+    return md
 
 
 def run(root: Path, cfg: dict) -> str:

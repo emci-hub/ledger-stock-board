@@ -55,3 +55,15 @@ def test_line_for_signed_and_binary_never_pick_a_door():
     assert "leans good (70% vs 30%)" in lean and "not a call" in lean and "-2.1%" in lean                      # a lean never hides the other door
     thin = TL.line_for({**bi, "doors": {"n": 3, "thin": True}}, CFG)
     assert "Both doors are shown" not in thin and "leans" not in thin
+
+
+def test_door_shrink_moves_percentages_toward_half_and_keeps_move_sizes():
+    import copy
+    from crowd_data import league_timeline as TL
+    d = {"n": 20, "thin": False, "good": {"move": 2.0, "p": 0.75, "n": 15}, "bad": {"move": -1.5, "p": 0.25, "n": 5}}
+    off = copy.deepcopy(CFG)
+    assert TL.shrink_doors(d, off) == d                                                       # dial off: untouched
+    on = copy.deepcopy(CFG)
+    on["league"]["anchor"]["timeline"]["door_shrink"] = {"apply": True, "k": 0.4}
+    o = TL.shrink_doors(d, on)
+    assert o["good"]["p"] == 0.6 and o["bad"]["p"] == 0.4 and o["good"]["move"] == 2.0 and o["good"]["p_raw"] == 0.75

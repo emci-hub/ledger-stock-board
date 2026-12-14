@@ -1492,7 +1492,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       downgrade:       {sign: -1, patterns: ["downgrad", "cuts? .{0,20}(price )?target", "lowers? .{0,20}(price )?target"]}
       upgrade:         {sign: 1,  patterns: ["upgrad", "raises? .{0,20}(price )?target"]}
       hearing:         {sign: 0,  patterns: ["hearing", "testif", "to testify"]}
-      senators:        {sign: -1, patterns: ["senator", "lawmakers? (demand|urge|call|press)", "warren"]}
+      senators:        {sign: -1, patterns: ["senator", "lawmakers? (demand|urge|call|press)", "(sen\\.?|senator) (elizabeth )?warren", "elizabeth warren", "warren (letter|demand|urge|ask|press|slam|call|wrote|write)"]}
       demand_letter:   {sign: -1, patterns: ["demand letter", "letter to .{0,40}(ceo|nvidia|microsoft|amd|oracle)", "demands? (answers|that)"]}
       lockup:          {sign: -1, patterns: ["lock-?up"]}
       earnings_tonight: {sign: 0, patterns: ["earnings (tonight|today|tomorrow|this week|preview|on)", "to report (earnings|results)", "ahead of (its )?earnings", "earnings (due|set for)"]}
@@ -1544,6 +1544,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       earnings_lookback: 12
       window_sessions: 5
       lean_threshold: 0.6           # Amendment 8: a lean is stated only when >= 60% of past cases sit on one side; both doors are always shown
+      door_shrink: {apply: false, k: 1.0}   # dial: stated door chance = 0.5 + k * (counted share - 0.5). k comes from the earnings-day calibration report (fit on the first 60%, checked on the last 40%)
       stack_factor: 0.56            # same-direction stacking is sub-additive (step 0 measured ratio)
       max_binary_in_stack: 4
       bottom_third: 0.3333
@@ -1562,7 +1563,9 @@ league:                            # step 1 of linking the engines (emci 2026-12
     tiers:                          # Amendment 10 (frozen 2026-12-14): real / reported / rumor. Rules by keyword + outlet, $0. apply = dial.
       shadow: false                 # display only: the timeline shows each events tier and the dose weight it would get; no number changes
       apply: false                  # OFF: tag doses unchanged. ON: tag dose x tier weight, rumor = flag only
-      dose: {1: 1.0, 2: 0.5, 3: 0.0}
+      trust: {real: 10, reported: 5, rumor: 0, untiered: 5}   # emci 2026-12-14: 0-10 trust knob per tier, dose weight = knob / 10. Untiered starts at the value `--task knob` supports on stored 2026 history, then adjusts by calibration (not set by hand after a result)
+      knob: {grid: [0, 2.5, 5, 10], train_end: "2026-07-01", min_days: 200}   # walk-forward test of the untiered knob: pick on days before train_end, score after
+      dedup: {apply: false, key_chars: 60}   # collapse near-identical headlines (same ticker, same day, same first key_chars letters/digits) before dosing
       primary_sources: [sec, edgar, business wire, businesswire, pr newswire, prnewswire, globenewswire, globe newswire, accesswire, nasdaq, nyse, federal reserve, whitehouse, white house, congress, house.gov, senate.gov, company press release]
       reputable_sources: [reuters, bloomberg, wall street journal, wsj, financial times, ft.com, cnbc, barron, new york times, nytimes, associated press, ap news, the information, washington post, marketwatch, investopedia, the verge, axios, politico, benzinga, yahoo]
       social_sources: [reddit, stocktwits, twitter, x.com, tiktok, youtube, telegram, discord, facebook, seeking alpha, seekingalpha, motley fool, fool.com, zerohedge, insider monkey, investorplace]

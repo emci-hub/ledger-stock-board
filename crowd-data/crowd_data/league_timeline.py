@@ -111,6 +111,20 @@ def doors(moves: pd.Series, min_n: int) -> dict:
             "bad": {"move": round(float(dn.mean()), 2) if len(dn) else None, "p": round(len(dn) / len(m), 3), "n": int(len(dn))}, "abs_mean": round(float(m.abs().mean()), 2)}
 
 
+def shrink_doors(dd: dict, cfg: dict) -> dict:
+    """Dial `timeline.door_shrink`: stated door chance = 0.5 + k * (counted share - 0.5). Move sizes stay as counted. Raw share kept as p_raw."""
+    sh = settings(cfg)["door_shrink"]
+    if not sh.get("apply") or not dd or dd.get("thin") or not dd.get("good") or not dd.get("bad"):
+        return dd
+    k = float(sh["k"])
+    pg = 0.5 + k * (float(dd["good"]["p"]) - 0.5)
+    out = dict(dd)
+    out["good"] = {**dd["good"], "p_raw": dd["good"]["p"], "p": round(pg, 3)}
+    out["bad"] = {**dd["bad"], "p_raw": dd["bad"]["p"], "p": round(1 - pg, 3)}
+    out["shrink_k"] = k
+    return out
+
+
 def implied_move(root: Path, cfg: dict, ticker: str, event_day: pd.Timestamp, read_options, asof: pd.Timestamp | None = None) -> dict | None:
     """Nearest expiry on or after the event, ATM straddle mid / spot, from the newest stored quote date. Includes non-event days; as-of date shown."""
     try:
@@ -292,6 +306,7 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
         evs = sorted(per[t], key=lambda e: (e["lands"], e["label"]))
         for e in evs:
             if e["kind"] == "binary":
+                e["doors"] = shrink_doors(e["doors"], cfg)
                 dd = e["doors"]
                 e["good"], e["bad"] = (dd.get("good"), dd.get("bad")) if not dd.get("thin") else (None, None)
             e["state"] = "wait" if e["kind"] == "binary" else ("bad" if e["sign"] < 0 else "good")

@@ -30,7 +30,7 @@ def test_dose_weight_is_one_while_the_dial_is_off_and_tiered_when_on():
     assert TI.dose_weight("3", CFG) == 1.0 and TI.dose_weight("untiered", CFG) == 1.0         # off: nothing changes
     on = copy.deepcopy(CFG)
     on["league"]["anchor"]["tiers"]["apply"] = True
-    assert (TI.dose_weight("1", on), TI.dose_weight("2", on), TI.dose_weight("3", on), TI.dose_weight("untiered", on)) == (1.0, 0.5, 0.0, 0.0)
+    assert (TI.dose_weight("1", on), TI.dose_weight("2", on), TI.dose_weight("3", on), TI.dose_weight("untiered", on)) == (1.0, 0.5, 0.0, 0.5)
 
 
 def test_audit_counts_shares_examples_and_flags_unlisted_sources():
@@ -63,3 +63,42 @@ def test_review_fixes_reportedly_may_unnamed_scheduled_opinion_and_year():
     assert t("Nvidia earnings date could move, sources say", "Reuters") == "3"                # scheduled but rests on unnamed sources
     assert t("CIBC Initiates Coverage On Talen Energy, Announces Price Target of $499", "Benzinga") != "1"
     assert t("Quantum Computing Is Eyeing a 2028 Breakthrough, 2 ETFs Could Capture It", "Benzinga") == "3"   # a year is not a date
+
+
+def test_trust_knob_is_zero_to_ten_and_dedup_collapses_syndicated_copies():
+    on = copy.deepcopy(CFG)
+    on["league"]["anchor"]["tiers"]["apply"] = True
+    on["league"]["anchor"]["tiers"]["trust"]["untiered"] = 2.5
+    assert TI.dose_weight("untiered", on) == 0.25 and TI.knob_weight("untiered", on, untiered=10) == 1.0 and TI.knob_weight("1", on) == 1.0
+    n = pd.DataFrame({"time": pd.Timestamp("2026-12-01 15:00", tz="UTC"), "ticker": ["A", "A", "B"], "headline": ["Nvidia Beats Estimates, Stock Jumps!", "nvidia beats estimates -- stock jumps", "Nvidia Beats Estimates, Stock Jumps!"]})
+    assert len(TI.dedup(n, CFG)) == 2                                                         # same ticker+day+text once; other ticker kept
+    assert TI.knobs(CFG)["real"] == 10
+
+
+def test_warren_buffett_is_not_senator_warren():
+    from crowd_data import league_tags as LT
+    r = LT.compile_rules(CFG)
+    assert "senators" not in LT.tag_headline("Warren Buffett said this is the 1 move", r)
+    assert "senators" in LT.tag_headline("Sen. Warren letter to Commerce on export licenses", r) and "senators" in LT.tag_headline("Elizabeth Warren demands answers", r)
+
+
+def test_knob_test_runs_walk_forward_and_prefers_the_weight_that_sees_big_days(tmp_path):
+    import numpy as np
+    rng = np.random.default_rng(3)
+    idx = pd.bdate_range("2026-01-02", "2026-11-30")
+    st = tmp_path / "store" / "stocks"
+    st.mkdir(parents=True)
+    r = rng.normal(0, 0.01, len(idx))
+    big = rng.random(len(idx)) < 0.15
+    r_a = np.where(big, 0.08, r)                                               # AAA's big days are the days its untiered headlines hit
+    for tk, rr in {"AAA": r_a, "SPY": rng.normal(0, 0.005, len(idx))}.items():
+        c = 100 * np.cumprod(1 + rr)
+        pd.DataFrame({"date": idx, "open": c, "high": c * 1.01, "low": c * 0.99, "close": c}).to_parquet(st / f"{tk}.parquet")
+    nd = tmp_path / "store" / "talk" / "finnhub_news"
+    nd.mkdir(parents=True)
+    rows = [{"ticker": "AAA", "time": (d + pd.Timedelta(hours=14)).tz_localize("UTC"), "headline": f"Analyst issues downgrade number {i}", "source": "Odd Blog", "url": ""} for i, d in enumerate(idx[big])]
+    rows += [{"ticker": "AAA", "time": (d + pd.Timedelta(hours=14)).tz_localize("UTC"), "headline": f"Analyst issues downgrade note {i}", "source": "Odd Blog", "url": ""} for i, d in enumerate(idx[~big][::9])]
+    pd.DataFrame(rows).to_parquet(nd / "AAA.parquet")
+    k = TI.knob_test(tmp_path, CFG)
+    assert k.get("error") is None and list(k["table"]["untiered_knob"]) == CFG["league"]["anchor"]["tiers"]["knob"]["grid"]
+    assert k["train_days"] > 0 and k["test_days"] > 0 and "table" in k and TI.knob_md(k).startswith("# Untiered trust knob")

@@ -103,7 +103,24 @@ def earnings_backtest(root: Path, cfg: dict, bars: dict, tickers: list[str], rea
     side = np.where(d["actual"] > 0, 1, -1)
     # middle half of the door that happened: between that side's 25th and 75th percentile of prior (simplified to the overall p25/p75 span when the side is thin)
     inside_iqr = ((d["actual"] >= d["p25"]) & (d["actual"] <= d["p75"])).mean()
-    out = {"n": int(len(d)), "tickers": int(d["ticker"].nunique()), "brier": round(brier, 4), "brier_coin": 0.25, "reliability": rel, "inside_prior_min_max": round(float(inside_mm), 3),
+    # shrinkage toward 50%: p' = 0.5 + k (p - 0.5); k = least squares through the origin of (good - 0.5) on (p - 0.5), clipped to 0..1.
+    def kfit(x):
+        den = float(((x["p_good"] - 0.5) ** 2).sum())
+        return float(np.clip(((x["p_good"] - 0.5) * (x["good"] - 0.5)).sum() / den, 0, 1)) if den > 0 else 1.0
+
+    def brier_k(x, k):
+        return float(((0.5 + k * (x["p_good"] - 0.5) - x["good"]) ** 2).mean())
+    k_all = kfit(d)
+    ds = d.sort_values("landing").reset_index(drop=True)
+    cut = int(len(ds) * 0.6)
+    k_tr = kfit(ds.iloc[:cut])
+    te = ds.iloc[cut:]
+    d["p_shrunk"] = 0.5 + k_all * (d["p_good"] - 0.5)
+    rel2 = d.assign(bucket=pd.cut(d["p_shrunk"], bk, include_lowest=True)).groupby("bucket", observed=True).agg(cases=("good", "size"), stated=("p_shrunk", "mean"), realized=("good", "mean")).reset_index()
+    rel2["bucket"] = rel2["bucket"].astype(str)
+    shrink = {"k_all": round(k_all, 3), "k_fit_first_60pct": round(k_tr, 3), "brier_before_all": round(brier, 4), "brier_after_all": round(brier_k(d, k_all), 4),
+              "holdout_last_40pct": {"n": int(len(te)), "brier_before": round(brier_k(te, 1.0), 4), "brier_after_with_k_from_first_60pct": round(brier_k(te, k_tr), 4)}, "reliability_after": rel2}
+    out = {"shrink": shrink, "n": int(len(d)), "tickers": int(d["ticker"].nunique()), "brier": round(brier, 4), "brier_coin": 0.25, "reliability": rel, "inside_prior_min_max": round(float(inside_mm), 3),
            "inside_prior_middle_half": round(float(inside_iqr), 3), "mean_abs_actual_pct": round(float(d["actual"].abs().mean()), 2),
            "door_estimate_error_pct": round(float(np.nanmean(np.abs(d["actual"] - door_est))), 2), "thin": len(d) < int(S["min_n_backtest"])}
     if read_options is not None:
@@ -135,7 +152,12 @@ def report_md(fx: dict, bt: dict, frozen: dict) -> str:
     else:
         L += [f"- events {bt['n']} across {bt['tickers']} tickers{' (THIN)' if bt['thin'] else ''}; Brier {bt['brier']} vs coin {bt['brier_coin']}",
               f"- actual inside the prior min-max {bt['inside_prior_min_max']}, inside the prior middle half {bt['inside_prior_middle_half']}; mean actual |move| {bt['mean_abs_actual_pct']}%; door estimate error {bt['door_estimate_error_pct']}% on average",
-              "- reliability (stated chance of a good outcome vs what happened):", "```\n" + bt["reliability"].to_string(index=False) + "\n```", f"- implied-move check: {bt.get('implied', 'no stored options for these events')}"]
+              "- reliability (stated chance of a good outcome vs what happened):", "```\n" + bt["reliability"].to_string(index=False) + "\n```", f"- implied-move check: {bt.get('implied', 'no stored options for these events')}"] + (
+        ["", "## Door percentages shrunk toward 50% (calibration before / after; move sizes unchanged)", f"- k (all {bt['n']} events) = {bt['shrink']['k_all']}; k fit on the first 60% by date = {bt['shrink']['k_fit_first_60pct']}",
+         f"- Brier before {bt['shrink']['brier_before_all']} -> after {bt['shrink']['brier_after_all']} (coin 0.25); in-sample, one parameter",
+         f"- Holdout (last 40% by date, n={bt['shrink']['holdout_last_40pct']['n']}): before {bt['shrink']['holdout_last_40pct']['brier_before']} -> after {bt['shrink']['holdout_last_40pct']['brier_after_with_k_from_first_60pct']} using the k from the first 60%",
+         "- reliability AFTER shrink (stated vs realized):", "```\n" + bt["shrink"]["reliability_after"].to_string(index=False) + "\n```",
+         "Turning it on = set `league.anchor.timeline.door_shrink` apply true and k to the value above (dial, default off)."] if bt.get("shrink") else [])
     return "\n".join(L) + "\n"
 
 

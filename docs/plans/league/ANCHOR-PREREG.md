@@ -91,3 +91,9 @@ Finding first (code reading): the app does NOT filter rumor from real today. Sto
 ### Amendment 10b (2026-12-14, emci): scheduled beats soft wording, shadow mode
 - `scheduled_patterns` (earnings date/call, hearing, lock-up expiry, annual meeting): always tier 1 even with soft wording ("could", "may"). Rumor wording with no date or paper word stays tier 3, even from a reputable outlet. "letter to/on/from" counts as paper.
 - Dial `tiers.shadow` (default off): the timeline prints each event's tier, why, and the dose weight it WOULD get. No number changes; `tiers.apply` stays off until emci says so. Shadow stack drops weight-0 events; tier 2 not half-weighted in the range.
+
+### Amendment 11 (2026-12-14, emci rulings, dials default off)
+- **Trust knob 0-10 per tier** replaces the fixed dose table: real 10, reported 5, rumor 0, untiered starts at the value the data supports (`league_run.py --task knob`: untiered knob 0 / 2.5 / 5 / 10, chosen on 2026 days before `knob.train_end`, scored on the days after; size only, AUC of |net tag dose| vs a big day-0 move) and then adjusts by calibration, not by hand after a result. Dose weight = knob / 10. Shown in the app (morning read "Trust knobs" line). `tiers.apply` stays off.
+- **Dedup** of near-identical headlines (same ticker, same UTC day, same first `key_chars` letters/digits) before dosing: dial `tiers.dedup.apply`, off; the knob test always dedups.
+- **Door shrink**: stated door chance = 0.5 + k (counted share - 0.5), k = least squares through the origin on the earnings-day backtest, clipped 0..1; fit on the first 60% by date, scored on the last 40%; before/after calibration table in the fixture report. Move sizes unchanged. Dial `timeline.door_shrink`, off.
+- **Warren bug**: "warren" alone no longer tags NVDA bad. Needs Sen./Senator/Elizabeth Warren or Warren + letter/demand/urge/ask/press/slam/call.

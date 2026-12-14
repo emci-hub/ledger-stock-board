@@ -49,6 +49,9 @@ def effective_day(ts, sessions: pd.DatetimeIndex, cfg: dict):
 def tag_news(news: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
     """One row per ticker-day-type: sign, timing, headline count, example headline."""
     rules = compile_rules(cfg)
+    if settings(cfg).get("tiers", {}).get("dedup", {}).get("apply"):        # dial: one syndicated story counts once
+        from . import league_tiers as _TI
+        news = _TI.dedup(news, cfg)
     rows = []
     for r in news.itertuples():
         b = bars.get(r.ticker)

@@ -121,3 +121,145 @@ def test_report_says_plainly_what_it_is():
     res = LG.run(t, _cfg(start=_start(t)))
     md = LG.report_md(res)
     assert "measurement only" in md.lower() and "base rate" in md.lower()
+
+
+# ---------------- Amendment 1: SIZE and TRUST ----------------
+def _size_cfg(table, **over):
+    cfg = _cfg(start=_start(table))
+    cfg["league"]["size"]["engines"] = ["base_rate", "recent_vol", "ridge", "counted"]
+    cfg["league"]["size"].update(over)
+    return cfg
+
+
+def _size_table(strength=2.0, seed=5, n_days=420, tickers=("AAA", "BBB", "CCC")):
+    """|y| scales with the column absx (a real size driver); recent_move_x is pure noise (so volatility persistence has nothing)."""
+    rng = np.random.default_rng(seed)
+    dates = pd.bdate_range("2025-01-02", periods=n_days)
+    rows = []
+    for t in tickers:
+        absx = np.abs(rng.normal(size=n_days))
+        y = rng.normal(size=n_days) * (0.4 + strength * absx)
+        d = pd.DataFrame({"ticker": t, "date": dates, "y": y, "absx": absx, "recent_move_x": rng.random(n_days),
+                          "last_key": "None", "layer": "x", "era": "e"})
+        d.loc[d.index[-BASE["league"]["horizon"]:], "y"] = np.nan
+        rows.append(d)
+    return pd.concat(rows, ignore_index=True)
+
+
+def test_size_no_peek_threshold_and_predictions_use_only_known_rows():
+    t = _size_table()
+    cfg = _size_cfg(t)
+    p0 = LG.walk_forward_size(t, cfg)
+    sessions = sorted(t["date"].unique())
+    d = pd.Timestamp(sessions[300])
+    h = cfg["league"]["horizon"]
+    t2 = t.copy()
+    t2.loc[t2["date"] > pd.Timestamp(sessions[300 - h]), "y"] *= 9.0   # poison what was not yet known at d: the big-move cut and every guess must not move
+    p1 = LG.walk_forward_size(t2, cfg)
+    a = p0[p0["date"] <= d].sort_values(["ticker", "date"]).reset_index(drop=True)
+    b = p1[p1["date"] <= d].sort_values(["ticker", "date"]).reset_index(drop=True)
+    for c in [c for c in a.columns if c.startswith("p_")] + ["thr"]:
+        np.testing.assert_allclose(a[c].to_numpy(), b[c].to_numpy(), err_msg=c)
+
+
+def test_size_real_driver_beats_base_rate_and_adds_over_recent_vol():
+    t = _size_table()
+    res = LG.run_size(t, _size_cfg(t))
+    by = {r["engine"]: r for r in res["table"]}
+    assert by["ridge"]["brier_skill"] > 0 and by["ridge"]["verdict"] == "GREEN"
+    assert by["ridge"]["adds_over_bench"] is True                          # recent_move_x is noise, so the real driver adds over it
+    assert by["recent_vol"]["verdict"] != "GREEN"
+    assert by["ridge"]["top_hit_share"] > by["ridge"]["base_share"]
+    assert res["alpha_each"] == pytest.approx(BASE["league"]["alpha"] / (BASE["league"]["alpha_families"] * 3))
+
+
+def test_size_pure_noise_is_not_green():
+    t = _size_table(strength=0.0, seed=11)
+    res = LG.run_size(t, _size_cfg(t))
+    assert all(r["verdict"] != "GREEN" for r in res["table"])
+
+
+def test_size_engine_that_only_repeats_recent_vol_adds_nothing():
+    rng = np.random.default_rng(2)
+    t = _size_table()
+    t["recent_move_x"] = np.abs(t["absx"] + rng.normal(scale=0.05, size=len(t)))   # now volatility persistence carries the whole signal
+    res = LG.run_size(t, _size_cfg(t))
+    by = {r["engine"]: r for r in res["table"]}
+    assert by["recent_vol"]["brier_skill"] > 0
+    assert by["ridge"]["adds_over_bench"] is False
+
+
+def _trust_inputs(strength=0.45, n_days=520, seed=4, tickers=("AAA", "BBB", "CCC", "DDD")):
+    """The lean is right more often when zf is high. dir_preds carries p_ridge and p_base_rate like the direction table does."""
+    rng = np.random.default_rng(seed)
+    dates = pd.bdate_range("2025-01-02", periods=n_days)
+    rows = []
+    for t in tickers:
+        zf = rng.normal(size=n_days)
+        p = 0.5 + rng.normal(scale=0.03, size=n_days)
+        lean_up = p >= 0.5
+        right = rng.random(n_days) < (0.5 + strength * (zf > 0))
+        y = np.where(right == lean_up, 1.0, -1.0) * (0.5 + rng.random(n_days))
+        rows.append(pd.DataFrame({"ticker": t, "date": dates, "y": y, "zf": zf, "p_ridge": p, "p_base_rate": 0.5}))
+    full = pd.concat(rows, ignore_index=True)
+    table = full[["ticker", "date", "y", "zf"]].assign(last_key="None", layer="x", era="e")
+    dirp = full[["ticker", "date", "y", "p_ridge", "p_base_rate"]]
+    dirp = dirp[dirp["date"] >= pd.Timestamp(_start(table, 200))].reset_index(drop=True)
+    return table, dirp
+
+
+def _trust_cfg(table):
+    cfg = _cfg(start=_start(table, 200))
+    cfg["league"]["trust"]["min_meta_rows"] = 200
+    return cfg
+
+
+def test_trust_meta_finds_when_the_lean_is_right_and_beats_own_confidence():
+    table, dirp = _trust_inputs()
+    res = LG.run_trust(table, dirp, _trust_cfg(table))
+    by = {r["engine"]: r for r in res["table"]}
+    assert by["meta"]["auc"] > 0.6 and by["meta"]["verdict"] == "GREEN"
+    assert by["meta"]["beats_own_confidence"] is True
+    assert by["meta"]["top_lift"] > 0
+    assert by["own_confidence"]["verdict"] != "GREEN"
+    assert res["n_rows"] < len(dirp)                                         # warm-up rows are not scored
+
+
+def test_trust_no_peek_and_nothing_when_the_lean_is_a_coin_flip():
+    table, dirp = _trust_inputs()
+    cfg = _trust_cfg(table)
+    p0 = LG.walk_forward_trust(table, dirp, cfg)
+    sessions = sorted(table["date"].unique())
+    cut = pd.Timestamp(sessions[420])
+    h = cfg["league"]["horizon"]
+    d2 = dirp.copy()
+    d2.loc[d2["date"] > pd.Timestamp(sessions[420 - h]), "y"] *= -1.0         # flip every outcome not yet known at `cut`
+    p1 = LG.walk_forward_trust(table, d2, cfg)
+    a = p0[p0["date"] <= cut].sort_values(["ticker", "date"]).reset_index(drop=True)
+    b = p1[p1["date"] <= cut].sort_values(["ticker", "date"]).reset_index(drop=True)
+    np.testing.assert_allclose(a["p_meta"].to_numpy(), b["p_meta"].to_numpy())
+    coin_t, coin_d = _trust_inputs(strength=0.0, seed=8)
+    res = LG.run_trust(coin_t, coin_d, _trust_cfg(coin_t))
+    assert {r["engine"]: r for r in res["table"]}["meta"]["verdict"] != "GREEN"
+
+
+def test_size_and_trust_refuse_when_dial_is_off():
+    t = _size_table()
+    cfg = _size_cfg(t)
+    cfg["league"]["enabled"] = False
+    with pytest.raises(PermissionError):
+        LG.run_size(t, cfg, require_enabled=True)
+    table, dirp = _trust_inputs()
+    cfg2 = _trust_cfg(table)
+    cfg2["league"]["enabled"] = False
+    with pytest.raises(PermissionError):
+        LG.run_trust(table, dirp, cfg2, require_enabled=True)
+
+
+def test_reports_name_the_question_and_the_benchmark():
+    t = _size_table()
+    md = LG.report_md(LG.run_size(t, _size_cfg(t)))
+    assert "SIZE" in md and "recent volatility" in md.lower() and "measurement only" in md.lower()
+    table, dirp = _trust_inputs()
+    md2 = LG.report_md(LG.run_trust(table, dirp, _trust_cfg(table)))
+    assert "TRUST" in md2 and "own confidence" in md2.lower()

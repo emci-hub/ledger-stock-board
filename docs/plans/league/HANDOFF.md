@@ -1,8 +1,8 @@
 # HANDOFF: league table (measurement only)
-- Status: **L1 done** (walk-forward scorer, tests first). L2 = run on emci's PC next, then STOP and show the ranking.
-- Done: `crowd_data/league.py`, `league_run.py`, `league:` block in config.yaml (`enabled: false`, dial), `tests/test_league.py` (9 pass; no-peek poison test, embargo, same rows, abstain, Bonferroni, dial refuses when off). PREREG.md frozen before any result.
-- Fast check: ran new tests + test_local_config/paper_desk_c3/c7 once on Python 3.13 in the cloud sandbox (3.11 not available): 27 pass. `tools/check.py` does not exist in this repo.
-- Method note: engines refit every 5 sessions on an expanding window; training rows must have date index <= test session minus 5 (the label looks 5 sessions ahead).
-- emci checks after merge (PowerShell, one per line, from the repo folder): set `league: {enabled: true}` in crowd-data\config.local.yaml, then `python crowd-data\league_run.py`. Reads `paper\day_cells_table.parquet`, writes `league\league_report.md` under data_root.
-- Later: options-check gate test; blend vs gate vs funnel (needs emci's yes after the league table); forward-only grading of watchlist grade / face-card count; old Crowd Signal specialists on option P&L; overlap drop rule (skill <= corr x other skill).
-- Chunk status: L1 done, L2 pending.
+- Status: **L1 done and run** (direction: nothing beat the base rate, see the PR thread). **L3 built** (Amendment 1: SIZE and TRUST), run on the PC next, then STOP and show the 3-question ranking.
+- Done: `crowd_data/league.py` (walk_forward, walk_forward_size, walk_forward_trust, score, score_trust, report_md), `league_run.py --task direction|size|trust|all`, `league:` config block (`enabled: false` dial, plus `size:` and `trust:` settings frozen in PREREG Amendment 1 before any size/trust result), `tests/test_league.py` (17 pass: no-peek poison for direction, size and trust, embargo, same rows, abstain, Bonferroni, benchmark honesty, dial refuses when off).
+- Fast check: league tests + test_local_config/paper_desk_c3/c7 ran on Python 3.13 in the cloud sandbox (3.11 not available). `tools/check.py` does not exist in this repo.
+- Method: engines refit every 5 sessions on an expanding window; training rows need date index <= test session minus 5 (label looks 5 sessions ahead). SIZE cut = training-row |y| quantile, re-estimated per refit. TRUST trains only on earlier out-of-sample leans (warm-up rows not scored).
+- emci checks after merge (PowerShell, one per line, from the repo folder, `league: {enabled: true}` in crowd-data\config.local.yaml): `python crowd-data\league_run.py --task size` then `python crowd-data\league_run.py --task trust` (trust reads the saved direction predictions; run `--task direction` first if missing).
+- Later (needs emci's yes after he sees the ranking): options judge (expected move vs IV), CALL/PUT/STRANGLE/NO TRADE, blend/gate/funnel, forward-only grading of watchlist grade / face-card count, old Crowd Signal specialists on option P&L, overlap drop rule.
+- Chunk status: L1 done+run, L3 built, run pending.

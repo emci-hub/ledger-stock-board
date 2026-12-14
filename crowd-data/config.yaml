@@ -1446,3 +1446,14 @@ league:                            # step 1 of linking the engines (emci 2026-12
   bootstrap: {reps: 2000, seed: 20261214}   # weekly-block bootstrap, same resample for every engine
   engines: [base_rate, ridge, boost, counted]   # ridge and boost reuse the paper_desk.models specs of the same kind
   out_dir: league                  # under data_root; predictions parquet + league_report.md
+  alpha_families: 2                # Amendment 1: SIZE and TRUST tables split alpha again (direction table already ran at alpha / engines)
+  size:                            # Amendment 1 (frozen 2026-12-14 before any size result)
+    quantile: 0.75                 # big = |y| above this quantile of the TRAINING rows' |y|
+    top_frac: 0.10                 # share of top scores checked for hit share vs the base share
+    vol_column: recent_move_x      # the table's plain volatility-persistence column (benchmark engine recent_vol)
+    bench: recent_vol
+    engines: [base_rate, recent_vol, ridge, boost, counted]
+  trust:                           # Amendment 1: meta-label, when is our own lean right
+    lean: ridge                    # direction engine whose lean is judged (its out-of-sample predictions only)
+    min_meta_rows: 500             # earlier out-of-sample leans needed before the meta model speaks
+    top_frac: 0.5                  # top share by trust whose hit rate is compared with the overall hit rate

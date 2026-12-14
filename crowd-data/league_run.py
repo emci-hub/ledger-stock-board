@@ -1,8 +1,11 @@
 """Run the league table on the PC (measurement only). Needs league.enabled true in config.local.yaml.
-    python crowd-data\\league_run.py [path\\to\\day_cells_table.parquet]
-Writes <data_root>/league/league_preds.parquet and league_report.md, prints the report."""
+    python crowd-data\\league_run.py --task direction|size|trust|all [--table path\\to\\day_cells_table.parquet]
+direction = question 1 (up or down), size = question 2 (big or quiet), trust = question 3 (when is our lean right).
+trust reads the saved direction predictions (<data_root>/league/league_preds.parquet); `all` runs direction first and hands them over.
+Writes league_report.md (direction) or league_report_<task>.md, plus the predictions parquet, under <data_root>/league/ and prints the report."""
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -14,24 +17,51 @@ from crowd_data import league as LG  # noqa: E402
 from crowd_data.config import data_root, load_config  # noqa: E402
 
 
+def _save(res: dict, out: Path, task: str) -> None:
+    pred_name = "league_preds.parquet" if task == "direction" else f"league_{task}_preds.parquet"
+    rep_name = "league_report.md" if task == "direction" else f"league_report_{task}.md"
+    res["preds"].to_parquet(out / pred_name, index=False)
+    md = LG.report_md(res)
+    (out / rep_name).write_text(md, encoding="utf-8")
+    print(md)
+    print()
+
+
 def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all"], default="all")
+    ap.add_argument("--table")
+    a = ap.parse_args(argv)
     cfg = load_config()
     root = data_root(cfg)
-    src = Path(argv[0]) if argv else root / cfg["paper_desk"]["day"]["table_file"]
+    src = Path(a.table) if a.table else root / cfg["paper_desk"]["day"]["table_file"]
     if not src.exists():
         print(f"no table at {src}: run driver_lab.py event-objects first (writes it)")
         return 2
+    out = root / cfg["league"]["out_dir"]
+    out.mkdir(parents=True, exist_ok=True)
+    table = pd.read_parquet(src)
+    tasks = ["direction", "size", "trust"] if a.task == "all" else [a.task]
+    dir_preds = None
     try:
-        res = LG.run(pd.read_parquet(src), cfg, require_enabled=True)
+        for t in tasks:
+            if t == "direction":
+                res = LG.run(table, cfg, require_enabled=True)
+                dir_preds = res["preds"]
+            elif t == "size":
+                res = LG.run_size(table, cfg, require_enabled=True)
+            else:
+                if dir_preds is None:
+                    f = out / "league_preds.parquet"
+                    if not f.exists():
+                        print(f"trust needs the saved direction predictions at {f}: run --task direction first")
+                        return 4
+                    dir_preds = pd.read_parquet(f)
+                res = LG.run_trust(table, dir_preds, cfg, require_enabled=True)
+            _save(res, out, t)
     except PermissionError as e:
         print(e)
         return 3
-    out = root / cfg["league"]["out_dir"]
-    out.mkdir(parents=True, exist_ok=True)
-    res["preds"].to_parquet(out / "league_preds.parquet", index=False)
-    md = LG.report_md(res)
-    (out / "league_report.md").write_text(md, encoding="utf-8")
-    print(md)
     return 0
 
 

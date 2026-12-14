@@ -43,3 +43,22 @@ Cannot be replayed (no stored history, so forward-only): watchlist grade, face-c
 
 ## What this step does NOT do
 No blend, gate, funnel, no wiring into any screen. Those need emci's yes after he sees this table.
+
+---
+# Amendment 1 (2026-12-14, written AFTER the direction table was seen, BEFORE any size or trust result)
+emci's architecture: three questions, not one. The direction table (above) came out at no skill. This amendment adds the other two, scored in the same no-peek replay. Disclosure: the questions were chosen after seeing that direction fails, so they count as 2 more tests (alpha is split across both tables, `league.alpha_families`).
+
+## SIZE (the question we expect to be strong)
+- Truth: `big` = |y| above the `league.size.quantile` quantile of the TRAINING rows' |y| (re-estimated at each refit, never from future rows).
+- Engines: base_rate (share big in training), recent_vol (logistic on the table's own recent-move column only: plain volatility persistence), ridge, boost, counted (share big in the same event cell, abstains when thin).
+- Bar: Brier skill over base_rate (same bootstrap, same Bonferroni). Extra honest bar: skill over recent_vol. An engine that only matches recent_vol adds nothing from our event work: reported as "adds over recent volatility: no".
+- Also: rank correlation with |y|, and the hit share in the top `league.size.top_frac` of scores vs the base share.
+
+## TRUST (meta-label)
+- Truth: the direction engine's lean (`league.trust.lean`: P(up) above or below its own base rate) turned out right.
+- Meta engine: logistic on the table's features plus the lean strength, trained only on EARLIER out-of-sample leans whose outcomes were over (same horizon embargo). Needs `league.trust.min_meta_rows` of history first; rows before that are not scored.
+- Bar: the lean's own strength (own_confidence) is the benchmark. Meta must have AUC lower bound > 0.5 AND beat own_confidence's AUC (bootstrap lower bound of the difference > 0). Also the hit-rate of the top `top_frac` by trust minus the overall hit-rate.
+
+## Same rules
+Verdicts GREEN/YELLOW/RED/UNDECIDED as above, alpha = `alpha` / (`alpha_families` x engines compared). One run each. Changing any setting after seeing a score = a new dated trial.
+Not in this step: the options judge (expected move vs IV), CALL/PUT/STRANGLE/NO TRADE, any blend/gate/funnel, any wiring.

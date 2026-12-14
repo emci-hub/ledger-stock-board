@@ -162,3 +162,30 @@ def test_alpaca_stream_reads_for_our_tickers_only_and_failures_flag_the_pipe(tmp
     assert r2["n_errors"] == 1 and LV.health(tmp_path, c, now)["alpaca"]["last_error"]
     h = LV.health(tmp_path, c, now + pd.Timedelta(minutes=60))
     assert h["alpaca"]["status"] == "STALE" and h["sec"]["status"] == "never run"
+
+
+def test_news_newer_than_price_bars_still_lands_and_doses_linked_names(tmp_path):
+    c = _on()
+    _world(tmp_path)                                                            # bars end 2026-12-18 here; make the news land beyond them
+    ts = pd.Timestamp("2026-12-21 15:00", tz="UTC")                             # Monday after the last bar
+    r = LV.classify("AAA", "AAA signs $1 billion deal with Meta", "Reuters", "u", ts, c, TI.compile_rules(c), LT.compile_rules(c), pd.bdate_range("2026-11-02", "2026-12-18"))
+    assert r["day0"] == "2026-12-21"                                            # calendar fallback, not empty
+    assert LT.calendar_day(pd.Timestamp("2026-12-14 22:00", tz="UTC"), c) == pd.Timestamp("2026-12-15")   # after the bell -> next session
+
+
+def test_off_topic_headlines_get_no_dose_and_rotation_covers_everyone(tmp_path):
+    c = _on()
+    c["league"]["anchor"]["live"]["relevance"] = True
+    al = {"MSFT": {"microsoft", "azure"}}
+    on = LV.classify("MSFT", "Apple signs $1 billion wind-power deal", "Reuters", "u", pd.Timestamp("2026-12-14 17:00", tz="UTC"), c, TI.compile_rules(c), LT.compile_rules(c), None, aliases=al)
+    assert on["stamp"] == "off_topic" and on["dose"] == 0.0 and on["relevant"] is False
+    ok = LV.classify("MSFT", "Microsoft signs $1 billion deal with OpenAI", "Reuters", "u", pd.Timestamp("2026-12-14 17:00", tz="UTC"), c, TI.compile_rules(c), LT.compile_rules(c), None, aliases=al)
+    assert ok["stamp"] == "good" and ok["dose"] > 0
+    names = [f"T{i}" for i in range(60)] + ["NVDA"]
+    c["league"]["anchor"]["live"]["rest_per_cycle"] = 25
+    seen = set()
+    for _ in range(3):
+        got = LV.pick_tickers(tmp_path, c, sorted(names))
+        seen |= set(got)
+        assert "NVDA" in got and len(got) <= 25 + 8
+    assert seen >= set(names)                                                   # three cycles cover all 61

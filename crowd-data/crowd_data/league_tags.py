@@ -46,6 +46,16 @@ def timing_of(ts: pd.Timestamp, cfg: dict) -> str:
     return "before bell" if hm < s["bell_open"] else "intraday"
 
 
+def calendar_day(ts, cfg: dict) -> pd.Timestamp:
+    """Landing session by the calendar alone (weekends rolled forward), for news newer than the stored price bars. After the bell or a weekend = next business day. Holidays are not known here."""
+    s = settings(cfg)
+    et = pd.Timestamp(ts).tz_convert(s["market_tz"])
+    day = pd.Timestamp(et.date())
+    after = timing_of(ts, cfg) == "after bell" and et.weekday() < 5
+    d = day + pd.offsets.BDay(1) if after else (day if et.weekday() < 5 else day + pd.offsets.BDay(1))
+    return pd.Timestamp(d)
+
+
 def effective_day(ts, sessions: pd.DatetimeIndex, cfg: dict):
     """Session the headline's effect lands on: same session if before the close, else the next one; None if beyond the bars."""
     s = settings(cfg)

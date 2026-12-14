@@ -1569,6 +1569,9 @@ league:                            # step 1 of linking the engines (emci 2026-12
       hours_et: ["09:25", "16:30"]  # weekdays only, New York time
       lock_minutes: 10              # a poll still running blocks the next one for this long
       backfill_days: 2              # first ask for a ticker with no stored headlines
+      relevance: false              # DIAL (off): a headline that never names the company (or its ticker) gets no dose and the stamp off_topic (Finnhub tags articles to every company they mention)
+      aliases: {GOOGL: [google, alphabet], GOOG: [google, alphabet], META: [meta, facebook, instagram], AMD: [amd, advanced micro], AVGO: [broadcom], TSM: [tsmc, taiwan semiconductor], MU: [micron], MSFT: [microsoft, azure], AMZN: [amazon, aws], ORCL: [oracle], NVDA: [nvidia], TSLA: [tesla]}
+      rest_per_cycle: 25            # priority names every cycle + this many of the rest in rotation (0 = every name every cycle). About 40 calls = 80 s at 30 a minute
       pipes: [finnhub, alpaca, sec]  # pipes whose health is shown (a silent one is flagged STALE; the others keep running)
       stale_minutes: 20             # no successful check for this long during market hours = STALE
       dedup_hours: 24               # the same story from another pipe inside this window is ONE story (one dose); later copies only add to also_seen_by

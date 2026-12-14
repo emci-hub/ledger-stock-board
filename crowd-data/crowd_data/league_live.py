@@ -28,7 +28,7 @@ def stamp(types: dict) -> str:
 
 
 def classify(ticker: str, headline: str, source: str, url: str, ts: pd.Timestamp, cfg: dict, TR: dict, rules: dict, sessions: pd.DatetimeIndex | None = None,
-             types_override: dict | None = None, tier_override: str | None = None) -> dict:
+             types_override: dict | None = None, tier_override: str | None = None, aliases: dict | None = None) -> dict:
     A = cfg["league"]["anchor"]
     tier, why = (tier_override, "filed paper (SEC EDGAR)") if tier_override else TI.tier_of(headline, source, url, TR)
     w = TI.knob_weight(tier, cfg) if A["tiers"].get("apply") else 1.0
@@ -38,8 +38,43 @@ def classify(ticker: str, headline: str, source: str, url: str, ts: pd.Timestamp
     sign = 1 if st == "good" else (-1 if st == "bad" else 0)
     dose = round(sign * float(A["news_tag_dose"]) * w, 4)
     day0 = LT.effective_day(ts, sessions, cfg) if sessions is not None and len(sessions) else None
+    if day0 is None:                                                       # news newer than the stored price bars: land it by the calendar
+        day0 = LT.calendar_day(ts, cfg)
+    relevant = relevance(ticker, headline, aliases)
+    if not relevant:                                                       # the story is about another company: no dose, shown as off-topic
+        st, sign, dose = "off_topic", 0, 0.0
     return {"tier": tier, "tier_why": why, "trust": w, "types": ",".join(types), "stamp": st, "timing": LT.timing_of(ts, cfg), "day0": None if day0 is None else str(pd.Timestamp(day0).date()),
-            "sign": sign, "dose": dose, "binary": st == "wait", "flag_only": bool(st in ("good", "bad") and w == 0)}
+            "sign": sign, "dose": dose, "binary": st == "wait", "relevant": relevant, "flag_only": bool(st in ("good", "bad") and w == 0)}
+
+
+def aliases(root: Path, cfg: dict) -> dict | None:
+    """ticker -> name words that must appear in a headline for it to be about that company (dial `live.relevance`). From the SEC universe audit names plus `live.aliases`."""
+    S = settings(cfg)
+    if not S.get("relevance"):
+        return None
+    import re
+    out: dict = {}
+    ap = root / cfg["driver_lab"]["universe"]["audit_report"]
+    drop = {"inc", "corp", "corporation", "holdings", "holding", "ltd", "co", "company", "plc", "class", "the", "group", "technologies", "technology", "international", "limited", "ag", "nv", "sa", "adr"}
+    if ap.exists():
+        for t, v in json.loads(ap.read_text()).get("tickers", {}).items():
+            w = [x for x in re.findall(r"[a-z0-9]+", str(v.get("name") or "").lower()) if x not in drop]
+            if w:
+                out[t] = {w[0]}
+    for t, extra in (S.get("aliases") or {}).items():
+        out.setdefault(t, set()).update(x.lower() for x in extra)
+    return out
+
+
+def relevance(ticker: str, headline: str, al: dict | None) -> bool:
+    """The headline names the company (any alias) or its ticker. No alias known = trusted (never blocks on missing data)."""
+    if al is None or ticker not in al:
+        return True
+    import re
+    h = str(headline).lower()
+    if re.search(rf"\b{re.escape(ticker.lower())}\b", h):
+        return True
+    return any(a in h for a in al[ticker])
 
 
 def in_hours(now: pd.Timestamp, cfg: dict) -> bool:
@@ -109,6 +144,7 @@ def ingest(root: Path, cfg: dict, rows: list[dict], pipe: str, now: pd.Timestamp
     recent = old[pd.to_datetime(old["time"], utc=True) >= horizon] if len(old) else old
     seen = list(recent[["ticker", "headline", "url"]].itertuples(index=False)) if len(recent) else []
     TR, rules = TI.compile_rules(cfg), LT.compile_rules(cfg)
+    al = aliases(root, cfg)
     cache: dict = {}
     fresh, also = [], {}
     for r in rows:
@@ -120,7 +156,7 @@ def ingest(root: Path, cfg: dict, rows: list[dict], pipe: str, now: pd.Timestamp
         if t not in cache:
             b = LA._bars(root, t)
             cache[t] = None if b is None else b.index
-        c = classify(t, r["headline"], r["source"], r.get("url", ""), r["time"], cfg, TR, rules, cache[t], r.get("types_override"), r.get("tier_override"))
+        c = classify(t, r["headline"], r["source"], r.get("url", ""), r["time"], cfg, TR, rules, cache[t], r.get("types_override"), r.get("tier_override"), al if not r.get("tier_override") else None)
         fresh.append({"ticker": t, "time": r["time"], "headline": r["headline"], "source": r["source"], "url": r.get("url", ""), "pipe": pipe, **c, "also_seen_by": "", "received_at": now,
                       "classified_at": pd.Timestamp.now(tz="UTC"), "age_minutes": round((now - r["time"]).total_seconds() / 60, 1)})
         seen.append(type("S", (), {"ticker": t, "headline": r["headline"], "url": r.get("url", "")})())
@@ -169,7 +205,8 @@ def _finish(root, cfg, now, pipe, new, t_all, extra, update_timeline, errors):
     linked = link(root, cfg, new, now) if len(new) else pd.DataFrame()
     link_ms = round((time.perf_counter() - link_t0) * 1000)
     do_tl = S.get("timeline_update", True) if update_timeline is None else update_timeline
-    tl_ms = refresh_timeline(root, cfg) if (do_tl and len(new)) else None
+    stamped = len(new) and bool(new["stamp"].isin(["good", "bad", "mixed", "wait"]).any())      # a cycle of only untagged headlines changes nothing on the timeline
+    tl_ms = refresh_timeline(root, cfg) if (do_tl and stamped) else None
     row = {"pipe": pipe, "started": str(now), "finished": str(pd.Timestamp.now(tz="UTC")), "new_headlines": len(new), "linked_dose_rows": int(len(linked)), "errors": errors[:10], "n_errors": len(errors),
            "link_ms": link_ms, "timeline_ms": tl_ms, "total_ms": round((time.perf_counter() - t_all) * 1000), **extra}
     with open(_out(root, cfg) / "poll_log.jsonl", "a", encoding="utf-8") as f:
@@ -190,6 +227,23 @@ def _gate(root: Path, cfg: dict, now: pd.Timestamp, force: bool, name: str):
     return None, lock
 
 
+def pick_tickers(root: Path, cfg: dict, everyone: list[str]) -> list[str]:
+    """Every cycle: the priority names (named pillars + names with a manual event) so the names that matter are never more than one cycle old; plus the next `rest_per_cycle` of the rest in rotation,
+    so the whole list is covered every few cycles inside the free rate limit. rest_per_cycle 0 = everyone every cycle."""
+    S, A = settings(cfg), cfg["league"]["anchor"]
+    n = int(S["rest_per_cycle"])
+    if n <= 0:
+        return everyone
+    pri = {t for t in A["pillars"]["named"]} | {t for m in (A["timeline"].get("manual_events") or []) for t in m["tickers"]} | {m["ticker"] for m in (A["pillars"].get("manual_anchors") or [])}
+    pri = [t for t in everyone if t in pri]
+    rest = [t for t in everyone if t not in pri]
+    sp = _out(root, cfg) / "rotation.json"
+    pos = int(json.loads(sp.read_text()).get("pos", 0)) if sp.exists() else 0
+    take = [rest[(pos + i) % len(rest)] for i in range(min(n, len(rest)))] if rest else []
+    sp.write_text(json.dumps({"pos": (pos + n) % max(1, len(rest))}))
+    return pri + take
+
+
 def poll(root: Path, cfg: dict, get, limiter, now: pd.Timestamp | None = None, tickers: list[str] | None = None, force: bool = False, update_timeline: bool | None = None) -> dict:
     """Pipe 1: Finnhub company-news, recent days only (from the newest stored date), then the shared intake."""
     A, S = cfg["league"]["anchor"], settings(cfg)
@@ -200,7 +254,7 @@ def poll(root: Path, cfg: dict, get, limiter, now: pd.Timestamp | None = None, t
     t_all = time.perf_counter()
     try:
         nd = root / "store" / "talk" / "finnhub_news"
-        names = tickers or sorted(p.stem for p in nd.glob("*.parquet"))
+        names = tickers or pick_tickers(root, cfg, sorted(p.stem for p in nd.glob("*.parquet")))
         today = pd.Timestamp(now.tz_convert(A["market_tz"]).date())
         rows, errors, calls = [], [], 0
         t0 = time.perf_counter()

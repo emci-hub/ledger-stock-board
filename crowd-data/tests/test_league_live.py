@@ -189,3 +189,15 @@ def test_off_topic_headlines_get_no_dose_and_rotation_covers_everyone(tmp_path):
         seen |= set(got)
         assert "NVDA" in got and len(got) <= 25 + 8
     assert seen >= set(names)                                                   # three cycles cover all 61
+
+
+def test_relevance_is_not_fooled_by_tickers_that_are_english_words():
+    wt = {"ON", "NOW", "NET"}
+    al = {"ON": {"on semiconductor", "onsemi"}, "NOW": {"servicenow"}, "NVDA": {"nvidia"}}
+    assert LV.relevance("ON", "Stocks move on Fed news as markets rise", al, wt) is False       # the word "on" is not ON Semiconductor
+    assert LV.relevance("ON", "ON Semiconductor upgraded by BofA", al, wt) is True
+    assert LV.relevance("ON", "Chip stocks: Analog Devices and onsemi slide (ON)", al, wt) is True
+    assert LV.relevance("NOW", "What to do now with your portfolio", al, wt) is False
+    assert LV.relevance("NOW", "ServiceNow beats estimates", al, wt) is True
+    assert LV.relevance("NVDA", "NVDA stock gains", al, wt) is True and LV.relevance("NVDA", "Apple signs wind deal", al, wt) is False
+    assert LV.relevance("ZZZ", "anything", al, wt) is True                                       # unknown ticker is trusted

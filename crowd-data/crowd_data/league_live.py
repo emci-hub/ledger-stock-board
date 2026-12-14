@@ -40,7 +40,7 @@ def classify(ticker: str, headline: str, source: str, url: str, ts: pd.Timestamp
     day0 = LT.effective_day(ts, sessions, cfg) if sessions is not None and len(sessions) else None
     if day0 is None:                                                       # news newer than the stored price bars: land it by the calendar
         day0 = LT.calendar_day(ts, cfg)
-    relevant = relevance(ticker, headline, aliases)
+    relevant = relevance(ticker, headline, aliases, set(cfg["league"]["anchor"]["live"].get("word_tickers", [])))
     if not relevant:                                                       # the story is about another company: no dose, shown as off-topic
         st, sign, dose = "off_topic", 0, 0.0
     return {"tier": tier, "tier_why": why, "trust": w, "types": ",".join(types), "stamp": st, "timing": LT.timing_of(ts, cfg), "day0": None if day0 is None else str(pd.Timestamp(day0).date()),
@@ -48,7 +48,8 @@ def classify(ticker: str, headline: str, source: str, url: str, ts: pd.Timestamp
 
 
 def aliases(root: Path, cfg: dict) -> dict | None:
-    """ticker -> name words that must appear in a headline for it to be about that company (dial `live.relevance`). From the SEC universe audit names plus `live.aliases`."""
+    """ticker -> name phrases that must appear (as whole words) in a headline for it to be about that company (dial `live.relevance`). From the SEC universe audit names plus `live.aliases`.
+    A one- or two-letter first word (ON Semiconductor, AI...) is never used alone: such names need an explicit alias."""
     S = settings(cfg)
     if not S.get("relevance"):
         return None
@@ -59,22 +60,27 @@ def aliases(root: Path, cfg: dict) -> dict | None:
     if ap.exists():
         for t, v in json.loads(ap.read_text()).get("tickers", {}).items():
             w = [x for x in re.findall(r"[a-z0-9]+", str(v.get("name") or "").lower()) if x not in drop]
-            if w:
+            if w and len(w[0]) >= int(S["alias_min_chars"]):
                 out[t] = {w[0]}
     for t, extra in (S.get("aliases") or {}).items():
         out.setdefault(t, set()).update(x.lower() for x in extra)
     return out
 
 
-def relevance(ticker: str, headline: str, al: dict | None) -> bool:
-    """The headline names the company (any alias) or its ticker. No alias known = trusted (never blocks on missing data)."""
+def relevance(ticker: str, headline: str, al: dict | None, word_tickers: set | None = None) -> bool:
+    """The headline names the company (any alias, whole words) or its ticker. A ticker that is also an English word (ON, NOW, NET, APP...) counts only as (T), $T or EXCHANGE:T.
+    No alias known = trusted (missing data never blocks)."""
     if al is None or ticker not in al:
         return True
     import re
-    h = str(headline).lower()
-    if re.search(rf"\b{re.escape(ticker.lower())}\b", h):
+    h = str(headline)
+    if ticker in (word_tickers or set()):
+        if re.search(rf"\(\s*{re.escape(ticker)}\s*\)|\${re.escape(ticker)}\b|\b(NYSE|NASDAQ|Nasdaq):\s*{re.escape(ticker)}\b", h):
+            return True
+    elif re.search(rf"\b{re.escape(ticker)}\b", h):                      # the symbol written in capitals (case-sensitive)
         return True
-    return any(a in h for a in al[ticker])
+    low = h.lower()
+    return any(re.search(rf"\b{re.escape(a)}\b", low) for a in al[ticker])
 
 
 def in_hours(now: pd.Timestamp, cfg: dict) -> bool:

@@ -1570,7 +1570,9 @@ league:                            # step 1 of linking the engines (emci 2026-12
       lock_minutes: 10              # a poll still running blocks the next one for this long
       backfill_days: 2              # first ask for a ticker with no stored headlines
       relevance: false              # DIAL (off): a headline that never names the company (or its ticker) gets no dose and the stamp off_topic (Finnhub tags articles to every company they mention)
-      aliases: {GOOGL: [google, alphabet], GOOG: [google, alphabet], META: [meta, facebook, instagram], AMD: [amd, advanced micro], AVGO: [broadcom], TSM: [tsmc, taiwan semiconductor], MU: [micron], MSFT: [microsoft, azure], AMZN: [amazon, aws], ORCL: [oracle], NVDA: [nvidia], TSLA: [tesla]}
+      alias_min_chars: 4            # an auto name word shorter than this is not used alone (explicit aliases below cover those)
+      word_tickers: [ON, AI, BE, NOW, NET, APP, IT, ALL, ARE, FOR, CAN, SO, LOW, WELL, FLEX, PATH, GEN, CORE, ONE, TRUE, NEXT, OPEN, ARM, FIVE, CAR, KEY, FAST, BIG, TECH, AMP]   # tickers that are ordinary English words
+      aliases: {ON: ["on semiconductor", onsemi], NOW: [servicenow], NET: [cloudflare], APP: [applovin], BE: ["bloom energy"], AI: ["c3.ai", "c3 ai"], GOOGL: [google, alphabet], GOOG: [google, alphabet], META: [meta, facebook, instagram], AMD: [amd, advanced micro], AVGO: [broadcom], TSM: [tsmc, taiwan semiconductor], MU: [micron], MSFT: [microsoft, azure], AMZN: [amazon, aws], ORCL: [oracle], NVDA: [nvidia], TSLA: [tesla]}
       rest_per_cycle: 25            # priority names every cycle + this many of the rest in rotation (0 = every name every cycle). About 40 calls = 80 s at 30 a minute
       pipes: [finnhub, alpaca, sec]  # pipes whose health is shown (a silent one is flagged STALE; the others keep running)
       stale_minutes: 20             # no successful check for this long during market hours = STALE

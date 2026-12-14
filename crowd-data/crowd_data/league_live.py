@@ -1,5 +1,5 @@
-"""Live news poll (emci 2026-12-14): every few minutes during market hours ask Finnhub only for recent company news, classify each NEW headline with keyword rules (no LLM, $0),
-store tier / type / stamp / dose with the record, dose the pillar-linked names, and refresh the timeline in the same cycle. Dial `league.anchor.live.enabled` (default off). Paper only."""
+"""Live news intake (emci 2026-12-14): several free pipes feed ONE classifier, one store and one dose per story. Pipes: Finnhub company-news poll (recent only), Alpaca/Benzinga news
+WebSocket (needs emci's free Alpaca keys), SEC EDGAR submissions poll (paper tier). Keyword rules only, no LLM, $0. Dial `league.anchor.live.enabled` (default off). Paper only."""
 from __future__ import annotations
 
 import json
@@ -27,11 +27,12 @@ def stamp(types: dict) -> str:
     return "mixed" if len(signs) > 1 else ("good" if signs == {1} else "bad")
 
 
-def classify(ticker: str, headline: str, source: str, url: str, ts: pd.Timestamp, cfg: dict, TR: dict, rules: dict, sessions: pd.DatetimeIndex | None = None) -> dict:
+def classify(ticker: str, headline: str, source: str, url: str, ts: pd.Timestamp, cfg: dict, TR: dict, rules: dict, sessions: pd.DatetimeIndex | None = None,
+             types_override: dict | None = None, tier_override: str | None = None) -> dict:
     A = cfg["league"]["anchor"]
-    tier, why = TI.tier_of(headline, source, url, TR)
+    tier, why = (tier_override, "filed paper (SEC EDGAR)") if tier_override else TI.tier_of(headline, source, url, TR)
     w = TI.knob_weight(tier, cfg) if A["tiers"].get("apply") else 1.0
-    types = {k: int(rules[k][0]) for k in LT.tag_headline(headline, rules)}
+    types = dict(types_override) if types_override is not None else {k: int(rules[k][0]) for k in LT.tag_headline(headline, rules)}
     types = LT.cap_types(types, cfg)                                     # one dose per headline: no double count
     st = stamp(types)
     sign = 1 if st == "good" else (-1 if st == "bad" else 0)
@@ -42,8 +43,7 @@ def classify(ticker: str, headline: str, source: str, url: str, ts: pd.Timestamp
 
 
 def in_hours(now: pd.Timestamp, cfg: dict) -> bool:
-    A = cfg["league"]["anchor"]
-    et = now.tz_convert(A["market_tz"])
+    et = now.tz_convert(cfg["league"]["anchor"]["market_tz"])
     a, b = settings(cfg)["hours_et"]
     return et.weekday() < 5 and a <= et.strftime("%H:%M") <= b
 
@@ -52,33 +52,163 @@ def _read(p: Path) -> pd.DataFrame:
     return pd.read_parquet(p) if p.exists() else pd.DataFrame()
 
 
-def poll(root: Path, cfg: dict, get, limiter, now: pd.Timestamp | None = None, tickers: list[str] | None = None, force: bool = False, update_timeline: bool | None = None) -> dict:
-    A = cfg["league"]["anchor"]
+def _out(root: Path, cfg: dict) -> Path:
+    o = root / settings(cfg)["out_dir"]
+    o.mkdir(parents=True, exist_ok=True)
+    return o
+
+
+def health_update(root: Path, cfg: dict, pipe: str, ok: bool, new: int, now: pd.Timestamp, error: str = "") -> None:
+    p = _out(root, cfg) / "pipe_health.json"
+    h = json.loads(p.read_text()) if p.exists() else {}
+    e = h.setdefault(pipe, {})
+    if ok:
+        e["last_ok"] = str(now)
+        e["last_error"] = None
+        if new:
+            e["last_new"] = str(now)
+    else:
+        e["last_error"] = f"{now}: {error}"[:300]
+    p.write_text(json.dumps(h, indent=1))
+
+
+def health(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
+    """Per pipe: ok / STALE (no successful check inside stale_minutes during market hours) / never. A stale pipe is flagged; the others keep running."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
     S = settings(cfg)
-    now = pd.Timestamp.now(tz="UTC") if now is None else (now if now.tzinfo else now.tz_localize("UTC"))
+    p = root / S["out_dir"] / "pipe_health.json"
+    h = json.loads(p.read_text()) if p.exists() else {}
+    out = {}
+    for pipe in S["pipes"]:
+        e = h.get(pipe)
+        if not e or not e.get("last_ok"):
+            out[pipe] = {"status": "never run" if not e else "never succeeded", "last_error": (e or {}).get("last_error")}
+            continue
+        age = (now - pd.Timestamp(e["last_ok"])).total_seconds() / 60
+        out[pipe] = {"status": "ok" if age <= float(S["stale_minutes"]) or not in_hours(now, cfg) else "STALE", "last_ok_minutes_ago": round(age, 1), "last_new": e.get("last_new"), "last_error": e.get("last_error")}
+    return out
+
+
+def same_story(a_head: str, b_head: str, n_chars: int, jaccard: float) -> bool:
+    if TI._norm(a_head, n_chars) == TI._norm(b_head, n_chars):
+        return True
+    ta, tb = TI._tokens(a_head), TI._tokens(b_head)
+    return len(ta) >= 3 and len(tb) >= 3 and len(ta & tb) / len(ta | tb) >= jaccard
+
+
+def ingest(root: Path, cfg: dict, rows: list[dict], pipe: str, now: pd.Timestamp) -> pd.DataFrame:
+    """rows: ticker, time (UTC Timestamp), headline, source, url [, types_override, tier_override]. Cross-pipe dedup: same ticker + same story inside the last `dedup_hours` is ONE story;
+    the first arrival is classified and dosed, later copies only add their pipe to `also_seen_by`. Returns the NEW classified rows."""
+    S = settings(cfg)
+    out = _out(root, cfg)
+    cp = out / "classified.parquet"
+    old = _read(cp)
+    n_chars = int(cfg["league"]["anchor"]["tiers"]["dedup"]["key_chars"])
+    jac = float(S["dedup_jaccard"])
+    horizon = now - pd.Timedelta(hours=float(S["dedup_hours"]))
+    recent = old[pd.to_datetime(old["time"], utc=True) >= horizon] if len(old) else old
+    seen = list(recent[["ticker", "headline", "url"]].itertuples(index=False)) if len(recent) else []
+    TR, rules = TI.compile_rules(cfg), LT.compile_rules(cfg)
+    cache: dict = {}
+    fresh, also = [], {}
+    for r in rows:
+        t = r["ticker"]
+        dup = next((s for s in seen if s.ticker == t and (s.url == r.get("url") or same_story(s.headline, r["headline"], n_chars, jac))), None)
+        if dup is not None:
+            also.setdefault((t, dup.url), set()).add(pipe)
+            continue
+        if t not in cache:
+            b = LA._bars(root, t)
+            cache[t] = None if b is None else b.index
+        c = classify(t, r["headline"], r["source"], r.get("url", ""), r["time"], cfg, TR, rules, cache[t], r.get("types_override"), r.get("tier_override"))
+        fresh.append({"ticker": t, "time": r["time"], "headline": r["headline"], "source": r["source"], "url": r.get("url", ""), "pipe": pipe, **c, "also_seen_by": "", "received_at": now,
+                      "classified_at": pd.Timestamp.now(tz="UTC"), "age_minutes": round((now - r["time"]).total_seconds() / 60, 1)})
+        seen.append(type("S", (), {"ticker": t, "headline": r["headline"], "url": r.get("url", "")})())
+    new = pd.DataFrame(fresh)
+    if len(new) or also:
+        base = old if len(old) else pd.DataFrame(columns=new.columns)
+        if also and len(base):
+            for (t, u), pipes in also.items():
+                m = (base["ticker"] == t) & (base["url"] == u)
+                if m.any():
+                    base.loc[m, "also_seen_by"] = base.loc[m, "also_seen_by"].apply(lambda x: ",".join(sorted(set(filter(None, str(x).split(","))) | pipes)))
+        (pd.concat([base, new], ignore_index=True) if len(new) else base).drop_duplicates(subset=["ticker", "url"]).to_parquet(cp, index=False)
+    return new
+
+
+def link(root: Path, cfg: dict, cls: pd.DataFrame, now: pd.Timestamp) -> pd.DataFrame:
+    """Dose the pillar-linked names from the saved pillar weights (league/pillar_weights.parquet from `--task prop`)."""
+    A = cfg["league"]["anchor"]
+    wp = root / cfg["league"]["out_dir"] / "pillar_weights.parquet"
+    if not len(cls) or not wp.exists():
+        return pd.DataFrame()
+    from . import league_prop as LP
+    wts = pd.read_parquet(wp)
+    a = cls[cls["ticker"].isin(set(wts["pillar"].unique())) & cls["day0"].notna() & ((cls["sign"] != 0) | cls["binary"])]
+    if a.empty:
+        return pd.DataFrame()
+    an = pd.DataFrame({"ticker": a["ticker"], "day0": pd.to_datetime(a["day0"]), "sign": a["sign"].astype(float), "dose": a["dose"].abs().where(~a["binary"], float(A["news_tag_dose"]) * a["trust"])})
+    linked = LP.propagate(an, wts, {t: None for t in set(wts["name"])})
+    if len(linked):
+        linked = linked.assign(received_at=now)
+        out = _out(root, cfg)
+        pd.concat([_read(out / "linked_dose.parquet"), linked], ignore_index=True).to_parquet(out / "linked_dose.parquet", index=False)
+    return linked
+
+
+def refresh_timeline(root: Path, cfg: dict) -> int:
+    from . import league_morning as LM
+    t0 = time.perf_counter()
+    LM.cli(root, cfg)
+    return round((time.perf_counter() - t0) * 1000)
+
+
+def _finish(root, cfg, now, pipe, new, t_all, extra, update_timeline, errors):
+    S = settings(cfg)
+    link_t0 = time.perf_counter()
+    linked = link(root, cfg, new, now) if len(new) else pd.DataFrame()
+    link_ms = round((time.perf_counter() - link_t0) * 1000)
+    do_tl = S.get("timeline_update", True) if update_timeline is None else update_timeline
+    tl_ms = refresh_timeline(root, cfg) if (do_tl and len(new)) else None
+    row = {"pipe": pipe, "started": str(now), "finished": str(pd.Timestamp.now(tz="UTC")), "new_headlines": len(new), "linked_dose_rows": int(len(linked)), "errors": errors[:10], "n_errors": len(errors),
+           "link_ms": link_ms, "timeline_ms": tl_ms, "total_ms": round((time.perf_counter() - t_all) * 1000), **extra}
+    with open(_out(root, cfg) / "poll_log.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+    return {**row, "new": new, "linked": linked}
+
+
+def _gate(root: Path, cfg: dict, now: pd.Timestamp, force: bool, name: str):
+    S = settings(cfg)
     if not S.get("enabled"):
-        return {"skipped": "league.anchor.live.enabled is off (dial)"}
+        return {"skipped": "league.anchor.live.enabled is off (dial)"}, None
     if not force and not in_hours(now, cfg):
-        return {"skipped": "outside market hours (ET)"}
-    out = root / S["out_dir"]
-    out.mkdir(parents=True, exist_ok=True)
-    lock = out / "poll.lock"
+        return {"skipped": "outside market hours (ET)"}, None
+    lock = _out(root, cfg) / f"{name}.lock"
     if lock.exists() and time.time() - lock.stat().st_mtime < float(S["lock_minutes"]) * 60:
-        return {"skipped": "another poll is still running (lock file)"}
+        return {"skipped": f"another {name} run is still going (lock file)"}, None
     lock.write_text(str(now))
-    t_start = time.perf_counter()
+    return None, lock
+
+
+def poll(root: Path, cfg: dict, get, limiter, now: pd.Timestamp | None = None, tickers: list[str] | None = None, force: bool = False, update_timeline: bool | None = None) -> dict:
+    """Pipe 1: Finnhub company-news, recent days only (from the newest stored date), then the shared intake."""
+    A, S = cfg["league"]["anchor"], settings(cfg)
+    now = pd.Timestamp.now(tz="UTC") if now is None else (now if now.tzinfo else now.tz_localize("UTC"))
+    skip, lock = _gate(root, cfg, now, force, "poll")
+    if skip:
+        return skip
+    t_all = time.perf_counter()
     try:
         nd = root / "store" / "talk" / "finnhub_news"
         names = tickers or sorted(p.stem for p in nd.glob("*.parquet"))
-        TR, rules = TI.compile_rules(cfg), LT.compile_rules(cfg)
         today = pd.Timestamp(now.tz_convert(A["market_tz"]).date())
-        new_rows, errors, calls = [], [], 0
-        t_fetch = time.perf_counter()
+        rows, errors, calls = [], [], 0
+        t0 = time.perf_counter()
         for t in names:
             p = nd / f"{t}.parquet"
             old = _read(p)
             last = pd.to_datetime(old["time"], utc=True).max() if len(old) else None
-            start = (pd.Timestamp(last.tz_convert(A["market_tz"]).date()) if last is not None else today - pd.Timedelta(days=int(S["backfill_days"]))) - pd.Timedelta(days=0)
+            start = pd.Timestamp(last.tz_convert(A["market_tz"]).date()) if last is not None else today - pd.Timedelta(days=int(S["backfill_days"]))
             limiter.wait()
             calls += 1
             status, js = get("/company-news", {"symbol": t, "from": str(start.date()), "to": str(today.date())})
@@ -89,71 +219,137 @@ def poll(root: Path, cfg: dict, get, limiter, now: pd.Timestamp | None = None, t
             fresh = [{"ticker": t, "time": pd.to_datetime(x.get("datetime"), unit="s", utc=True), "headline": x.get("headline"), "source": x.get("source"), "url": x.get("url")}
                      for x in js if x.get("datetime") and x.get("url") not in have]
             if fresh:
-                nf = pd.DataFrame(fresh)
-                pd.concat([old, nf], ignore_index=True).drop_duplicates(subset=["url"]).sort_values("time").to_parquet(p, index=False)
-                new_rows.extend(fresh)
-        fetch_ms = (time.perf_counter() - t_fetch) * 1000
-        t_cls = time.perf_counter()
-        cls_rows = []
-        bars_cache: dict = {}
-        for r in new_rows:
-            if r["ticker"] not in bars_cache:
-                b = LA._bars(root, r["ticker"])
-                bars_cache[r["ticker"]] = None if b is None else b.index
-            c = classify(r["ticker"], r["headline"], r["source"], r["url"], r["time"], cfg, TR, rules, bars_cache[r["ticker"]])
-            cls_rows.append({**r, **c, "received_at": now, "classified_at": pd.Timestamp.now(tz="UTC"), "age_minutes": round((now - r["time"]).total_seconds() / 60, 1)})
-        cls = pd.DataFrame(cls_rows)
-        if len(cls):
-            old_c = _read(out / "classified.parquet")
-            pd.concat([old_c, cls], ignore_index=True).drop_duplicates(subset=["ticker", "url"]).to_parquet(out / "classified.parquet", index=False)
-        cls_ms = (time.perf_counter() - t_cls) * 1000
-        t_link = time.perf_counter()
-        linked = pd.DataFrame()
-        wp = root / cfg["league"]["out_dir"] / "pillar_weights.parquet"
-        if len(cls) and wp.exists():
-            from . import league_prop as LP
-            wts = pd.read_parquet(wp)
-            pil = set(wts["pillar"].unique())
-            a = cls[cls["ticker"].isin(pil) & cls["day0"].notna() & ((cls["sign"] != 0) | cls["binary"])]
-            if len(a):
-                an = pd.DataFrame({"ticker": a["ticker"], "day0": pd.to_datetime(a["day0"]), "sign": a["sign"].astype(float), "dose": a["dose"].abs().where(~a["binary"], float(A["news_tag_dose"]) * a["trust"])})
-                allb = {t: None for t in set(wts["name"])}
-                linked = LP.propagate(an, wts, allb)
-                if len(linked):
-                    linked = linked.assign(received_at=now)
-                    pd.concat([_read(out / "linked_dose.parquet"), linked], ignore_index=True).to_parquet(out / "linked_dose.parquet", index=False)
-        link_ms = (time.perf_counter() - t_link) * 1000
-        tl_ms = None
-        do_tl = S.get("timeline_update", True) if update_timeline is None else update_timeline
-        if do_tl and len(cls):
-            from . import league_morning as LM
-            t0 = time.perf_counter()
-            LM.cli(root, cfg)
-            tl_ms = round((time.perf_counter() - t0) * 1000)
-        row = {"started": str(now), "finished": str(pd.Timestamp.now(tz="UTC")), "tickers": len(names), "calls": calls, "new_headlines": len(cls), "linked_dose_rows": int(len(linked)),
-               "errors": errors[:10], "n_errors": len(errors), "fetch_ms": round(fetch_ms), "classify_ms": round(cls_ms), "link_ms": round(link_ms), "timeline_ms": tl_ms, "total_ms": round((time.perf_counter() - t_start) * 1000)}
-        with open(out / "poll_log.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(row) + "\n")
-        row["new"] = cls
-        row["linked"] = linked
-        return row
+                pd.concat([old, pd.DataFrame(fresh)], ignore_index=True).drop_duplicates(subset=["url"]).sort_values("time").to_parquet(p, index=False)
+                rows.extend(fresh)
+        fetch_ms = round((time.perf_counter() - t0) * 1000)
+        ok = len(errors) < max(1, len(names) // 2)
+        health_update(root, cfg, "finnhub", ok, len(rows), now, "; ".join(errors[:3]))
+        t1 = time.perf_counter()
+        new = ingest(root, cfg, rows, "finnhub", now)
+        return _finish(root, cfg, now, "finnhub", new, t_all, {"tickers": len(names), "calls": calls, "fetch_ms": fetch_ms, "classify_ms": round((time.perf_counter() - t1) * 1000)}, update_timeline, errors)
     finally:
         lock.unlink(missing_ok=True)
+
+
+def sec_rows(subs: dict, ticker: str, cik: int, cfg: dict, since: pd.Timestamp, seen: set) -> list[dict]:
+    """New filings from one data.sec.gov submissions document -> intake rows (paper tier 1; 8-K item codes -> types; sign from the item map, unknown = binary WAIT)."""
+    S = settings(cfg)
+    rec = (subs.get("filings") or {}).get("recent") or {}
+    out = []
+    items_map = S["sec_item_types"]
+    for i, acc in enumerate(rec.get("accessionNumber", [])):
+        form = rec["form"][i]
+        if form not in S["sec_forms"] or acc in seen:
+            continue
+        ts = pd.Timestamp(rec["acceptanceDateTime"][i])
+        ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+        if ts < since:
+            continue
+        items = [x for x in str(rec.get("items", [""] * (i + 1))[i] or "").split(",") if x]
+        types = {}
+        for it in items:
+            if it in items_map:
+                types[items_map[it]["type"]] = int(items_map[it]["sign"])
+        doc = rec.get("primaryDocument", [""] * (i + 1))[i]
+        url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc.replace('-', '')}/{doc}"
+        out.append({"ticker": ticker, "time": ts, "headline": f"{ticker} filed {form}" + (f" (items {','.join(items)})" if items else ""), "source": "SEC EDGAR", "url": url,
+                    "types_override": types if types else ({f"sec_{form.lower().replace('-', '').replace(' ', '')}": 0}), "tier_override": "1", "acc": acc})
+    return out
+
+
+def sec_poll(root: Path, cfg: dict, get_json, ciks: dict, now: pd.Timestamp | None = None, force: bool = False, update_timeline: bool | None = None) -> dict:
+    """Pipe 3: SEC submissions JSON for each ticker's CIK (official data.sec.gov API; the rate stays under the SEC's 10 requests a second via `get_json`'s own limiter)."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else (now if now.tzinfo else now.tz_localize("UTC"))
+    skip, lock = _gate(root, cfg, now, force, "sec")
+    if skip:
+        return skip
+    S = settings(cfg)
+    t_all = time.perf_counter()
+    try:
+        out = _out(root, cfg)
+        sp = out / "sec_seen.json"
+        seen = set(json.loads(sp.read_text())) if sp.exists() else set()
+        since = now - pd.Timedelta(days=int(S["backfill_days"])) if not seen else now - pd.Timedelta(days=int(S["backfill_days"]))
+        rows, errors, calls = [], [], 0
+        for t, cik in sorted(ciks.items()):
+            calls += 1
+            try:
+                subs = get_json(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json")
+            except Exception as e:                                   # one company failing never stops the rest
+                errors.append(f"{t}: {e}")
+                continue
+            if subs:
+                rows.extend(sec_rows(subs, t, cik, cfg, since, seen))
+        health_update(root, cfg, "sec", len(errors) < max(1, len(ciks) // 2), len(rows), now, "; ".join(errors[:3]))
+        new = ingest(root, cfg, rows, "sec", now)
+        sp.write_text(json.dumps(sorted(seen | {r["acc"] for r in rows})))
+        return _finish(root, cfg, now, "sec", new, t_all, {"tickers": len(ciks), "calls": calls}, update_timeline, errors)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def alpaca_rows(msg: dict, tickers: set) -> list[dict]:
+    """One Alpaca/Benzinga news message (T == 'n') -> intake rows, one per symbol we follow."""
+    if msg.get("T") != "n":
+        return []
+    ts = pd.Timestamp(msg.get("created_at"))
+    ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+    return [{"ticker": s, "time": ts, "headline": msg.get("headline", ""), "source": "Benzinga (Alpaca)", "url": msg.get("url") or f"alpaca:{msg.get('id')}"} for s in msg.get("symbols", []) if s in tickers]
+
+
+def alpaca_listen(root: Path, cfg: dict, connect, key: str, secret: str, seconds: float, now: pd.Timestamp | None = None, update_timeline: bool | None = None, force: bool = False) -> dict:
+    """Pipe 2: Alpaca news WebSocket for `seconds` (one connection; a second one is refused by Alpaca). `connect(url)` returns an object with send(str), recv(timeout) -> str, close()."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
+    skip, lock = _gate(root, cfg, now, force, "alpaca")
+    if skip:
+        return skip
+    S = settings(cfg)
+    t_all = time.perf_counter()
+    errors, rows, got = [], [], 0
+    try:
+        tickers = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
+        ws = connect(S["alpaca_url"])
+        try:
+            ws.send(json.dumps({"action": "auth", "key": key, "secret": secret}))
+            auth = ws.recv(10)
+            if '"success"' not in auth and "authenticated" not in auth:
+                raise RuntimeError(f"auth refused: {str(auth)[:200]}")
+            ws.send(json.dumps({"action": "subscribe", "news": ["*"]}))
+            end = time.monotonic() + float(seconds)
+            while time.monotonic() < end:
+                try:
+                    raw = ws.recv(max(0.5, min(5.0, end - time.monotonic())))
+                except TimeoutError:
+                    continue
+                for m in json.loads(raw) if raw else []:
+                    if m.get("T") == "error":
+                        raise RuntimeError(f"stream error: {m}")
+                    got += 1
+                    rows.extend(alpaca_rows(m, tickers))
+        finally:
+            ws.close()
+        health_update(root, cfg, "alpaca", True, len(rows), now)
+    except Exception as e:
+        errors.append(str(e))
+        health_update(root, cfg, "alpaca", False, 0, now, str(e))
+    finally:
+        lock.unlink(missing_ok=True)
+    new = ingest(root, cfg, rows, "alpaca", now)
+    return _finish(root, cfg, now, "alpaca", new, t_all, {"messages_seen": got, "rows_for_our_tickers": len(rows)}, update_timeline, errors)
 
 
 def report_md(r: dict, n_show: int = 12) -> str:
     if r.get("skipped"):
         return f"# Live poll skipped: {r['skipped']}\n"
-    L = [f"# Live news poll cycle ({r['started'][:19]} UTC, $0, keyword rules only)", "",
-         f"Tickers asked: {r['tickers']} ({r['calls']} calls, recent news only). New headlines: {r['new_headlines']}. Errors: {r['n_errors']} {r['errors']}.",
-         f"Time: fetch {r['fetch_ms']} ms, classify {r['classify_ms']} ms, linked-name dose {r['link_ms']} ms ({r['linked_dose_rows']} rows), timeline refresh {r['timeline_ms']} ms; whole cycle {r['total_ms']} ms.", ""]
+    L = [f"# Live news cycle, pipe {r.get('pipe')} ({r['started'][:19]} UTC, $0, keyword rules only)", "",
+         f"New headlines: {r['new_headlines']}. Errors: {r['n_errors']} {r['errors']}.",
+         "Time: " + ", ".join(f"{k} {r[k]} ms" for k in ("fetch_ms", "classify_ms", "link_ms", "timeline_ms", "total_ms") if r.get(k) is not None) + f". Linked-name dose rows: {r['linked_dose_rows']}.", ""]
     n = r["new"]
     if len(n):
-        cols = ["ticker", "time", "received_at", "age_minutes", "tier", "types", "stamp", "dose", "headline"]
+        cols = ["ticker", "time", "received_at", "age_minutes", "pipe", "tier", "types", "stamp", "dose", "headline"]
         show = n.sort_values("time", ascending=False).head(n_show)[cols].copy()
         show["headline"] = show["headline"].str.slice(0, 80)
-        L += ["## Newest classified headlines", "```", show.to_string(index=False), "```", ""]
-        L += ["## Stamps", str(n["stamp"].value_counts().to_dict()), "", "## Tiers", str(n["tier"].value_counts().to_dict())]
+        L += ["## Newest classified headlines", "```", show.to_string(index=False), "```", "", "Stamps " + str(n["stamp"].value_counts().to_dict()), "Tiers " + str(n["tier"].value_counts().to_dict())]
     else:
         L += ["No new headlines this cycle."]
     if len(r["linked"]):

@@ -81,7 +81,7 @@ def test_poll_respects_dial_hours_and_lock(tmp_path):
     assert "market hours" in LV.poll(tmp_path, c, None, Lim(), now=pd.Timestamp("2026-12-13 16:00", tz="UTC"))["skipped"]       # Sunday
     (tmp_path / c["league"]["anchor"]["live"]["out_dir"]).mkdir(parents=True)
     (tmp_path / c["league"]["anchor"]["live"]["out_dir"] / "poll.lock").write_text("x")
-    assert "still running" in LV.poll(tmp_path, c, None, Lim(), now=pd.Timestamp("2026-12-14 16:00", tz="UTC"))["skipped"]
+    assert "still going" in LV.poll(tmp_path, c, None, Lim(), now=pd.Timestamp("2026-12-14 16:00", tz="UTC"))["skipped"]
 
 
 def test_batch_tags_obey_the_one_dose_cap():
@@ -92,3 +92,73 @@ def test_batch_tags_obey_the_one_dose_cap():
                          "headline": ["Sen. Elizabeth Warren letter demands answers from Nvidia"]})
     assert len(LT.tag_news(news, {"A": b}, c)) == 1                              # senators + demand_letter -> one row
     assert len(LT.tag_news(news, {"A": b}, copy.deepcopy(CFG))) == 2             # dial off: as before
+
+
+def _world(tmp_path, tickers=("AAA", "BBB")):
+    idx = pd.bdate_range("2026-11-02", "2026-12-18")
+    st = tmp_path / "store" / "stocks"
+    st.mkdir(parents=True, exist_ok=True)
+    for t in (*tickers, "SPY"):
+        cl = 100 * np.cumprod(1 + np.random.default_rng(1).normal(0, .01, len(idx)))
+        pd.DataFrame({"date": idx, "open": cl, "high": cl * 1.01, "low": cl * .99, "close": cl}).to_parquet(st / f"{t}.parquet")
+    nd = tmp_path / "store" / "talk" / "finnhub_news"
+    nd.mkdir(parents=True, exist_ok=True)
+    for t in tickers:
+        pd.DataFrame({"ticker": t, "time": [pd.Timestamp("2026-12-10 14:00", tz="UTC")], "headline": ["x"], "source": ["Yahoo"], "url": [f"old{t}"]}).to_parquet(nd / f"{t}.parquet")
+
+
+def test_same_story_from_two_pipes_is_one_dose_and_records_both_pipes(tmp_path):
+    c = _on()
+    _world(tmp_path)
+    now = pd.Timestamp("2026-12-14 16:00", tz="UTC")
+    a = LV.ingest(tmp_path, c, [{"ticker": "AAA", "time": now - pd.Timedelta(minutes=1), "headline": "AAA signs $1 billion deal with Meta", "source": "Benzinga (Alpaca)", "url": "alpaca:1"}], "alpaca", now)
+    b = LV.ingest(tmp_path, c, [{"ticker": "AAA", "time": now, "headline": "AAA Signs $1 Billion Deal With Meta", "source": "Yahoo", "url": "https://finnhub.io/x"}], "finnhub", now + pd.Timedelta(minutes=3))
+    assert len(a) == 1 and len(b) == 0                                                      # the second copy gets no dose
+    stored = pd.read_parquet(tmp_path / "store" / "talk" / "live" / "classified.parquet")
+    assert len(stored) == 1 and stored.iloc[0]["pipe"] == "alpaca" and stored.iloc[0]["also_seen_by"] == "finnhub"
+
+
+def test_sec_pipe_makes_paper_tier_records_and_never_reprocesses(tmp_path):
+    c = _on()
+    _world(tmp_path)
+    now = pd.Timestamp("2026-12-14 16:00", tz="UTC")
+    subs = {"filings": {"recent": {"accessionNumber": ["0001-26-000001", "0001-26-000002"], "form": ["8-K", "4"], "items": ["4.02,9.01", ""], "primaryDocument": ["a.htm", "b.xml"],
+                                   "acceptanceDateTime": ["2026-12-14T15:55:00.000Z", "2026-12-14T15:56:00.000Z"]}}}
+    calls = []
+
+    def gj(url):
+        calls.append(url)
+        return subs
+    r = LV.sec_poll(tmp_path, c, gj, {"AAA": 1234}, now=now, update_timeline=False)
+    assert r["new_headlines"] == 1 and calls[0].endswith("CIK0000001234.json")                # Form 4 is not in sec_forms
+    n = r["new"].iloc[0]
+    assert n["tier"] == "1" and n["stamp"] == "bad" and "sec_nonreliance" in n["types"] and n["source"] == "SEC EDGAR"
+    assert LV.sec_poll(tmp_path, c, gj, {"AAA": 1234}, now=now + pd.Timedelta(minutes=5), update_timeline=False)["new_headlines"] == 0
+    wait = LV.sec_rows({"filings": {"recent": {"accessionNumber": ["x"], "form": ["8-K"], "items": ["2.02"], "primaryDocument": ["d.htm"], "acceptanceDateTime": ["2026-12-14T16:00:00.000Z"]}}}, "AAA", 1, c, now - pd.Timedelta(days=1), set())
+    assert LV.classify("AAA", wait[0]["headline"], "SEC EDGAR", "u", wait[0]["time"], c, TI.compile_rules(c), LT.compile_rules(c), None, wait[0]["types_override"], "1")["stamp"] == "wait"
+
+
+def test_alpaca_stream_reads_for_our_tickers_only_and_failures_flag_the_pipe(tmp_path):
+    c = _on()
+    _world(tmp_path)
+    now = pd.Timestamp("2026-12-14 16:00", tz="UTC")
+    import json as _j
+
+    class WS:
+        def __init__(self, msgs): self.msgs, self.sent = list(msgs), []
+        def send(self, s): self.sent.append(s)
+        def recv(self, timeout=None):
+            if self.msgs:
+                return self.msgs.pop(0)
+            raise TimeoutError
+        def close(self): pass
+    good = WS([_j.dumps([{"T": "success", "msg": "authenticated"}]), _j.dumps([{"T": "subscription", "news": ["*"]}]),
+               _j.dumps([{"T": "n", "id": 7, "headline": "AAA beats estimates, raises outlook", "created_at": "2026-12-14T15:59:30Z", "url": "https://b/7", "symbols": ["AAA", "ZZZ"]}])])
+    r = LV.alpaca_listen(tmp_path, c, lambda u: good, "k", "s", 1.0, now=now, update_timeline=False)
+    assert r["new_headlines"] == 1 and r["new"].iloc[0]["stamp"] == "good" and r["new"].iloc[0]["pipe"] == "alpaca"
+    assert LV.health(tmp_path, c, now)["alpaca"]["status"] == "ok"
+    bad = WS([_j.dumps([{"T": "error", "code": 402, "msg": "auth failed"}])])
+    r2 = LV.alpaca_listen(tmp_path, c, lambda u: bad, "k", "s", 1.0, now=now + pd.Timedelta(minutes=1), update_timeline=False)
+    assert r2["n_errors"] == 1 and LV.health(tmp_path, c, now)["alpaca"]["last_error"]
+    h = LV.health(tmp_path, c, now + pd.Timedelta(minutes=60))
+    assert h["alpaca"]["status"] == "STALE" and h["sec"]["status"] == "never run"

@@ -461,6 +461,10 @@
       box.appendChild(el("p", "ev-thin", "Trust knobs (0 to 10, dose weight = knob / 10): real " + kb.real + ", reported " + kb.reported + ", hype/rumor " + kb.rumor + ", untiered " + kb.untiered +
         ". Tiers are " + (kb.tiers_apply ? "ON" : "OFF (shadow only)") + ". Door shrink toward 50%: " + (kb.door_shrink && kb.door_shrink.apply ? "ON, k " + kb.door_shrink.k : "OFF") + "."));
     }
+    if (d.pipes) {
+      var pp = Object.keys(d.pipes).map(function (k) { var v = d.pipes[k]; return k + ": " + v.status + (v.last_ok_minutes_ago != null ? " (" + v.last_ok_minutes_ago + " min ago)" : ""); });
+      box.appendChild(el("p", "ev-thin", "News pipes: " + pp.join("; ") + ". A silent pipe is flagged, the others keep running."));
+    }
     renderTimeline(box, d.timeline);
   }
 

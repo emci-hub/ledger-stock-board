@@ -1569,6 +1569,27 @@ league:                            # step 1 of linking the engines (emci 2026-12
       hours_et: ["09:25", "16:30"]  # weekdays only, New York time
       lock_minutes: 10              # a poll still running blocks the next one for this long
       backfill_days: 2              # first ask for a ticker with no stored headlines
+      pipes: [finnhub, alpaca, sec]  # pipes whose health is shown (a silent one is flagged STALE; the others keep running)
+      stale_minutes: 20             # no successful check for this long during market hours = STALE
+      dedup_hours: 24               # the same story from another pipe inside this window is ONE story (one dose); later copies only add to also_seen_by
+      dedup_jaccard: 0.6            # word overlap that counts as the same story (plus the same opening text)
+      alpaca_url: "wss://stream.data.alpaca.markets/v1beta1/news"   # Benzinga news stream; needs emci's free Alpaca keys in user env ALPACA_KEY_ID / ALPACA_SECRET (never in the repo)
+      alpaca_key_env: ALPACA_KEY_ID
+      alpaca_secret_env: ALPACA_SECRET
+      sec_forms: ["8-K", "10-K", "10-Q", "NT 10-K", "NT 10-Q", "SC 13D", "SC 13G"]   # filings that become paper-tier records
+      sec_item_types:               # 8-K item code -> type. Sign 0 = existence is known, direction unknown until the filing text is read (the daily reader does that) = WAIT
+        "2.02": {type: sec_results, sign: 0}
+        "5.02": {type: sec_leader_change, sign: 0}
+        "1.01": {type: sec_agreement, sign: 0}
+        "2.01": {type: sec_deal_completed, sign: 0}
+        "1.05": {type: sec_cyber_incident, sign: -1}
+        "4.02": {type: sec_nonreliance, sign: -1}
+        "3.01": {type: sec_listing_notice, sign: -1}
+        "1.03": {type: sec_bankruptcy, sign: -1}
+        "2.06": {type: sec_impairment, sign: -1}
+        "2.05": {type: sec_restructuring, sign: 0}
+        "8.01": {type: sec_other_event, sign: 0}
+        "7.01": {type: sec_reg_fd, sign: 0}
       out_dir: store/talk/live      # classified.parquet (tier, types, stamp, dose per headline), linked_dose.parquet, poll_log.jsonl
     keywords_extra:                 # only read when live.extra_types is true. acquisition is binary (target up, buyer unclear) so it stamps WAIT, never a forced sign
       contract_win:   {sign: 1,  patterns: ["(signs|wins|awarded|lands|secures|inks) .{0,40}(deal|contract|order|agreement|lease|pact)", "(multi-?year|multibillion|billion).{0,20}(deal|contract|order)"]}

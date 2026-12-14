@@ -188,7 +188,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
              f"Newest stored headline: {str(news_end)[:16] if news_end is not None else 'none'} UTC" + (" (STALE: today's headlines are not in this read, so a quiet tag list means nothing)" if news_end is None or (now - news_end) > pd.Timedelta(hours=int(M["look_back_hours"]) + 24) else "") + "."]
     return {"made_at": str(now), "made_et": et_now.strftime("%H:%M"), "before_bell": bool(before_bell), "freshness": fresh,
             "breadth": {"names_checked": len(bars), "near_52w_low": int(lows), "near_52w_high": int(highs)}, "other_extremes_not_listed": max(len(extremes) - len(show), 0), "board_date": str(today_et.date()), "universe": len(keep), "pillars": ro, "anchors": anchors, "headline_tags_24h": len(tags),
-            "timeline": timeline, "knobs": __import__("crowd_data.league_tiers", fromlist=["knobs"]).knobs(cfg), "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True,
+            "timeline": timeline, "pipes": __import__("crowd_data.league_live", fromlist=["health"]).health(root, cfg, now), "knobs": __import__("crowd_data.league_tiers", fromlist=["knobs"]).knobs(cfg), "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True,
             "read": [out[t]["text"] for t in order][:40],
             "notes": ["Binary anchors dose SIZE; direction abstains (never forced to a sign).", "Weights are measured on each pillar's big days, adjusted against the name's layer peers excluding the pillar.",
                       "Manual anchors are typed by hand and labelled; the Finnhub earnings calendar fills in once its key is set."]}

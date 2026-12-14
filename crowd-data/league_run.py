@@ -67,8 +67,9 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "live-health"], default="all")
     ap.add_argument("--table")
+    ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
     ap.add_argument("--headline")
     ap.add_argument("--ticker")
@@ -99,6 +100,33 @@ def main(argv: list[str]) -> int:
     if a.task == "tiers":
         from crowd_data import league_tiers as LTI
         print(LTI.run(root, cfg))
+        return 0
+    if a.task == "sec-poll":
+        import json as _json
+        import driver_lab as DL
+        from crowd_data import league_live as LV
+        from crowd_data.sources import sec_filings
+        get_json, _ = sec_filings.http_pair(cfg)
+        audit = _json.loads((root / cfg["driver_lab"]["universe"]["audit_report"]).read_text())["tickers"]
+        have = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
+        ciks = {t: v["cik"] for t, v in audit.items() if v.get("cik") and t in have}
+        print(LV.report_md(LV.sec_poll(root, cfg, get_json, ciks, force=a.force)))
+        return 0
+    if a.task == "alpaca-listen":
+        import os
+        from crowd_data import league_live as LV
+        S = cfg["league"]["anchor"]["live"]
+        key, sec = os.environ.get(S["alpaca_key_env"], ""), os.environ.get(S["alpaca_secret_env"], "")
+        if not key or not sec:
+            print(f"Alpaca keys not set ({S['alpaca_key_env']}, {S['alpaca_secret_env']}): the Alpaca pipe is unavailable, nothing connected.")
+            return 2
+        from websockets.sync.client import connect
+        print(LV.report_md(LV.alpaca_listen(root, cfg, lambda u: connect(u, open_timeout=15), key, sec, a.seconds, force=a.force)))
+        return 0
+    if a.task == "live-health":
+        import json as _json
+        from crowd_data import league_live as LV
+        print(_json.dumps(LV.health(root, cfg), indent=1, default=str))
         return 0
     if a.task == "live-poll":
         import driver_lab as DL

@@ -14,3 +14,8 @@
 - **Part 1 (emci 2026-12-14, yes both)**: `snapshot_chain.py` now refuses to run outside market hours (config `paper_desk.chain.market_window_et`, New York clock) and takes `--ledger-file NAME` (separate ledger under data_root\\paper). Daily task time moved to 12:30 PM in config and in `setup_paper_desk_schedule.ps1`. emci re-registers once from an ADMIN PowerShell: `powershell -ExecutionPolicy Bypass -File crowd-data\\setup_paper_desk_schedule.ps1 -At 12:30PM` (add -Push if it pushed before).
 - **Part 2 built (Amendment 4 frozen on emci's go)**: `league_judge.py` now prices every ticker-day once with WORST/POINT/BEST exit bounds, carry-forward, coverage classes (real/carried/intrinsic), judge universe, boost-vs-dumb head-to-head per date, verdicts NOT ANSWERED / EMPTY AFTER COSTS (best bound loses) / JUDGE PASSES / PROMISING. Tests updated on purpose (old UNDECIDED -> NOT ANSWERED; old single-bound tests replaced by bound/coverage/head-to-head tests). Re-run: `python crowd-data\league_run.py --task judge`.
 - Chunk status: L1 done+run, L3 done+run, Amendment 2 done+run, Step 3 built, run pending.
+
+## Part 3 (2026-12-14): anchor-day direction + headline types (measurement only, no API spend)
+- Frozen: docs/plans/league/ANCHOR-PREREG.md. Code: crowd_data/league_anchor.py, CLI `league_run.py --task anchor`, config league.anchor, 6 tests.
+- Run on PC: python crowd-data\league_run.py --task anchor  -> league\league_report_anchor.md
+- Not stored (listed, not invented): hearings, demand letters, downgrades, "senators demand" type headlines; intraday tape (daily OHLC only); Finnhub news until key lands.

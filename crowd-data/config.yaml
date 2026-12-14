@@ -1475,4 +1475,16 @@ league:                            # step 1 of linking the engines (emci 2026-12
     min_coverage: 0.5              # Amendment 4: NOT ANSWERED if fewer than this share of selected strangles have a real or carried bid on both legs
     options_dir: options           # under <data_root>/store
     diagnose_carry_sessions: 5     # step 4 diagnosis only: how far back a last real bid counts as 'carry-forward available' (the amendment freezes its own rule)
+  anchor:                         # anchor-day direction + headline-type study (ANCHOR-PREREG.md, frozen 2026-12-14). Measurement only.
+    primary_start: "2026-01-01"
+    race_start: "2022-11-30"
+    default_grade: 5
+    min_n: 30
+    min_n_type: 10
+    alpha: 0.05
+    targets: 4
+    stack_window: 3
+    big_x: 2.0
+    tiers_bad: [confirmed, watch]
+    tiers_good: [good]
 

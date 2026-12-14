@@ -1469,4 +1469,5 @@ league:                            # step 1 of linking the engines (emci 2026-12
     iv_cap: 0.5                    # variant boost_top_iv_cheap: ticker IV percentile at or below this
     variants: [boost_top, boost_top_iv_cheap]
     options_dir: options           # under <data_root>/store
+    diagnose_carry_sessions: 5     # step 4 diagnosis only: how far back a last real bid counts as 'carry-forward available' (the amendment freezes its own rule)
 

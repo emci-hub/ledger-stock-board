@@ -287,3 +287,58 @@ def test_run_judge_end_to_end_on_a_synthetic_chain_and_refuses_when_dial_off():
     cfg["league"]["enabled"] = False
     with pytest.raises(PermissionError):
         JG.run_judge(preds, table, cfg, lambda t: chains[t], require_enabled=True)
+
+
+# ---------------- exit-quote diagnosis (read-only, step 4) ----------------
+def _diag_setup():
+    cfg = _cfg()
+    days = _days(14)
+    tickers = ["AAA", "BBB", "CCC", "DDD", "EEE"]
+    chains = {t: _chain(ticker=t, days=days, spots=[100.4] * 14) for t in tickers}
+    h = cfg["league"]["horizon"]
+    exit_day = days[h]
+    # BBB: nothing at all on the exit day (ticker-day absent)
+    chains["BBB"] = chains["BBB"][chains["BBB"]["date"] != exit_day]
+    # CCC: the entry expiry is not listed on the exit day
+    entry = chains["CCC"][chains["CCC"]["date"] == days[0]]
+    E = entry["expiry"][(entry["expiry"] - days[0]).dt.days >= JG.min_dte(cfg)].min()
+    chains["CCC"] = chains["CCC"][~((chains["CCC"]["date"] == exit_day) & (chains["CCC"]["expiry"] == E))]
+    # DDD: expiry listed but both strikes missing
+    s = chains["DDD"]
+    chains["DDD"] = s[~((s["date"] == exit_day) & (s["expiry"] == E) & (s["strike"].isin([100.0, 101.0])))]
+    # EEE: strikes listed, bid null
+    s = chains["EEE"].copy()
+    s.loc[(s["date"] == exit_day) & (s["expiry"] == E), "bid"] = np.nan
+    chains["EEE"] = s
+    trades = pd.DataFrame([{"ticker": t, "date": days[0], "ok": True, "reason": ""} for t in tickers])
+    return cfg, days, chains, trades
+
+
+def test_diagnose_sorts_every_missing_exit_quote_into_its_cause():
+    cfg, days, chains, trades = _diag_setup()
+    d = JG.diagnose(trades, lambda t: chains[t], np.array(days), cfg)
+    ex = d["exit_causes"]
+    assert ex["real bid"] == 2                                   # AAA both legs
+    assert ex["exit chain missing for the ticker-day"] == 2      # BBB
+    assert ex["expiry not listed on the exit day"] == 2          # CCC
+    assert ex["strike not listed (expiry is)"] == 2              # DDD
+    assert ex["listed but bid missing or zero"] == 2             # EEE
+    assert d["trades"]["both_legs_real"] == 1 and d["trades"]["no_leg_real"] == 4
+
+
+def test_diagnose_counts_carry_forward_availability_and_entry_failures():
+    cfg, days, chains, trades = _diag_setup()
+    trades = pd.concat([trades, pd.DataFrame([{"ticker": "ZZZ", "date": days[0], "ok": False, "reason": "no entry chain"},
+                                                {"ticker": "ZZZ", "date": days[1], "ok": False, "reason": "no entry chain"}])], ignore_index=True)
+    chains["ZZZ"] = pd.DataFrame(columns=chains["AAA"].columns)
+    d = JG.diagnose(trades, lambda t: chains[t], np.array(days), cfg)
+    assert d["entry_reasons"]["no entry chain"] == 2
+    assert d["tickers_never_priceable"] == ["ZZZ"]
+    assert d["carry_forward"]["available_both"] >= 1              # BBB / CCC / DDD / EEE still had a real bid within the carry window
+    assert d["carry_forward"]["window_sessions"] == cfg["league"]["judge"]["diagnose_carry_sessions"]
+
+
+def test_diagnose_report_names_each_cause_in_plain_words():
+    cfg, days, chains, trades = _diag_setup()
+    md = JG.diagnose_md(JG.diagnose(trades, lambda t: chains[t], np.array(days), cfg)).lower()
+    assert "exit chain missing" in md and "expiry not listed" in md and "carry" in md and "measurement only" in md

@@ -40,28 +40,37 @@ def _fail(reason: str) -> dict:
     return {"ok": False, "reason": reason, "ret": np.nan, "net": np.nan, "entry_cost": np.nan, "proceeds": np.nan, "cost_share": np.nan}
 
 
-def strangle_trade(entry: pd.DataFrame, exit_: pd.DataFrame, cfg: dict) -> dict:
-    """One strangle from the decision day's EOD chain (entry) to the exit day's chain (exit_). Real ask in, real bid out, costs always."""
-    T = cfg["paper_desk"]["trader"]
-    m, com, sf = float(T["contract_multiplier"]), float(T["commission_per_contract"]), float(T["slippage_spread_fraction"])
+def _pick_legs(entry: pd.DataFrame, cfg: dict) -> dict:
+    """The prereg's legs: earliest expiry at least min_dte out, nearest strike strictly above / below spot, both with a real ask and bid."""
     if entry is None or entry.empty:
-        return _fail("no entry chain")
+        return {"fail": "no entry chain"}
     day = pd.Timestamp(entry["date"].iloc[0])
     ok_exp = entry["expiry"][(entry["expiry"] - day).dt.days >= min_dte(cfg)]
     if ok_exp.empty:
-        return _fail("no expiry far enough out")
+        return {"fail": "no expiry far enough out"}
     E = ok_exp.min()
     ch = entry[entry["expiry"] == E]
     spot = _spot(ch)
     if spot is None:
-        return _fail("no spot")
+        return {"fail": "no spot"}
     calls, puts = ch[(ch["type"] == "C") & (ch["strike"] > spot)], ch[(ch["type"] == "P") & (ch["strike"] < spot)]
     if calls.empty or puts.empty:
-        return _fail("no out-of-the-money strike on a side")
+        return {"fail": "no out-of-the-money strike on a side"}
     c, p = calls.loc[calls["strike"].idxmin()], puts.loc[puts["strike"].idxmax()]
     for leg in (c, p):
         if not (pd.notna(leg["ask"]) and leg["ask"] > 0 and pd.notna(leg["bid"])):
-            return _fail("missing ask or bid on a leg")
+            return {"fail": "missing ask or bid on a leg"}
+    return {"expiry": E, "call": c, "put": p, "spot": spot}
+
+
+def strangle_trade(entry: pd.DataFrame, exit_: pd.DataFrame, cfg: dict) -> dict:
+    """One strangle from the decision day's EOD chain (entry) to the exit day's chain (exit_). Real ask in, real bid out, costs always."""
+    T = cfg["paper_desk"]["trader"]
+    m, com, sf = float(T["contract_multiplier"]), float(T["commission_per_contract"]), float(T["slippage_spread_fraction"])
+    picked = _pick_legs(entry, cfg)
+    if "fail" in picked:
+        return _fail(picked["fail"])
+    E, c, p = picked["expiry"], picked["call"], picked["put"]
     entry_cost = sum((r["ask"] + sf * (r["ask"] - r["bid"])) * m + com for r in (c, p))
     slip_in = sum(sf * (r["ask"] - r["bid"]) * m for r in (c, p))
     if exit_ is None or exit_.empty:
@@ -185,6 +194,92 @@ def run_judge(size_preds: pd.DataFrame, table: pd.DataFrame, cfg: dict, load_cha
     res.update({"task": "judge", "trades": trades, "n_signal_days": int(flagged["date"].nunique()), "trades_priced": res["n_priced"],
                 "window": [str(flagged["date"].min())[:10], str(flagged["date"].max())[:10]], "tickers": int(flagged["ticker"].nunique())})
     return res
+
+
+def diagnose(trades: pd.DataFrame, load_chain, sessions: np.ndarray, cfg: dict) -> dict:
+    """READ-ONLY. Why do exit quotes go missing? For every strangle that was priceable at entry, look at each leg on the exit day and name the cause,
+    and count whether a real bid existed in the few sessions before (carry-forward available). Also why entries failed and which tickers never priced."""
+    L = cfg["league"]
+    h, carry = int(L["horizon"]), int(L["judge"]["diagnose_carry_sessions"])
+    sess = pd.DatetimeIndex(sorted(pd.to_datetime(sessions)))
+    causes = {k: 0 for k in ("real bid", "exit chain missing for the ticker-day", "expiry not listed on the exit day", "strike not listed (expiry is)", "listed but bid missing or zero")}
+    tr_cnt = {"priced_at_entry": 0, "both_legs_real": 0, "one_leg_real": 0, "no_leg_real": 0}
+    cf = {"window_sessions": carry, "available_both": 0, "available_one": 0, "available_none": 0}
+    nexp_in, nexp_out, per_ticker = [], [], {}
+    t = trades.copy()
+    t["date"] = pd.to_datetime(t["date"])
+    for tk, grp in t.groupby("ticker"):
+        chain = load_chain(tk)
+        by = {pd.Timestamp(d): g for d, g in chain.groupby("date")} if chain is not None and len(chain) else {}
+        n_ok = 0
+        for r in grp.itertuples(index=False):
+            d = pd.Timestamp(r.date)
+            i = sess.searchsorted(d)
+            if i + h >= len(sess):
+                continue
+            ent = by.get(d)
+            picked = _pick_legs(ent, cfg) if ent is not None else {"fail": "no entry chain"}
+            if "fail" in picked:
+                continue
+            n_ok += 1
+            xd = sess[i + h]
+            ex = by.get(xd)
+            nexp_in.append(ent["expiry"].nunique())
+            if ex is not None:
+                nexp_out.append(ex["expiry"].nunique())
+            real = carried = 0
+            for leg in (picked["call"], picked["put"]):
+                if ex is None or ex.empty:
+                    causes["exit chain missing for the ticker-day"] += 1
+                else:
+                    e_rows = ex[ex["expiry"] == picked["expiry"]]
+                    hit = e_rows[(e_rows["strike"] == leg["strike"]) & (e_rows["type"] == leg["type"])]
+                    if e_rows.empty:
+                        causes["expiry not listed on the exit day"] += 1
+                    elif hit.empty:
+                        causes["strike not listed (expiry is)"] += 1
+                    elif pd.isna(hit.iloc[0]["bid"]) or hit.iloc[0]["bid"] <= 0:
+                        causes["listed but bid missing or zero"] += 1
+                    else:
+                        causes["real bid"] += 1
+                        real += 1
+                # carry-forward: any real bid for this exact contract in the carry window up to and including the exit day
+                got = False
+                for j in range(max(i + h - carry, i + 1), i + h + 1):
+                    g = by.get(sess[j])
+                    if g is None:
+                        continue
+                    q = g[(g["expiry"] == picked["expiry"]) & (g["strike"] == leg["strike"]) & (g["type"] == leg["type"])]
+                    if len(q) and pd.notna(q.iloc[0]["bid"]) and q.iloc[0]["bid"] > 0:
+                        got = True
+                        break
+                carried += int(got)
+            tr_cnt["priced_at_entry"] += 1
+            tr_cnt["both_legs_real" if real == 2 else "one_leg_real" if real == 1 else "no_leg_real"] += 1
+            cf["available_both" if carried == 2 else "available_one" if carried == 1 else "available_none"] += 1
+        per_ticker[tk] = n_ok
+    reasons = t.loc[~t["ok"].astype(bool), "reason"].value_counts().to_dict() if "reason" in t else {}
+    return {"exit_causes": causes, "trades": tr_cnt, "carry_forward": cf, "entry_reasons": {k: int(v) for k, v in reasons.items()},
+            "tickers_never_priceable": sorted(k for k, v in per_ticker.items() if v == 0), "n_tickers": len(per_ticker),
+            "median_expiries_listed_entry_day": float(np.median(nexp_in)) if nexp_in else None, "median_expiries_listed_exit_day": float(np.median(nexp_out)) if nexp_out else None}
+
+
+def diagnose_md(d: dict) -> str:
+    tot = max(sum(d["exit_causes"].values()), 1)
+    out = ["# Judge diagnosis: why do exit quotes go missing? (read-only, measurement only, changes nothing)", "",
+           f"Looked at {d['trades']['priced_at_entry']} strangles that were priceable at entry, two legs each, on the exit day 5 sessions later.", "",
+           "| What the exit day showed for the leg | Legs | Share |", "|---|---|---|"]
+    out += [f"| {k} | {v} | {v / tot:.0%} |" for k, v in d["exit_causes"].items()]
+    t = d["trades"]
+    out += ["", f"Per strangle: both legs had a real exit bid in {t['both_legs_real']}, one leg in {t['one_leg_real']}, neither in {t['no_leg_real']}.",
+            f"Median number of expiries listed per ticker-day: {d['median_expiries_listed_entry_day']} on the entry day vs {d['median_expiries_listed_exit_day']} on the exit day.", "",
+            f"Carry-forward check (a real bid for the same contract in the last {d['carry_forward']['window_sessions']} sessions up to the exit day): "
+            f"both legs {d['carry_forward']['available_both']}, one leg {d['carry_forward']['available_one']}, neither {d['carry_forward']['available_none']} strangles.", "",
+            "Why entries failed (not scored):", ""]
+    out += [f"- {k}: {v}" for k, v in d["entry_reasons"].items()] or ["- none"]
+    nv = d["tickers_never_priceable"]
+    out += ["", f"Tickers with no priceable day at all: {len(nv)} of {d['n_tickers']}" + (f" ({', '.join(nv[:40])}{' ...' if len(nv) > 40 else ''})" if nv else "") + ".", "", "Measurement only."]
+    return "\n".join(out)
 
 
 def _f(x, d=3):

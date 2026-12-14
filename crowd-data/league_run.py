@@ -40,6 +40,17 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
         if task == "checks":
             md = LG.report_checks(LG.stability(sp, cfg), LG.within_ticker(sp, cfg))
             (out / "league_report_checks.md").write_text(md, encoding="utf-8")
+        elif task == "judge-diagnose":
+            tf = out / "league_judge_trades.parquet"
+            if not tf.exists():
+                print(f"no saved judge trades at {tf}: run --task judge first")
+                return 4
+            years = sorted({int(y) for y in pd.to_datetime(sp["date"]).dt.year.unique()} | {int(y) + 1 for y in pd.to_datetime(sp["date"]).dt.year.unique()})
+            store = root / "store"
+            tdf = pd.read_parquet(tf)
+            sessions = pd.to_datetime(table["date"]).unique()
+            md = JG.diagnose_md(JG.diagnose(tdf, lambda t: read_options(store, t, cfg, years=years), sessions, cfg))
+            (out / "league_report_judge_diagnosis.md").write_text(md, encoding="utf-8")
         else:
             years = sorted({int(y) for y in pd.to_datetime(sp["date"]).dt.year.unique()} | {int(y) + 1 for y in pd.to_datetime(sp["date"]).dt.year.unique()})
             store = root / "store"
@@ -56,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--from-saved", action="store_true", help="direction or size: re-score the saved predictions (no refits), e.g. to add calibration, the sniper check or the context-only layout")
     a = ap.parse_args(argv)
@@ -69,7 +80,7 @@ def main(argv: list[str]) -> int:
     out = root / cfg["league"]["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
     table = pd.read_parquet(src)
-    if a.task in ("checks", "judge"):
+    if a.task in ("checks", "judge", "judge-diagnose"):
         return _checks_or_judge(a.task, table, cfg, root, out)
     tasks = ["direction", "size", "trust"] if a.task == "all" else [a.task]
     dir_preds = None

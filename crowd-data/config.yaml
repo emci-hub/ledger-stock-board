@@ -1469,7 +1469,10 @@ league:                            # step 1 of linking the engines (emci 2026-12
     control: dumb_vol              # permanent control
     top_frac: 0.10                 # daily cross-section share selected
     iv_cap: 0.5                    # variant boost_top_iv_cheap: ticker IV percentile at or below this
-    variants: [boost_top, boost_top_iv_cheap]
+    variants: [boost_top]          # Amendment 4: the IV-cheap variant is dropped (24 trades in the first run: too thin); the flag column stays for reference
+    carry_sessions: 5              # Amendment 4: a missing exit bid is carried forward from the last real quote up to this many sessions before the exit day
+    min_ticker_coverage: 0.5       # Amendment 4: judge universe = tickers whose ENTRY chain is priceable on at least this share of sessions
+    min_coverage: 0.5              # Amendment 4: NOT ANSWERED if fewer than this share of selected strangles have a real or carried bid on both legs
     options_dir: options           # under <data_root>/store
     diagnose_carry_sessions: 5     # step 4 diagnosis only: how far back a last real bid counts as 'carry-forward available' (the amendment freezes its own rule)
 

@@ -36,7 +36,7 @@ Also reported: SELECTED minus `dumb_top` (does boost pick better days than plain
 **Honest limits, said now:** overlapping 5-day holds on the same ticker are correlated (weekly blocks soften, do not remove it); EOD quotes are not tradable fills; the same-day close entry is slightly generous. If the result is thin or has low coverage it is reported as such.
 
 ---
-# Amendment 4: judge exit rule, head-to-head, forward test (DRAFT 2026-12-14, NOT FROZEN until emci says go; nothing re-runs before then)
+# Amendment 4: judge exit rule, head-to-head, forward test (FROZEN 2026-12-14 on emci's go, before the re-run)
 Why: the first judge replay valued a missing exit bid at intrinsic (usually zero). The diagnosis shows the store lists only about 4 expiries per ticker-day and rolls them, so 85% of the time the bought expiry is simply not listed 5 sessions later. That is a data gap, not a worthless option. The first verdict (EMPTY AFTER COSTS) is therefore withdrawn as NOT ANSWERED. Disclosure: this amendment was written after seeing that result and the diagnosis. Rules below follow emci's rulings and use no outcome numbers.
 
 ## Exit valuation (emci ruling: a missing exit bid is not an unknown value, and worthless contracts are never dropped)
@@ -57,6 +57,7 @@ Why: the first judge replay valued a missing exit bid at intrinsic (usually zero
 - NOT ANSWERED: fewer than `league.judge.min_coverage` of selected strangles have a real bid or a carried bid on both legs, or fewer than `league.min_n` priceable selected strangles.
 - EMPTY AFTER COSTS: even the BEST bound's mean net return of boost's picks is <= 0 (so no exit assumption saves it). Per emci's ruling this ends linking: fix the inputs, no layers added.
 - JUDGE PASSES: POINT mean net return > 0 with lower bound > 0 AND head-to-head boost minus dumb_vol lower bound > 0 in POINT, and the head-to-head difference is also > 0 in WORST.
+- Numbers frozen in config: `carry_sessions` 5, `min_ticker_coverage` 0.5, `min_coverage` 0.5, one variant (`boost_top`). The first run's verdict (EMPTY AFTER COSTS) is withdrawn as NOT ANSWERED; the old UNDECIDED verdict is renamed NOT ANSWERED.
 - PROMISING, NOT PROVEN: anything in between.
 
 ## Forward test (the proper one)

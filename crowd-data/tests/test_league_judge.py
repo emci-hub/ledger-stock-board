@@ -224,46 +224,120 @@ def test_selection_on_a_day_ignores_every_other_day():
     pd.testing.assert_series_equal(a[a["date"] == day0]["sel_boost_top"].reset_index(drop=True), b[b["date"] == day0]["sel_boost_top"].reset_index(drop=True))
 
 
-def _trades(sel_mean, other_mean, n=200, seed=0, weeks=20):
+def _trades(boost_mean=0.5, other_mean=-0.1, n_dates=60, n_per=20, k=2, seed=0, klass="real", worst_delta=0.0, best_delta=0.0, dumb_mean=None):
+    """n_per tickers per date. Boost picks k names, dumb_vol picks k other names. Returns the schema score_judge reads."""
     rng = np.random.default_rng(seed)
-    dates = pd.bdate_range("2026-01-05", periods=weeks * 5)
-    d = np.tile(dates, n // len(dates) + 1)[:n]
-    sel = rng.random(n) < 0.15
-    ret = np.where(sel, sel_mean, other_mean) + rng.normal(scale=0.3, size=n)
-    return pd.DataFrame({"ticker": "A", "date": d, "ok": True, "ret": ret, "net": ret * 100, "entry_cost": 100.0, "cost_share": 0.05,
-                         "sel_boost_top": sel, "sel_boost_top_iv_cheap": sel & (rng.random(n) < 0.5), "sel_dumb_top": rng.random(n) < 0.15})
+    dates = pd.bdate_range("2026-01-05", periods=n_dates)
+    rows = []
+    for d in dates:
+        names = rng.permutation(n_per)
+        boost, dumb = set(names[:k]), set(names[k:2 * k])
+        for j in range(n_per):
+            m = boost_mean if j in boost else (other_mean if dumb_mean is None else (dumb_mean if j in dumb else other_mean))
+            r = m + rng.normal(scale=0.3)
+            rows.append({"ticker": f"T{j:02d}", "date": d, "ok": True, "entry_ok": True, "reason": "", "klass": klass, "entry_cost": 100.0, "cost_share": 0.05,
+                         "ret_point": r, "ret_worst": r + worst_delta, "ret_best": r + best_delta, "net_point": r * 100, "net_worst": (r + worst_delta) * 100, "net_best": (r + best_delta) * 100,
+                         "sel_boost_top": j in boost, "sel_dumb_top": j in dumb, "sel_boost_top_iv_cheap": False})
+    return pd.DataFrame(rows)
 
 
-def test_judge_passes_only_when_selected_makes_money_and_beats_all_days():
-    res = JG.score_judge(_trades(sel_mean=0.5, other_mean=-0.1, n=1500), _cfg())
-    v = {r["variant"]: r for r in res["table"]}
-    assert v["boost_top"]["verdict"] == "JUDGE PASSES" and v["boost_top"]["mean_net"] > 0
-    assert v["boost_top"]["diff_vs_all_lo"] > 0 and "mean_not_selected" in v["boost_top"]
+def test_judge_passes_only_when_boost_makes_money_and_beats_dumb_picks_on_the_same_dates():
+    res = JG.score_judge(_trades(boost_mean=0.5, other_mean=-0.1, n_dates=120), _cfg())
+    r = res["table"][0]
+    assert r["verdict"] == "JUDGE PASSES" and r["mean_point"] > 0 and r["h2h_point_lo"] > 0 and r["h2h_worst"] > 0
+    assert r["h2h_point_dates"] == 120 and "mean_not_selected_point" in r
 
 
-def test_judge_empty_after_costs_ends_linking_and_says_so():
-    res = JG.score_judge(_trades(sel_mean=-0.2, other_mean=-0.2, n=1500), _cfg())
-    v = {r["variant"]: r for r in res["table"]}
-    assert v["boost_top"]["verdict"] == "EMPTY AFTER COSTS"
-    assert "stop linking" in JG.report_md(res).lower()
+def test_boost_that_only_ties_the_dumb_picks_is_not_a_pass():
+    res = JG.score_judge(_trades(boost_mean=0.3, other_mean=0.3, n_dates=120), _cfg())
+    assert res["table"][0]["verdict"] == "PROMISING, NOT PROVEN"
 
 
-def test_judge_undecided_with_too_few_trades_and_coverage_is_reported():
-    t = _trades(sel_mean=0.5, other_mean=-0.1, n=40)
-    t.loc[t.index[:5], "ok"] = False
-    res = JG.score_judge(t, _cfg(min_n=10**6))
-    assert all(r["verdict"] == "UNDECIDED" for r in res["table"])
-    assert "coverage" in res["table"][0]
+def test_empty_after_costs_needs_even_the_best_bound_to_lose_and_ends_linking():
+    res = JG.score_judge(_trades(boost_mean=-0.2, other_mean=-0.2, n_dates=120), _cfg())
+    assert res["table"][0]["verdict"] == "EMPTY AFTER COSTS"
+    assert "stop linking" in JG.report_md({**res, "universe": ["A"], "gap_tickers": [], "tickers": 1}).lower()
+    saved = JG.score_judge(_trades(boost_mean=-0.2, other_mean=-0.2, n_dates=120, best_delta=0.4), _cfg())     # a generous best case that earns money: not empty
+    assert saved["table"][0]["verdict"] != "EMPTY AFTER COSTS"
+
+
+def test_low_coverage_or_too_few_strangles_is_not_answered_never_a_verdict():
+    res = JG.score_judge(_trades(klass="intrinsic", n_dates=120), _cfg())
+    assert res["table"][0]["verdict"] == "NOT ANSWERED" and res["table"][0]["coverage"] < BASE["league"]["judge"]["min_coverage"]
+    res2 = JG.score_judge(_trades(n_dates=120), _cfg(min_n=10**6))
+    assert res2["table"][0]["verdict"] == "NOT ANSWERED"
+
+
+def test_every_class_is_reported_and_worthless_ones_are_never_dropped():
+    t = pd.concat([_trades(klass="real", n_dates=40, seed=1), _trades(klass="intrinsic", n_dates=40, seed=2).assign(date=lambda d: d["date"] + pd.Timedelta(days=400))], ignore_index=True)
+    r = JG.score_judge(t, _cfg())["table"][0]
+    assert r["classes"]["intrinsic"] > 0 and r["classes"]["real"] > 0 and r["class_mean_point"]["intrinsic"] is not None
+    assert r["n_selected"] == r["classes"]["real"] + r["classes"]["carried"] + r["classes"]["intrinsic"]
 
 
 def test_alpha_is_split_over_the_variants():
-    res = JG.score_judge(_trades(0.5, -0.1, n=600), _cfg())
+    res = JG.score_judge(_trades(n_dates=60), _cfg())
     assert res["alpha_each"] == pytest.approx(BASE["league"]["alpha"] / len(BASE["league"]["judge"]["variants"]))
 
 
-def test_report_says_strangle_no_trade_after_costs_and_real_bid_ask():
-    md = JG.report_md(JG.score_judge(_trades(0.5, -0.1, n=600), _cfg())).lower()
-    assert "strangle" in md and "no trade" in md and "after costs" in md and "bid" in md and "measurement only" in md
+def test_report_shows_bounds_coverage_universe_gap_and_costs():
+    res = JG.score_judge(_trades(n_dates=60), _cfg())
+    md = JG.report_md({**res, "universe": ["A", "B"], "gap_tickers": ["X", "Y", "Z"], "tickers": 5}).lower()
+    for word in ("strangle", "no trade", "after costs", "bid", "worst", "point", "best", "coverage", "gap", "measurement only", "dumb-volatility"):
+        assert word in md, word
+
+
+# ---- Amendment 4: exit bounds from a carried-forward quote ----
+def _carry_setup(exit_spot=100.4, carried_bid_factor=1.0):
+    cfg = _cfg()
+    days = _days(14)
+    h = cfg["league"]["horizon"]
+    ch = _chain(days=days, spots=[100.4] * 14)
+    entry = ch[ch["date"] == days[0]]
+    tr0 = JG.strangle_trade(entry, ch[ch["date"] == days[h]], cfg)
+    E, ck, pk = tr0["expiry"], tr0["call_strike"], tr0["put_strike"]
+    exit_chain = ch[ch["date"] == days[h]]
+    gone = exit_chain[~((exit_chain["expiry"] == E))]                  # the bought expiry is not listed on the exit day (the real-data gap)
+    window = [ch[ch["date"] == days[h - 1]].copy()]
+    window[0].loc[window[0]["expiry"] == E, "bid"] *= carried_bid_factor
+    return cfg, entry, gone, window, (E, ck, pk)
+
+
+def test_carried_bid_gives_worst_le_point_le_best_and_real_bid_makes_them_equal():
+    cfg, entry, gone, window, _ = _carry_setup()
+    tr = JG.strangle_trade(entry, gone, cfg, window)
+    assert tr["ok"] and tr["klass"] == "carried"
+    assert tr["ret_worst"] <= tr["ret_point"] <= tr["ret_best"] and tr["ret_worst"] < tr["ret_best"]
+    days = _days(14)
+    ch = _chain(days=days, spots=[100.4] * 14)
+    real = JG.strangle_trade(ch[ch["date"] == days[0]], ch[ch["date"] == days[5]], cfg, window)
+    assert real["klass"] == "real" and real["ret_worst"] == pytest.approx(real["ret_point"]) == pytest.approx(real["ret_best"])
+
+
+def test_intrinsic_is_the_floor_when_the_carried_bid_is_below_it():
+    cfg, entry, gone, window, (E, ck, pk) = _carry_setup(carried_bid_factor=0.001)       # a stale, tiny carried bid
+    g = gone.copy()
+    g["underlying_close"] = 112.0                                                           # the stock ran: the call is now deep in the money
+    tr = JG.strangle_trade(entry, g, cfg, window)
+    m = cfg["paper_desk"]["trader"]["contract_multiplier"]
+    com = cfg["paper_desk"]["trader"]["commission_per_contract"]
+    call_floor = (112.0 - ck) * m
+    assert tr["proceeds_point"] >= call_floor - 2 * com - 1e-6 and tr["proceeds_worst"] == pytest.approx(call_floor - 2 * com)
+
+
+def test_no_carry_available_is_an_intrinsic_class_strangle_still_scored():
+    cfg, entry, gone, _, _ = _carry_setup()
+    tr = JG.strangle_trade(entry, gone, cfg, [])
+    assert tr["ok"] and tr["klass"] == "intrinsic" and tr["ret_worst"] == pytest.approx(tr["ret_point"]) == pytest.approx(tr["ret_best"])
+
+
+def test_universe_is_tickers_priceable_at_entry_on_enough_sessions_from_quotes_only():
+    cfg = _cfg()
+    rows = []
+    for t, share in (("GOOD", 0.9), ("EDGE", 0.5), ("THIN", 0.2)):
+        for i in range(100):
+            rows.append({"ticker": t, "date": pd.Timestamp("2026-01-05") + pd.Timedelta(days=i), "entry_ok": i < share * 100})
+    assert JG.judge_universe(pd.DataFrame(rows), cfg) == ["EDGE", "GOOD"]
 
 
 def test_run_judge_end_to_end_on_a_synthetic_chain_and_refuses_when_dial_off():

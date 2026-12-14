@@ -1,7 +1,7 @@
 """Options judge replay (JUDGE-PREREG, emci 2026-12-14). MEASUREMENT ONLY, paper only, changes no live number.
 One question: on days our carried SIZE engine (boost) says BIG, do real option prices (real bid/ask) let a STRANGLE make money AFTER COSTS?
 There is no CALL, PUT or directional sizing (direction and trust are flat). Every rule below is frozen in docs/plans/league/JUDGE-PREREG.md
-and read from config; nothing is tuned. A day with no usable quote is NOT SCORED and counted in coverage, never filled in."""
+and read from config; nothing is tuned. Amendment 4 (frozen 2026-12-14): a missing exit bid is never dropped and never 'unknown'; WORST / POINT / BEST bounds, coverage by class, boost vs dumb-volatility head-to-head on the priceable universe."""
 from __future__ import annotations
 
 import math
@@ -11,7 +11,7 @@ import pandas as pd
 
 from . import league as LG
 
-VERDICTS = ("JUDGE PASSES", "PROMISING, NOT PROVEN", "UNDECIDED", "EMPTY AFTER COSTS")
+VERDICTS = ("JUDGE PASSES", "PROMISING, NOT PROVEN", "NOT ANSWERED", "EMPTY AFTER COSTS")
 
 
 def min_dte(cfg: dict) -> int:
@@ -63,36 +63,69 @@ def _pick_legs(entry: pd.DataFrame, cfg: dict) -> dict:
     return {"expiry": E, "call": c, "put": p, "spot": spot}
 
 
-def strangle_trade(entry: pd.DataFrame, exit_: pd.DataFrame, cfg: dict) -> dict:
-    """One strangle from the decision day's EOD chain (entry) to the exit day's chain (exit_). Real ask in, real bid out, costs always."""
+def _real_quote(chain, expiry, strike, typ):
+    if chain is None or len(chain) == 0:
+        return None
+    q = chain[(chain["expiry"] == expiry) & (chain["strike"] == strike) & (chain["type"] == typ)]
+    if q.empty:
+        return None
+    r = q.iloc[0]
+    return r if (pd.notna(r["bid"]) and r["bid"] > 0) else None
+
+
+def strangle_trade(entry: pd.DataFrame, exit_: pd.DataFrame, cfg: dict, window: list | None = None) -> dict:
+    """One strangle from the decision day's EOD chain (entry) to the exit day's chain (exit_). Real ask in, costs always.
+    Amendment 4: a missing exit bid is NEVER dropped and never 'unknown'. Per leg, three exit values:
+      WORST = real exit bid else intrinsic only;  POINT = real bid else the last real bid for the same contract in `window` (up to carry_sessions
+      before the exit day, newest first) less the slippage share, floored at intrinsic;  BEST = real bid else the last real ASK in `window`, floored at intrinsic.
+    `window` = chain frames for the sessions before the exit day (oldest first), prepared by the caller."""
     T = cfg["paper_desk"]["trader"]
     m, com, sf = float(T["contract_multiplier"]), float(T["commission_per_contract"]), float(T["slippage_spread_fraction"])
     picked = _pick_legs(entry, cfg)
     if "fail" in picked:
-        return _fail(picked["fail"])
+        return {**_fail(picked["fail"]), "entry_ok": False}
     E, c, p = picked["expiry"], picked["call"], picked["put"]
     entry_cost = sum((r["ask"] + sf * (r["ask"] - r["bid"])) * m + com for r in (c, p))
     slip_in = sum(sf * (r["ask"] - r["bid"]) * m for r in (c, p))
     if exit_ is None or exit_.empty:
-        return _fail("no exit quotes")
+        return {**_fail("no exit quotes"), "entry_ok": True, "entry_cost": float(entry_cost)}
     ex_spot = _spot(exit_[exit_["expiry"] == E]) if (exit_["expiry"] == E).any() else _spot(exit_)
     if ex_spot is None:
-        return _fail("no exit spot")
-    proceeds, slip_out = 0.0, 0.0
+        return {**_fail("no exit spot"), "entry_ok": True, "entry_cost": float(entry_cost)}
+    proceeds = {"worst": 0.0, "point": 0.0, "best": 0.0}
+    slip_out, sources = 0.0, []
     for r in (c, p):
-        hit = exit_[(exit_["expiry"] == E) & (exit_["strike"] == r["strike"]) & (exit_["type"] == r["type"])]
-        q = hit.iloc[0] if len(hit) else None
-        if q is not None and pd.notna(q["bid"]) and q["bid"] > 0:
+        intr = max(ex_spot - r["strike"], 0.0) if r["type"] == "C" else max(r["strike"] - ex_spot, 0.0)
+        q = _real_quote(exit_, E, r["strike"], r["type"])
+        if q is not None:
             spread = (q["ask"] - q["bid"]) if (pd.notna(q["ask"]) and q["ask"] >= q["bid"]) else 0.0
-            val = max(q["bid"] - sf * spread, 0.0)                         # real bid out, less the slippage share
+            v = max(q["bid"] - sf * spread, 0.0)
+            vals = {"worst": v, "point": v, "best": v}
             slip_out += sf * spread * m
+            sources.append("real")
         else:
-            val = max(ex_spot - r["strike"], 0.0) if r["type"] == "C" else max(r["strike"] - ex_spot, 0.0)   # no real bid: intrinsic value
-        proceeds += val * m - com
-    net = proceeds - entry_cost
-    return {"ok": True, "reason": "", "call_strike": float(c["strike"]), "put_strike": float(p["strike"]), "expiry": E, "entry_cost": float(entry_cost),
-            "proceeds": float(proceeds), "net": float(net), "ret": float(net / entry_cost),
-            "cost_share": float((slip_in + slip_out + 4 * com) / entry_cost)}
+            carried = None
+            for fr in reversed(window or []):
+                carried = _real_quote(fr, E, r["strike"], r["type"])
+                if carried is not None:
+                    break
+            if carried is not None:
+                spread = (carried["ask"] - carried["bid"]) if (pd.notna(carried["ask"]) and carried["ask"] >= carried["bid"]) else 0.0
+                best_px = carried["ask"] if (pd.notna(carried["ask"]) and carried["ask"] > 0) else carried["bid"]
+                vals = {"worst": intr, "point": max(carried["bid"] - sf * spread, intr), "best": max(best_px, intr)}
+                sources.append("carried")
+            else:
+                vals = {"worst": intr, "point": intr, "best": intr}
+                sources.append("intrinsic")
+        for k in proceeds:
+            proceeds[k] += vals[k] * m - com
+    klass = "intrinsic" if "intrinsic" in sources else ("carried" if "carried" in sources else "real")
+    out = {"ok": True, "reason": "", "entry_ok": True, "klass": klass, "call_strike": float(c["strike"]), "put_strike": float(p["strike"]), "expiry": E,
+           "entry_cost": float(entry_cost), "cost_share": float((slip_in + slip_out + 4 * com) / entry_cost)}
+    for k in proceeds:
+        out[f"proceeds_{k}"], out[f"net_{k}"], out[f"ret_{k}"] = float(proceeds[k]), float(proceeds[k] - entry_cost), float((proceeds[k] - entry_cost) / entry_cost)
+    out["proceeds"], out["net"], out["ret"] = out["proceeds_point"], out["net_point"], out["ret_point"]
+    return out
 
 
 def select_flags(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
@@ -109,71 +142,103 @@ def select_flags(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     return out
 
 
-def price_trades(flagged: pd.DataFrame, load_chain, sessions: np.ndarray, cfg: dict) -> pd.DataFrame:
-    """Price every ticker-day (so the NO TRADE days and the 'all days' control are scored too). One ticker's chain is loaded at a time."""
-    h = int(cfg["league"]["horizon"])
+def price_trades(rows: pd.DataFrame, load_chain, sessions: np.ndarray, cfg: dict) -> pd.DataFrame:
+    """Price every ticker-day once (selection comes later), so the NO TRADE days, the universe and every control are scored on the same strangles.
+    One ticker's chain is loaded at a time. Never drops a priceable-at-entry strangle for being worthless."""
+    h, carry = int(cfg["league"]["horizon"]), int(cfg["league"]["judge"]["carry_sessions"])
     sess = pd.DatetimeIndex(sorted(pd.to_datetime(sessions)))
-    rows = []
-    for t, grp in flagged.groupby("ticker"):
+    keep = ("ok", "entry_ok", "reason", "klass", "entry_cost", "cost_share") + tuple(f"{a}_{b}" for a in ("ret", "net") for b in ("worst", "point", "best"))
+    out = []
+    for t, grp in rows.groupby("ticker"):
         chain = load_chain(t)
         by = {pd.Timestamp(d): g for d, g in chain.groupby("date")} if chain is not None and len(chain) else {}
         for r in grp.itertuples(index=False):
             d = pd.Timestamp(r.date)
             i = sess.searchsorted(d)
             if i + h >= len(sess):
-                tr = _fail("exit session not reached yet")
+                tr = {**_fail("exit session not reached yet"), "entry_ok": False}
             else:
-                tr = strangle_trade(by.get(d), by.get(sess[i + h]), cfg)
-            rows.append({"ticker": t, "date": d, **{k: v for k, v in tr.items() if k in ("ok", "reason", "ret", "net", "entry_cost", "cost_share")},
-                         **{c: getattr(r, c) for c in flagged.columns if c.startswith("sel_")}})
-    return pd.DataFrame(rows)
+                win = [by[sess[j]] for j in range(max(i + 1, i + h - carry), i + h) if sess[j] in by]
+                tr = strangle_trade(by.get(d), by.get(sess[i + h]), cfg, win)
+            out.append({"ticker": t, "date": d, **{k: tr.get(k, np.nan if k.startswith(("ret", "net", "entry_cost", "cost")) else None) for k in keep}})
+    return pd.DataFrame(out)
+
+
+def judge_universe(trades: pd.DataFrame, cfg: dict) -> list[str]:
+    """Tickers whose ENTRY chain is priceable on at least min_ticker_coverage of sessions (entry quotes only, never outcomes)."""
+    need = float(cfg["league"]["judge"]["min_ticker_coverage"])
+    cov = trades.groupby("ticker")["entry_ok"].apply(lambda x: x.astype(bool).mean())
+    return sorted(cov[cov >= need].index)
+
+
+def _week(dates: pd.Series) -> np.ndarray:
+    return pd.to_datetime(dates).dt.to_period("W").astype(str).to_numpy()
+
+
+def _per_date(ok: pd.DataFrame, a_col: str, b_col: str, bound: str) -> pd.DataFrame:
+    """Per date: mean return of the picks in column a minus mean return of the picks in column b (same date, same universe)."""
+    r = f"ret_{bound}"
+    g = ok.groupby("date")
+    d = pd.DataFrame({"a": g.apply(lambda x: x.loc[x[a_col], r].mean(), include_groups=False), "b": g.apply(lambda x: x.loc[x[b_col], r].mean(), include_groups=False)}).dropna()
+    d["diff"] = d["a"] - d["b"]
+    d["week"] = _week(pd.Series(d.index))
+    return d
+
+
+def _boot_mean(vals: np.ndarray, weeks: np.ndarray, L: dict) -> np.ndarray:
+    uw = np.unique(weeks)
+    groups = [np.where(weeks == w)[0] for w in uw]
+    rng = np.random.default_rng(int(L["bootstrap"]["seed"]))
+    return np.array([vals[np.concatenate([groups[i] for i in rng.integers(0, len(groups), len(groups))])].mean() for _ in range(int(L["bootstrap"]["reps"]))]) if groups else np.array([np.nan])
 
 
 def score_judge(trades: pd.DataFrame, cfg: dict) -> dict:
+    """Amendment 4 verdicts. `trades` has ret_/net_ worst/point/best, klass, entry_ok, ok and sel_* flags (selection already restricted to the judge universe)."""
     L = cfg["league"]
     J = L["judge"]
     variants = list(J["variants"])
     alpha_each = float(L["alpha"]) / len(variants)
-    ok = trades[trades["ok"].astype(bool)].reset_index(drop=True)
-    ret = ok["ret"].to_numpy(dtype=float)
-    draws = LG._boot_draws(pd.to_datetime(ok["date"]), L) if len(ok) else []
-    dumb = ok["sel_dumb_top"].to_numpy(dtype=bool) if "sel_dumb_top" in ok else np.zeros(len(ok), bool)
-
-    def mean(x):
-        return float(np.mean(x)) if len(x) else float("nan")
-
+    q = lambda a: float(np.quantile(a, alpha_each)) if len(a) else float("nan")
+    ent = trades[trades["entry_ok"].astype(bool)].reset_index(drop=True)             # priceable at entry
+    ok = ent[ent["ok"].astype(bool)].reset_index(drop=True)                           # also has an exit spot
     rows = []
     for v in variants:
         col = f"sel_{v}"
-        flag_all = trades[col].astype(bool)
-        sel = ok[col].to_numpy(dtype=bool)
-        n = int(sel.sum())
-        m_sel, m_all, m_dumb, m_no = mean(ret[sel]), mean(ret), mean(ret[dumb]), mean(ret[~sel])
-        b_sel, b_dif, b_dumb = [], [], []
-        for i in draws:
-            r, s, dm = ret[i], sel[i], dumb[i]
-            if s.any():
-                b_sel.append(r[s].mean())
-                b_dif.append(r[s].mean() - r.mean())
-                if dm.any():
-                    b_dumb.append(r[s].mean() - r[dm].mean())
-        q = lambda a: float(np.quantile(a, alpha_each)) if len(a) else float("nan")
-        mean_lo, dif_lo = q(b_sel), q(b_dif)
-        if n < int(L["min_n"]):
-            verdict = "UNDECIDED"
-        elif m_sel <= 0:
-            verdict = "EMPTY AFTER COSTS"
-        elif mean_lo > 0 and dif_lo > 0:
-            verdict = "JUDGE PASSES"
+        sel_ent = ent[ent[col].astype(bool)]
+        sel = ok[ok[col].astype(bool)]
+        n = int(len(sel))
+        cls = sel["klass"].value_counts().to_dict()
+        covered = int(cls.get("real", 0) + cls.get("carried", 0))
+        coverage = covered / len(sel_ent) if len(sel_ent) else float("nan")
+        row = {"variant": v, "n_selected_entry": int(len(sel_ent)), "n_selected": n, "coverage": float(coverage), "classes": {k: int(cls.get(k, 0)) for k in ("real", "carried", "intrinsic")},
+               "class_mean_point": {k: (float(sel.loc[sel["klass"] == k, "ret_point"].mean()) if (sel["klass"] == k).any() else None) for k in ("real", "carried", "intrinsic")}}
+        for b in ("worst", "point", "best"):
+            r = sel[f"ret_{b}"].to_numpy(dtype=float)
+            row[f"mean_{b}"] = float(r.mean()) if n else float("nan")
+            row[f"win_{b}"] = float((r > 0).mean()) if n else float("nan")
+            hh = _per_date(ok, col, "sel_dumb_top", b)
+            row[f"h2h_{b}"] = float(hh["diff"].mean()) if len(hh) else float("nan")
+            row[f"h2h_{b}_lo"] = q(_boot_mean(hh["diff"].to_numpy(), hh["week"].to_numpy(), L)) if len(hh) else float("nan")
+            row[f"h2h_{b}_dates"] = int(len(hh))
+            if b == "point":
+                row["mean_point_lo"] = q(_boot_mean(sel.groupby("date")["ret_point"].mean().to_numpy(), _week(pd.Series(sel.groupby("date")["ret_point"].mean().index)), L)) if n else float("nan")
+                only_b = ok.assign(_ob=ok[col].astype(bool) & ~ok["sel_dumb_top"].astype(bool), _od=ok["sel_dumb_top"].astype(bool) & ~ok[col].astype(bool))
+                ex = _per_date(only_b, "_ob", "_od", b)
+                row["h2h_exclusive_point"] = float(ex["diff"].mean()) if len(ex) else float("nan")
+                row["mean_universe_point"] = float(ok["ret_point"].mean()) if len(ok) else float("nan")
+                row["mean_not_selected_point"] = float(ok.loc[~ok[col].astype(bool), "ret_point"].mean()) if (~ok[col].astype(bool)).any() else float("nan")
+        row["avg_premium"] = float(sel["entry_cost"].mean()) if n else float("nan")
+        row["cost_share"] = float(sel["cost_share"].mean()) if n else float("nan")
+        if n < int(L["min_n"]) or not (coverage == coverage) or coverage < float(J["min_coverage"]):
+            row["verdict"] = "NOT ANSWERED"
+        elif row["mean_best"] <= 0:
+            row["verdict"] = "EMPTY AFTER COSTS"
+        elif row["mean_point_lo"] > 0 and row["h2h_point_lo"] > 0 and row["h2h_worst"] > 0:
+            row["verdict"] = "JUDGE PASSES"
         else:
-            verdict = "PROMISING, NOT PROVEN"
-        rows.append({"variant": v, "n_selected": n, "coverage": float(trades.loc[flag_all, "ok"].astype(bool).mean()) if flag_all.any() else float("nan"),
-                     "mean_net": m_sel, "mean_net_lo": mean_lo, "median_net": float(np.median(ret[sel])) if n else float("nan"),
-                     "win_rate": float((ret[sel] > 0).mean()) if n else float("nan"), "mean_all": m_all, "mean_not_selected": m_no,
-                     "diff_vs_all": m_sel - m_all, "diff_vs_all_lo": dif_lo, "mean_dumb_top": m_dumb, "diff_vs_dumb": m_sel - m_dumb, "diff_vs_dumb_lo": q(b_dumb),
-                     "avg_premium": float(ok.loc[sel, "entry_cost"].mean()) if n else float("nan"),
-                     "cost_share": float(ok.loc[sel, "cost_share"].mean()) if n else float("nan"), "verdict": verdict})
-    return {"table": rows, "alpha_each": alpha_each, "n_priced": int(len(ok)), "n_all": int(len(trades))}
+            row["verdict"] = "PROMISING, NOT PROVEN"
+        rows.append(row)
+    return {"table": rows, "alpha_each": alpha_each, "n_priced": int(len(ok)), "n_entry_ok": int(len(ent)), "n_all": int(len(trades))}
 
 
 def run_judge(size_preds: pd.DataFrame, table: pd.DataFrame, cfg: dict, load_chain, require_enabled: bool = False) -> dict:
@@ -185,14 +250,21 @@ def run_judge(size_preds: pd.DataFrame, table: pd.DataFrame, cfg: dict, load_cha
     df["date"] = pd.to_datetime(df["date"])
     t = table.copy()
     t["date"] = pd.to_datetime(t["date"])
+    sessions = np.array(sorted(t["date"].unique()))
+    trades = price_trades(df[["ticker", "date"]], load_chain, sessions, cfg)
+    universe = judge_universe(trades, cfg)
+    all_tickers = sorted(df["ticker"].unique())
     iv = [c for c in ("iv_pct", "iv_missing") if c in t]
     if iv:
         df = df.merge(t[["ticker", "date"] + iv].drop_duplicates(["ticker", "date"]), on=["ticker", "date"], how="left")
-    flagged = select_flags(df, cfg)
-    trades = price_trades(flagged, load_chain, np.array(sorted(t["date"].unique())), cfg)
+    flagged = select_flags(df[df["ticker"].isin(universe)], cfg)                       # both engines pick from the SAME priceable universe each day
+    flags = [c for c in flagged.columns if c.startswith("sel_")]
+    trades = trades.merge(flagged[["ticker", "date"] + flags], on=["ticker", "date"], how="left")
+    for c in flags:
+        trades[c] = trades[c].fillna(False).astype(bool)
     res = score_judge(trades, cfg)
-    res.update({"task": "judge", "trades": trades, "n_signal_days": int(flagged["date"].nunique()), "trades_priced": res["n_priced"],
-                "window": [str(flagged["date"].min())[:10], str(flagged["date"].max())[:10]], "tickers": int(flagged["ticker"].nunique())})
+    res.update({"task": "judge", "trades": trades, "universe": universe, "gap_tickers": sorted(set(all_tickers) - set(universe)), "n_signal_days": int(flagged["date"].nunique()),
+                "trades_priced": res["n_priced"], "window": [str(df["date"].min())[:10], str(df["date"].max())[:10]], "tickers": len(all_tickers)})
     return res
 
 
@@ -286,24 +358,39 @@ def _f(x, d=3):
     return "n/a" if x is None or x != x else f"{x:+.{d}f}"
 
 
+def _f(x, d=3):
+    return "n/a" if x is None or x != x else f"{x:+.{d}f}"
+
+
 def report_md(res: dict) -> str:
     out = ["# Options judge replay: strangle or NO TRADE (measurement only, paper only, changes no live number)", ""]
-    out += ["One question: on the days boost says the next 5 days are BIG, can a real strangle (1 call + 1 put, just out of the money) make money AFTER COSTS? "
-            "Real bid and ask only: pay the ask in, receive the bid out, plus slippage and commissions both ways. Held 5 sessions, then sold. "
-            "No CALL or PUT here (direction and trust are flat). Days with no usable quote are not scored; coverage shows how many that is.", "",
-            "| Variant | Priceable selected | Coverage | Avg net return per strangle | Lower end | Win rate | All days | NO TRADE days | Selected minus all days (lower end) | Selected minus dumb volatility picks (lower end) | Costs eat | Verdict |",
-            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    out += [f"One question: on the days boost says the next 5 days are BIG, can a real strangle (1 call + 1 put, just out of the money) make money AFTER COSTS? Real ask in, costs both ways, held 5 sessions, then sold. "
+            f"No CALL or PUT here (direction and trust are flat). A missing exit bid is never dropped and never 'unknown': WORST = real bid else intrinsic only; POINT = real bid else the last real bid carried forward (floored at intrinsic); "
+            f"BEST = real bid else the last real ask carried forward (a generous cap). Names are judged on {len(res.get('universe', []))} of {res.get('tickers', '?')} tickers that have usable option history; "
+            f"the other {len(res.get('gap_tickers', []))} are a coverage gap and are never guessed.", ""]
     for r in res["table"]:
-        out.append(f"| {r['variant']} | {r['n_selected']} | {r['coverage']:.0%} | {_f(r['mean_net'])} | {_f(r['mean_net_lo'])} | {r['win_rate']:.0%} | {_f(r['mean_all'])} | {_f(r['mean_not_selected'])} | "
-                   f"{_f(r['diff_vs_all'])} ({_f(r['diff_vs_all_lo'])}) | {_f(r['diff_vs_dumb'])} ({_f(r['diff_vs_dumb_lo'])}) | {r['cost_share']:.0%} | **{r['verdict']}** |")
+        c = r["classes"]
+        tot = max(sum(c.values()), 1)
+        out += [f"## Variant {r['variant']}: **{r['verdict']}**", "",
+                f"Coverage (both legs have a real or carried bid): **{r['coverage']:.0%}** of {r['n_selected_entry']} strangles priceable at entry. Of the {r['n_selected']} scored: real both legs {c['real']} ({c['real'] / tot:.0%}), carried {c['carried']} ({c['carried'] / tot:.0%}), intrinsic-only leg {c['intrinsic']} ({c['intrinsic'] / tot:.0%}). "
+                f"Costs eat {r['cost_share']:.0%} of the premium (average premium ${r['avg_premium']:.0f}).", "",
+                "| Exit assumption | Avg net return per strangle | Win rate | Boost picks minus dumb-volatility picks (same dates) | Lower end |", "|---|---|---|---|---|"]
+        for b, name in (("worst", "WORST (real bid, else intrinsic)"), ("point", "POINT (carried bid, intrinsic floor)"), ("best", "BEST (carried ask, intrinsic floor)")):
+            out.append(f"| {name} | {_f(r[f'mean_{b}'])} | {r[f'win_{b}']:.0%} | {_f(r[f'h2h_{b}'])} over {r[f'h2h_{b}_dates']} dates | {_f(r[f'h2h_{b}_lo'])} |")
+        cm = r["class_mean_point"]
+        out += ["", f"POINT average by class: real {_f(cm['real'])}, carried {_f(cm['carried'])}, intrinsic-only {_f(cm['intrinsic'])}. Every priceable-at-entry strangle is in the table; none is dropped for being worthless. "
+                f"Universe average {_f(r['mean_universe_point'])}, NO TRADE days (not selected) {_f(r['mean_not_selected_point'])}. Boost-only vs dumb-only picks (exclusive sets): {_f(r['h2h_exclusive_point'])}.", ""]
     verdicts = [r["verdict"] for r in res["table"]]
-    out += [""]
     if all(v == "EMPTY AFTER COSTS" for v in verdicts):
-        out.append("**EMPTY AFTER COSTS.** Per emci's ruling: stop linking and fix the inputs (Finnhub talk, relationships, anchors). No layers added to rescue it.")
+        out.append("**EMPTY AFTER COSTS** even on the BEST exit assumption. Per emci's ruling: stop linking and fix the inputs (Finnhub talk, relationships, anchors). No layers added to rescue it.")
     elif "JUDGE PASSES" in verdicts:
-        out.append("**JUDGE PASSES** on at least one variant. Still paper only: the next step needs emci's yes before anything is wired.")
+        out.append("**JUDGE PASSES.** Still paper only: the next step needs emci's yes before anything is wired.")
+    elif all(v == "NOT ANSWERED" for v in verdicts):
+        out.append("**NOT ANSWERED.** Not enough covered strangles to read a verdict.")
     else:
-        out.append("**Not proven.** No variant clears both bars; nothing gets wired.")
-    out += ["", f"Alpha per variant {res['alpha_each']:.3f} (split over the variants). Overlapping 5-day holds on one ticker are correlated, end-of-day quotes are not tradable fills, "
-            "and entering at the decision day's close is slightly generous: read the numbers as an upper bound.", "", "Measurement only. Nothing is blended, gated or wired here."]
+        out.append("**Not proven.** The bars are not all cleared; nothing gets wired.")
+    gap = res.get("gap_tickers", [])
+    out += ["", f"Coverage gap, no usable option history (never guessed): {len(gap)} tickers" + (f" ({', '.join(gap[:60])}{' ...' if len(gap) > 60 else ''})" if gap else "") + ".",
+            f"Alpha per variant {res['alpha_each']:.3f}. Overlapping 5-day holds on one ticker are correlated, end-of-day quotes are not tradable fills, carried bids can be up to a few sessions old, and entering at the decision day's close is slightly generous: read the numbers as bounds, not fills.",
+            "", "Measurement only. Nothing is blended, gated or wired here."]
     return "\n".join(out)

@@ -62,3 +62,14 @@ emci's architecture: three questions, not one. The direction table (above) came 
 ## Same rules
 Verdicts GREEN/YELLOW/RED/UNDECIDED as above, alpha = `alpha` / (`alpha_families` x engines compared). One run each. Changing any setting after seeing a score = a new dated trial.
 Not in this step: the options judge (expected move vs IV), CALL/PUT/STRANGLE/NO TRADE, any blend/gate/funnel, any wiring.
+
+---
+# Amendment 2 (2026-12-14, emci's Unify Instruction; written BEFORE the final size result)
+Disclosure: a first version of the SIZE run (Amendment 1 engines, benchmark = recent volatility only) was started on the PC before emci's baselines arrived and could not be stopped from here. If its output is read before the final run, it is treated as a draft: no setting below was chosen from it. The OFFICIAL size result is the run of the commit that carries this amendment.
+
+- **Dumb volatility baseline** (emci's bar). SIZE adds two engines using only the table's own columns: `iv_pct` (IV percentile + its missing flag) and `dumb_vol` (recent realized volatility + IV percentile together). `league.size.bench` = `dumb_vol`: "adds over the dumb baseline" is judged against it (lower bound of the skill difference > 0 at alpha). recent_vol stays as a third baseline.
+- **Calibration per engine**: equal-count bins (`paper_desk.models.calibration_bins`), mean predicted vs actual rate, summarised as ECE. Reported for direction and size.
+- **Coverage per engine**: share of days an engine speaks (100% except counted).
+- **Sniper check** (for the counted engine, direction AND size): graded ONLY on the days it spoke, skill vs the base rate on those same days, weekly-block bootstrap, alpha = `alpha` / `alpha_families`. Verdict: SNIPER WINS (lower bound > 0 with `min_n` calls) / NO EDGE ON ITS CALLS / UNDECIDED / NO CALLS. Direction also reports its lean hit rate vs the base rate's lean on the same days. A sniper win means "rare-event trigger", never a general engine.
+- **20-day**: not scored. The day-cell table carries only the 5-day outcome; a 20-day label needs a table rebuild (Later). No new data.
+- Counted as 3 more tests (iv_pct, dumb_vol compared; sniper), alpha handled as above.

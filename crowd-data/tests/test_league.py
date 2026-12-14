@@ -127,6 +127,7 @@ def test_report_says_plainly_what_it_is():
 def _size_cfg(table, **over):
     cfg = _cfg(start=_start(table))
     cfg["league"]["size"]["engines"] = ["base_rate", "recent_vol", "ridge", "counted"]
+    cfg["league"]["size"]["bench"] = "recent_vol"        # the Amendment 1 engine set; Amendment 2 tests use _size_cfg2 and the config's own bench
     cfg["league"]["size"].update(over)
     return cfg
 
@@ -263,3 +264,111 @@ def test_reports_name_the_question_and_the_benchmark():
     table, dirp = _trust_inputs()
     md2 = LG.report_md(LG.run_trust(table, dirp, _trust_cfg(table)))
     assert "TRUST" in md2 and "own confidence" in md2.lower()
+
+
+# ---------------- Amendment 2: dumb baselines, calibration, coverage, sniper ----------------
+def _size_cfg2(table, **over):
+    cfg = _size_cfg(table)
+    cfg["league"]["size"]["engines"] = ["base_rate", "recent_vol", "iv_pct", "dumb_vol", "ridge", "counted"]
+    cfg["league"]["size"]["bench"] = BASE["league"]["size"]["bench"]
+    cfg["league"]["size"].update(over)
+    return cfg
+
+
+def _size_table2(**kw):
+    t = _size_table(**kw)
+    rng = np.random.default_rng(21)
+    t["iv_pct"] = rng.random(len(t))
+    t["iv_missing"] = 0.0
+    return t
+
+
+def test_size_has_the_dumb_volatility_baselines_and_bench_is_dumb_vol():
+    t = _size_table2()
+    cfg = _size_cfg2(t)
+    assert cfg["league"]["size"]["bench"] == "dumb_vol"
+    res = LG.run_size(t, cfg)
+    by = {r["engine"]: r for r in res["table"]}
+    assert {"recent_vol", "iv_pct", "dumb_vol"} <= set(by)
+    assert by["ridge"]["adds_over_bench"] is True            # noise baselines: the real driver adds over them
+    assert by["dumb_vol"]["adds_over_bench"] is None
+
+
+def test_iv_baseline_that_carries_the_signal_stops_ridge_adding():
+    t = _size_table2()
+    t["iv_pct"] = np.clip(t["absx"] / 4.0 + np.random.default_rng(1).normal(scale=0.01, size=len(t)), 0, 1)   # IV percentile now carries the size signal
+    res = LG.run_size(t, _size_cfg2(t))
+    by = {r["engine"]: r for r in res["table"]}
+    assert by["dumb_vol"]["brier_skill"] > 0 and by["iv_pct"]["brier_skill"] > 0
+    assert by["ridge"]["adds_over_bench"] is False
+
+
+def test_calibration_bins_and_ece():
+    rng = np.random.default_rng(0)
+    p = rng.random(20000)
+    good = (rng.random(20000) < p).astype(float)
+    bad = (rng.random(20000) < 0.5).astype(float)                  # p says 0.9 but only half happen
+    g = LG.calibration(p, good, 10)
+    b = LG.calibration(np.full(20000, 0.9), bad, 10)
+    assert g["ece"] < 0.03 and b["ece"] > 0.3
+    assert len(g["bins"]) == 10 and set(g["bins"][0]) >= {"mean_p", "rate", "n"}
+
+
+def test_every_row_reports_coverage_calibration_and_counted_coverage_is_below_one():
+    t = _size_table2()
+    res = LG.run_size(t, _size_cfg2(t))
+    by = {r["engine"]: r for r in res["table"]}
+    assert all("ece" in r and "coverage" in r for r in res["table"])
+    assert by["ridge"]["coverage"] == 1.0 and by["counted"]["coverage"] == 0.0
+
+
+def _sniper_table(win=True, seed=7):
+    """A rare event key that is nearly always followed by a big move (win) or by nothing special (no win); the rest is noise."""
+    rng = np.random.default_rng(seed)
+    n = 520
+    dates = pd.bdate_range("2025-01-02", periods=n)
+    rows = []
+    for t in ("AAA", "BBB", "CCC", "DDD", "EEE"):
+        ev = rng.random(n) < 0.08
+        y = rng.normal(size=n)
+        if win:
+            y = np.where(ev, np.sign(rng.normal(size=n)) * (6 + rng.random(n)), y)
+        d = pd.DataFrame({"ticker": t, "date": dates, "y": y, "x1": rng.normal(size=n), "last_key": np.where(ev, "('earnings', 'bad')", "None"), "layer": "x", "era": "e"})
+        d.loc[d.index[-BASE["league"]["horizon"]:], "y"] = np.nan
+        rows.append(d)
+    return pd.concat(rows, ignore_index=True)
+
+
+def test_sniper_wins_only_on_its_own_called_days_when_it_really_has_something():
+    t = _sniper_table(win=True)
+    cfg = _size_cfg2(t)
+    cfg["league"]["min_n"] = 10
+    res = LG.run_size(t, cfg)
+    sn = res["sniper"]
+    assert sn["n_active"] > 0 and sn["coverage"] < 0.2            # it speaks rarely
+    assert sn["skill_active"] > 0 and sn["verdict"] == "SNIPER WINS"
+    assert sn["n_active"] == int((~res["preds"]["abstain_counted"]).sum())   # graded ONLY on the days it called
+
+
+def test_sniper_no_edge_and_no_calls_are_said_plainly():
+    t = _sniper_table(win=False)
+    cfg = _size_cfg2(t)
+    cfg["league"]["min_n"] = 10
+    assert LG.run_size(t, cfg)["sniper"]["verdict"] != "SNIPER WINS"
+    cfg2 = _size_cfg2(t)
+    cfg2["league"]["min_cell_n"] = 10**6
+    assert LG.run_size(t, cfg2)["sniper"]["verdict"] == "NO CALLS"
+
+
+def test_direction_sniper_exists_and_reports_hit_rate_vs_base_rate_on_the_same_days():
+    t = _sniper_table(win=True)
+    cfg = _cfg(start=_start(t), min_n=10)
+    cfg["league"]["engines"] = ["base_rate", "ridge", "counted"]
+    sn = LG.run(t, cfg)["sniper"]
+    assert {"n_active", "skill_active", "lean_hit", "base_lean_hit", "verdict"} <= set(sn)
+
+
+def test_report_shows_the_sniper_line_and_calibration():
+    t = _size_table2()
+    md = LG.report_md(LG.run_size(t, _size_cfg2(t)))
+    assert "sniper" in md.lower() and "calibration" in md.lower() and "coverage" in md.lower()

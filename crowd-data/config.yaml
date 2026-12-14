@@ -1450,9 +1450,10 @@ league:                            # step 1 of linking the engines (emci 2026-12
   size:                            # Amendment 1 (frozen 2026-12-14 before any size result)
     quantile: 0.75                 # big = |y| above this quantile of the TRAINING rows' |y|
     top_frac: 0.10                 # share of top scores checked for hit share vs the base share
-    vol_column: recent_move_x      # the table's plain volatility-persistence column (benchmark engine recent_vol)
-    bench: recent_vol
-    engines: [base_rate, recent_vol, ridge, boost, counted]
+    vol_column: recent_move_x      # the table's plain volatility-persistence column (baseline engine recent_vol)
+    iv_columns: [iv_pct, iv_missing]   # the table's IV percentile (baseline engine iv_pct); dumb_vol = recent vol + IV percentile together
+    bench: dumb_vol                # Amendment 2: the dumb volatility baseline an engine must beat to 'add' anything (emci 2026-12-14)
+    engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
   trust:                           # Amendment 1: meta-label, when is our own lean right
     lean: ridge                    # direction engine whose lean is judged (its out-of-sample predictions only)
     min_meta_rows: 500             # earlier out-of-sample leans needed before the meta model speaks

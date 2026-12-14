@@ -112,8 +112,9 @@ def walk_forward_size(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         out["big"] = (out["abs_y"] > thr).astype(float)
         out["p_base_rate"] = base
         for e in S["engines"]:
-            if e == "recent_vol":
-                out["p_recent_vol"] = PM.fit_one(specs["ridge"], train, [vol], "_sz").predict(rows) if (enough and vol in df) else base
+            if e in ("recent_vol", "iv_pct", "dumb_vol"):                 # the dumb baselines: plain volatility persistence and/or IV percentile only
+                cols = {"recent_vol": [vol], "iv_pct": list(S["iv_columns"]), "dumb_vol": [vol] + list(S["iv_columns"])}[e]
+                out[f"p_{e}"] = PM.fit_one(specs["ridge"], train, cols, "_sz").predict(rows) if (enough and all(c in df for c in cols)) else base
             elif e in ("ridge", "boost"):
                 out[f"p_{e}"] = PM.fit_one(specs[e], train, feats, "_sz").predict(rows) if enough else base
         if "counted" in S["engines"]:
@@ -165,6 +166,53 @@ def _auc(p: np.ndarray, up: np.ndarray) -> float:
         return float("nan")
     r = rankdata(p)
     return float((r[up == 1].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
+
+
+def calibration(p: np.ndarray, truth: np.ndarray, bins: int) -> dict:
+    """Reliability: predictions cut into equal-count bins, mean predicted vs actual rate per bin. ECE = weighted mean gap (0 = perfectly calibrated)."""
+    p, truth = np.asarray(p, dtype=float), np.asarray(truth, dtype=float)
+    order = np.argsort(p, kind="stable")
+    out, ece = [], 0.0
+    for chunk in np.array_split(order, bins):
+        if len(chunk) == 0:
+            continue
+        mp, rt = float(p[chunk].mean()), float(truth[chunk].mean())
+        out.append({"mean_p": mp, "rate": rt, "n": int(len(chunk))})
+        ece += len(chunk) / len(p) * abs(mp - rt)
+    return {"ece": float(ece), "bins": out}
+
+
+def sniper(preds: pd.DataFrame, cfg: dict, kind: str, draws: list) -> dict:
+    """The counted engine speaks rarely. Grade it ONLY on the days it spoke, against the base rate on those same days."""
+    L = settings(cfg)
+    if "abstain_counted" not in preds or "p_counted" not in preds:
+        return {"verdict": "NO CALLS", "n_active": 0, "coverage": 0.0}
+    act = ~preds["abstain_counted"].to_numpy()
+    n_act = int(act.sum())
+    out = {"n_active": n_act, "coverage": float(act.mean()), "alpha_each": float(L["alpha"]) / int(L["alpha_families"])}
+    if n_act == 0:
+        out["verdict"] = "NO CALLS"
+        return out
+    up = ((preds["big"] if kind == "size" else (preds["y"] > 0)).to_numpy()).astype(float)
+    pc, pb = preds["p_counted"].to_numpy(), preds["p_base_rate"].to_numpy()
+    sec, seb = (pc - up) ** 2, (pb - up) ** 2
+    skill = float(1 - sec[act].sum() / seb[act].sum()) if seb[act].sum() > 0 else float("nan")
+    boots = []
+    for i in draws:
+        j = i[act[i]]
+        if len(j) and seb[j].sum() > 0:
+            boots.append(1 - sec[j].sum() / seb[j].sum())
+    lo = float(np.quantile(boots, out["alpha_each"])) if boots else float("nan")
+    out.update({"skill_active": skill, "skill_active_lo": lo, "active_rate": float(up[act].mean()), "avg_p_counted": float(pc[act].mean()),
+                "avg_p_base": float(pb[act].mean())})
+    if kind == "direction":
+        out["lean_hit"] = float(((pc[act] >= pb[act]) == (up[act] == 1)).mean())           # counted leans up when its cell beats the base rate
+        out["base_lean_hit"] = float(((pb[act] >= 0.5) == (up[act] == 1)).mean())          # the base rate leans the usual side every day
+    if n_act < int(L["min_n"]):
+        out["verdict"] = "UNDECIDED"
+    else:
+        out["verdict"] = "SNIPER WINS" if (skill == skill and lo > 0) else "NO EDGE ON ITS CALLS"
+    return out
 
 
 def _verdict(engine: str, n: int, skill: float, skill_lo: float, auc_lo: float, L: dict) -> str:
@@ -239,6 +287,9 @@ def score(preds: pd.DataFrame, cfg: dict, kind: str = "direction") -> dict:
             conf = (p >= T["p_call"]) | (p <= T["p_put"])
             hits = ((p >= T["p_call"]) & (up == 1)) | ((p <= T["p_put"]) & (up == 0))
             row["calls"], row["call_hit_rate"] = int(conf.sum()), (float(hits[conf].mean()) if conf.any() else None)
+        cal = calibration(p, up, int(cfg["paper_desk"]["models"]["calibration_bins"]))
+        row["ece"], row["calibration_bins"] = cal["ece"], cal["bins"]
+        row["coverage"] = 1.0
         if e == "counted" and "abstain_counted" in preds:
             act = ~preds["abstain_counted"].to_numpy()
             row["coverage"] = float(act.mean())
@@ -248,7 +299,7 @@ def score(preds: pd.DataFrame, cfg: dict, kind: str = "direction") -> dict:
     rows.sort(key=lambda r: (VERDICT_ORDER[r["verdict"]], -(r["brier_skill"] if r["brier_skill"] == r["brier_skill"] else -9)))
     for i, r in enumerate(rows, 1):
         r["rank"] = i
-    return {"table": rows, "alpha_each": alpha_each}
+    return {"table": rows, "alpha_each": alpha_each, "sniper": sniper(preds, cfg, kind, draws)}
 
 
 def score_trust(preds: pd.DataFrame, cfg: dict) -> dict:
@@ -342,22 +393,39 @@ def _f(x, d=3):
     return "n/a" if x is None or x != x else f"{x:+.{d}f}"
 
 
+def _sniper_md(sn: dict | None, kind: str) -> list[str]:
+    if not sn:
+        return []
+    out = ["", "## Sniper check (counted past cases, graded ONLY on the days it spoke)", ""]
+    if sn["verdict"] == "NO CALLS":
+        return out + ["The counted engine never spoke in this window, so there is nothing to grade. **NO CALLS**."]
+    out.append(f"It spoke on {sn['coverage']:.1%} of days ({sn['n_active']} ticker-days). On those same days: counted skill vs the base rate "
+               f"{_f(sn.get('skill_active'))} (lower end of the range {_f(sn.get('skill_active_lo'))}, alpha {sn['alpha_each']:.3f}). "
+               f"Real rate on those days {sn['active_rate']:.0%}; counted said {sn['avg_p_counted']:.0%}, the base rate said {sn['avg_p_base']:.0%}.")
+    if kind == "direction" and "lean_hit" in sn:
+        out.append(f"Its up/down lean was right {sn['lean_hit']:.0%} of those days; always leaning the usual side was right {sn['base_lean_hit']:.0%}.")
+    out.append(f"**Verdict: {sn['verdict']}.** " + {"SNIPER WINS": "Treat it as a rare-event trigger, not a general engine.",
+               "NO EDGE ON ITS CALLS": "Even on its own calls it does no better than the base rate.", "UNDECIDED": "Too few calls to say."}.get(sn["verdict"], ""))
+    return out
+
+
 def _report_size(res: dict) -> str:
     out = ["# League table, question 2: SIZE (measurement only, changes no live number)", ""]
     if not res.get("table"):
         return "\n".join(out + ["No scored rows: nothing to rank."])
     out += [f"Window {res['window'][0]} to {res['window'][1]}, {res['tickers']} tickers, {res['n_rows']} scored ticker-days. Question: will the next 5 days be a BIG move "
             f"(bigger than the top share of past 5-day moves, cut set from past rows only) or quiet? {res['big_share']:.0%} of scored days were big.",
-            "Bars: the plain base rate, and the plain **recent volatility** engine (does today's calm or noise predict tomorrow's?). An engine that only matches recent volatility adds nothing from our event work.", "",
-            "| Rank | Engine | Verdict | Skill vs base rate | 90% range | Adds over recent volatility? | AUC | Top-10% days: big share vs usual |", "|---|---|---|---|---|---|---|---|"]
+            "Bars: the plain base rate, and the **dumb volatility baseline** (recent realized volatility plus IV percentile: does today's calm or noise already predict tomorrow's?). An engine that only matches recent volatility adds nothing from our event work.", "",
+            "| Rank | Engine | Verdict | Skill vs base rate | 90% range | Adds over the dumb volatility baseline? | AUC | Top-10% days: big share vs usual | Coverage | Calibration gap (ECE) |", "|---|---|---|---|---|---|---|---|---|---|"]
     for r in res["table"]:
         add = {True: "yes", False: "no", None: "n/a"}[r["adds_over_bench"]]
         out.append(f"| {r['rank']} | {r['engine']} | {r['verdict']} | {_f(r['brier_skill'])} | {_f(r['skill_ci90'][0])} to {_f(r['skill_ci90'][1])} | {add} | "
-                   f"{'n/a' if r['engine'] == 'base_rate' else format(r['auc'], '.3f')} | {r['top_hit_share']:.0%} vs {r['base_share']:.0%} |")
-    for r in res["table"]:
-        if r["engine"] == "counted":
-            out += ["", f"counted engine: speaks on {r['coverage']:.0%} of days, skill on those days {_f(r['skill_active_rows'])}."]
-    out += ["", "Measurement only. Nothing is blended, gated or wired here."]
+                   f"{'n/a' if r['engine'] == 'base_rate' else format(r['auc'], '.3f')} | {r['top_hit_share']:.0%} vs {r['base_share']:.0%} | {r['coverage']:.0%} | {r['ece']:.3f} |")
+    out += _sniper_md(res.get("sniper"), "size")
+    out += ["", "Baselines: **recent volatility** = the table's recent-move column alone; **IV percentile** = our option store's IV percentile alone; **dumb volatility baseline** = both together. "
+            "Calibration gap: 0 = when an engine says 30% it happens 30% of the time. Coverage = share of days an engine speaks (the counted engine abstains when a cell has too few past cases).",
+            "The 20-day question is not scored: the day-cell table only carries the 5-day outcome (a 20-day label needs a table rebuild, listed under Later).",
+            "", "Measurement only. Nothing is blended, gated or wired here."]
     return "\n".join(out)
 
 
@@ -388,14 +456,12 @@ def report_md(res: dict) -> str:
             "using only rows whose 5-day outcome was already over, then was graded on the real 5-day outcome (up or down).",
             f"The bar is the plain **base rate** (always guess the usual share of up days). Skill above 0 beats it. A pass needs the lower end of the "
             f"confidence range above 0 at alpha {res['alpha_each']:.4f} each (Bonferroni).", "",
-            "| Rank | Engine | Verdict | Skill vs base rate | 90% range | AUC | Calls (hit rate) |", "|---|---|---|---|---|---|---|"]
+            "| Rank | Engine | Verdict | Skill vs base rate | 90% range | AUC | Calls (hit rate) | Coverage | Calibration gap (ECE) |", "|---|---|---|---|---|---|---|---|---|"]
     for r in res["table"]:
         hr = "n/a" if r["call_hit_rate"] is None else f"{r['call_hit_rate']:.0%}"
         out.append(f"| {r['rank']} | {r['engine']} | {r['verdict']} | {_f(r['brier_skill'])} | {_f(r['skill_ci90'][0])} to {_f(r['skill_ci90'][1])} | "
-                   f"{'n/a' if r['engine'] == 'base_rate' else format(r['auc'], '.3f')} | {r['calls']} ({hr}) |")
-    for r in res["table"]:
-        if r["engine"] == "counted":
-            out += ["", f"counted engine: speaks on {r['coverage']:.0%} of days (needs enough past cases), skill on those days {_f(r['skill_active_rows'])}."]
+                   f"{'n/a' if r['engine'] == 'base_rate' else format(r['auc'], '.3f')} | {r['calls']} ({hr}) | {r['coverage']:.0%} | {r['ece']:.3f} |")
+    out += _sniper_md(res.get("sniper"), "direction")
     ov = res.get("overlap")
     if ov is not None and len(ov["corr"]) > 1:
         out += ["", "## Overlap (do engines just repeat each other?)", "", "Correlation of their P(up):", "", "```", ov["corr"].round(2).to_string(), "```"]

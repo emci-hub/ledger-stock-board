@@ -1,7 +1,7 @@
 """Run the league table on the PC (measurement only). Needs league.enabled true in config.local.yaml.
     python crowd-data\\league_run.py --task direction|size|trust|all [--table path\\to\\day_cells_table.parquet]
 direction = question 1 (up or down), size = question 2 (big or quiet), trust = question 3 (when is our lean right).
-trust reads the saved direction predictions (<data_root>/league/league_preds.parquet); `all` runs direction first and hands them over.
+trust reads the saved direction predictions; `--from-saved` re-scores them without refitting (direction only) (<data_root>/league/league_preds.parquet); `all` runs direction first and hands them over.
 Writes league_report.md (direction) or league_report_<task>.md, plus the predictions parquet, under <data_root>/league/ and prints the report."""
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--task", choices=["direction", "size", "trust", "all"], default="all")
     ap.add_argument("--table")
+    ap.add_argument("--from-saved", action="store_true", help="direction only: re-score the saved league_preds.parquet (no refits), e.g. to add calibration and the sniper check")
     a = ap.parse_args(argv)
     cfg = load_config()
     root = data_root(cfg)
@@ -45,7 +46,18 @@ def main(argv: list[str]) -> int:
     dir_preds = None
     try:
         for t in tasks:
-            if t == "direction":
+            if t == "direction" and a.from_saved:
+                f = out / "league_preds.parquet"
+                if not f.exists():
+                    print(f"no saved direction predictions at {f}")
+                    return 4
+                LG._gate(cfg["league"], True)
+                dir_preds = pd.read_parquet(f)
+                res = LG.score(dir_preds, cfg)
+                res.update({"task": "direction", "n_rows": int(len(dir_preds)), "preds": dir_preds, "tickers": int(dir_preds["ticker"].nunique()),
+                            "window": [str(dir_preds["date"].min())[:10], str(dir_preds["date"].max())[:10]]})
+                res["overlap"] = LG.overlap(dir_preds, [e for e in cfg["league"]["engines"] if e != "base_rate"], cfg["paper_desk"]["trader"]["p_call"], cfg["paper_desk"]["trader"]["p_put"])
+            elif t == "direction":
                 res = LG.run(table, cfg, require_enabled=True)
                 dir_preds = res["preds"]
             elif t == "size":

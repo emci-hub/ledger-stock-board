@@ -1606,11 +1606,14 @@ league:                            # step 1 of linking the engines (emci 2026-12
       product:        ["launch", "unveils?", "announces .{0,30}(new|chip|model|platform|service|product)", "introduces", "rolls out", "partner(s|ship)? with", "collaborat"]
       legal_policy:   ["lawsuit", "\\bsues?\\b", "probe", "investigation", "\\bfines?\\b", "settle", "tariff", "export (control|rule|curb|ban)", "regulat", "antitrust", "\\bsec\\b", "congress", "senat"]
       market_recap:   ["stocks? (to|you)", "why .{0,30}(stock|shares)", "(stock|shares) (is|are) (up|down|moving|rising|falling|soaring|sinking|jumping|dropping)", "(top|best|worst) (stocks|movers|performers)", "movers", "premarket", "pre-market", "after-hours", "\\bthis week\\b", "what to know", "should you", "buy now", "to watch", "mid-?day", "market (update|recap|wrap)", "\\bipo\\b", "spin-?off"]
+      guidance:       ["\\bsees .{0,30}(eps|revenue|sales)", "\\bguides\\b", "\\bguidance\\b", "outlook"]
+      call_coverage:  ["transcript", "earnings call", "call highlights", "conference call", "presentation"]
+      deal_news:      ["announces? .{0,40}(agreement|deal)", "leadership transitions?", "resolution with", "settlement"]
       ops_risk:       ["outage", "breach", "hack", "recall", "layoffs?", "job cuts", "strike", "shortage", "delay"]
     keywords_extra:                 # only read when live.extra_types is true. acquisition is binary (target up, buyer unclear) so it stamps WAIT, never a forced sign
-      contract_win:   {sign: 1,  patterns: ["(signs|wins|awarded|lands|secures|inks) .{0,40}(deal|contract|order|agreement|lease|pact)", "(multi-?year|multibillion|billion).{0,20}(deal|contract|order)"]}
-      acquisition:    {sign: 0,  patterns: ["\\b(to acquire|acquires|acquired|agrees to (buy|acquire)|takeover bid|merger)\\b"]}
-      results_beat:   {sign: 1,  patterns: ["(beats?|tops?|exceeds?) .{0,20}(estimates|expectations|forecasts)", "better-than-expected", "record (revenue|sales|quarter|results|earnings)", "earnings beat", "(raises|lifts) .{0,15}(outlook|forecast)"]}
+      contract_win:   {sign: 1,  patterns: ["\\b(sign|signs|signed|wins|awarded|lands|secures|inks) .{0,40}(deal|contract|order|agreement|lease|pact)", "(multi-?year|multibillion|billion).{0,20}(deal|contract|order)"]}
+      acquisition:    {sign: 0,  patterns: ["\\b(to acquire|acquires|acquired|agrees to (buy|acquire)|takeover bid|merger)\\b", "\\bsale of .{0,50} to\\b", "completes .{0,25}acquisition"]}
+      results_beat:   {sign: 1,  patterns: ["(beats?|tops?|exceeds?) .{0,20}(estimates|expectations|forecasts)", "\\bbeats? on (earnings|revenue)", "\\bq[1-4] beat\\b", "better-than-expected", "record (revenue|sales|quarter|results|earnings)", "earnings beat", "(raises|lifts) .{0,15}(outlook|forecast)"]}
       results_miss:   {sign: -1, patterns: ["(misses|missed|falls short|lags) .{0,20}(estimates|expectations|forecasts)", "worse-than-expected", "earnings miss", "(slashes|lowers|cuts) .{0,15}(outlook|forecast)"]}
     windows:                        # Amendment 14 (frozen 2026-12-14): display-only size flags + state line; no call/put language
       enabled: true                 # ON: state line + window flags in the morning read

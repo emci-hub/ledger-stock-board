@@ -88,3 +88,13 @@ def test_types_study_runs_with_filter(tmp_path):
     r = LY.study(root, c, 5)
     assert abs(sum(r["arms"]["same + wrong-company filter"].values()) - 1.0) < 1e-6
     assert any(x["tier"].startswith("stamp:") for x in r["sample"])
+
+
+def test_hand_check_misses_now_stamped():
+    c = load_config()
+    rules, ir = LT.compile_rules(c), LT.info_rules(c)
+    assert LT.tag_headline("Google and Constellation sign a 3.6 GW deal", rules)
+    assert LT.tag_headline("Quantum Capital Group Announces Sale of Cogentrix to Vistra for $4.7 Billion", rules)
+    assert LT.tag_headline("Lam Research beats on earnings and revenue, shares climb 5%", rules)
+    assert LT.info_kind("Cisco Systems Sees Q2 GAAP EPS $1.07-$1.09 vs $0.97 Est", ir) == "guidance"
+    assert LT.info_kind("Palantir (PLTR) Q2 2025 Earnings Call Transcript", ir) == "call_coverage"

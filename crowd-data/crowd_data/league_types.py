@@ -54,7 +54,7 @@ def study(root: Path, cfg: dict, n_per_tier: int = 100, seed: int = 7) -> dict:
         s = _stamp_col(news, _cfg_with(cfg, e, i), al if "filter" in name else None)
         cols[name] = s
         c = s.value_counts(normalize=True)
-        res[name] = {k: float(c.get(k, 0.0)) for k in ("good", "bad", "mixed", "wait", "info", "untagged")}
+        res[name] = {k: float(c.get(k, 0.0)) for k in ("good", "bad", "mixed", "wait", "info", "untagged", "off_topic")}
     last = cols["same + wrong-company filter"]
     left = news.loc[last == "untagged", "headline"].fillna("").str.lower()
     words = Counter(w for h in left for w in set(re.findall(r"[a-z']{4,}", h)))

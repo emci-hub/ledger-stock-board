@@ -1,0 +1,42 @@
+import copy
+
+import pandas as pd
+
+from crowd_data import league_tiers as TI
+from crowd_data.config import load_config
+
+CFG = load_config()
+R = TI.compile_rules(CFG)
+
+
+def t(h, source="", url=""):
+    return TI.tier_of(h, source, url, R)[0]
+
+
+def test_tiers_by_emci_definition():
+    assert t("Nvidia files 8-K on executive change", "SEC") == "1"
+    assert t("Oracle to report earnings on Dec 14", "Reuters") == "1"                         # scheduled date: real
+    assert t("Anthropic lock-up expires tomorrow", "CNBC") == "1"
+    assert t("Tesla and SpaceX in merger talks, sources say", "Reddit") == "3"                # the Tesla/SpaceX example: rumor, zero dose
+    assert t("Tesla, SpaceX merger rumor swirls", "Benzinga") == "3"
+    assert t("Microsoft reports weighing stake in OpenAI rival", "Bloomberg") == "2"          # reputable outlet reporting
+    assert t("Chip maker said to plan new fab, people familiar say", "Reuters") == "3"        # unnamed sources, no date/paper
+    assert t("Chip maker said to plan new fab, people familiar say, filing shows", "Reuters") == "2"   # a paper word lifts it
+    assert t("Nvidia stock moves in afternoon trading", "Some Blog") == "untiered"
+    assert t("Tesla and SpaceX sit down for merger meeting on Monday, confirms Musk", "Reuters") == "1"   # they sit down = real, dose starts
+
+
+def test_dose_weight_is_one_while_the_dial_is_off_and_tiered_when_on():
+    assert TI.dose_weight("3", CFG) == 1.0 and TI.dose_weight("untiered", CFG) == 1.0         # off: nothing changes
+    on = copy.deepcopy(CFG)
+    on["league"]["anchor"]["tiers"]["apply"] = True
+    assert (TI.dose_weight("1", on), TI.dose_weight("2", on), TI.dose_weight("3", on), TI.dose_weight("untiered", on)) == (1.0, 0.5, 0.0, 0.0)
+
+
+def test_audit_counts_shares_examples_and_flags_unlisted_sources():
+    news = pd.DataFrame({"time": pd.Timestamp("2026-12-01", tz="UTC"), "ticker": "A", "source": ["SEC", "Reuters", "Reddit", "Odd Blog", "Odd Blog"],
+                         "url": [""] * 5, "headline": ["Co files 8-K", "Reuters reports talks", "merger rumor", "stock moves", "stock moves again"]})
+    a = TI.audit(news, CFG)
+    assert a["counts"] == {"1": 1, "2": 1, "3": 1, "untiered": 2} and abs(sum(a["share"].values()) - 1) < 1e-9 and a["unlisted_top"] == {"Odd Blog": 2}
+    assert len(a["examples"]["3"]) == 1 and "rumor" in a["examples"]["3"]["headline"].iloc[0]
+    assert "OFF" in TI.report_md(a)

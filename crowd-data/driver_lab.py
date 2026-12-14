@@ -833,6 +833,8 @@ def cmd_event_objects(cfg, a):
         if uni:
             raw_ = raw_[raw_["ticker"].isin(UNI.shown(cfg))]
         prep_ = TM4.prepare_cells(raw_, cfg)
+        from crowd_data import paper_export as PEX
+        print("PAPER DESK EXPORT " + str(PEX.export(prep_, cfg, root)))     # the paper desk reads exactly this table (C7)
         inputs_ = set(TM4.OTHER) | set(TM4.MOOD) | set(TM4.TALK) | set(T4["mood"]["interactions"]) | {"good_p", "bad_p", "net_dose", "storm"} | \
             set(c for c in prep_.columns if c in T4["cells"]["features"] or c.startswith("layer_") or c in T4["cells"]["interactions"])
         integration = DC.audit(raw_, inputs_, cfg)

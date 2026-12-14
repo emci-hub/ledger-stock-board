@@ -1333,3 +1333,102 @@ driver_lab:
     seed: 20261210
     dsr_min: 0.95
     kill_upper_pct: 0.20
+
+# Paper desk (Crowd Signal Constitution, docs/plans/crowd-signal-bulk/CONSTITUTION.md, emci 2026-12-13).
+# No enable dial: Constitution rule 9 (no human dials, no silent flips). Paper only, own ledger, never real money.
+paper_desk:
+  ledger_file: paper/ledger.sqlite   # under data_root (outside git)
+  chain:
+    source: yahoo                    # yfinance, free; emci said yes 2026-12-13 (Cboe blocks scripts, Alpaca free = derived quotes)
+    gap_seconds: 2                   # pause between tickers: 1 chain pull per ticker per day, never faster
+    min_dte: 3                       # contracts kept: expiry this many calendar days out ...
+    max_dte: 400                     # ... to this many (covers event + reaction and long-dated calls)
+    max_moneyness_pct: 40            # strike within this % of spot
+    min_open_interest: 10
+    max_spread_pct: 40               # (ask - bid) / mid
+    max_iv: 4.0                      # decimal; far strikes on Yahoo show ~5.0 = junk
+    weekdays_only: true
+
+  # Factor register (C2). Every factor is LINKED (feeds the unified model) or PARKED with a verified search date and reason.
+  # A parked factor never blocks the unified model (Constitution rule 2). Searches 2026-12-13; re-check when emci asks.
+  factors:
+    linked:
+      - {name: dose_category_novelty_decay, status: linked, source: "reader labels + rule-based good side (day_cells.FACTORS)"}
+      - {name: anchors_earnings, status: linked, source: "earnings store + 8-K 2.02"}
+      - {name: chain_steps, status: linked, source: "8-K text rules (story chains)"}
+      - {name: iv_fear, status: linked, source: "option store; going forward the daily Yahoo snapshots"}
+      - {name: volume_attention, status: linked, source: "stored prices, SEC filing dates"}
+      - {name: surprise_regime_layer_size_vol_beta, status: linked, source: "earnings store, SMH/SPY prices, layer map, SEC cover-page shares"}
+      - {name: relationships_spillover, status: linked, source: "graph v1 hand-mapped edges with 10-K links, measured from prices", rating: yellow}
+      - {name: anchors_cones, status: linked, source: "case paths; cone only from 5+ similar closed cases, thin below 30", rating: yellow}
+      - {name: put_call_live, status: linked, source: "paper ledger chain_quotes (Yahoo daily snapshots, volume + open interest), forward-only", rating: yellow, min_days: 60}
+      - {name: valuation_ps_pe, status: linked, source: "SEC XBRL companyconcept, trailing-12-month from quarters (crowd_data/valuation.py)", rating: yellow}
+    parked:
+      - {name: crowd_sentiment_reddit, status: parked, verified_on: "2026-12-13", reason: "ApeWisdom is forward-only and its terms are not published on any page I could verify; StockTwits terms forbid this use; no free historical source"}
+      - {name: short_interest_positioning, status: parked, verified_on: "2026-12-13", reason: "FINRA publishes twice-monthly CSVs, but the page states no terms and exchange-listed history is not in the archive (OTC only back to 2014); needs emci to read the FINRA terms first"}
+      - {name: analyst_revisions, status: parked, verified_on: "2026-12-13", reason: "no free source for estimate revisions; Finnhub free gives recommendation trends only (already joined as Buy %)"}
+      - {name: insider_form4, status: parked, verified_on: "2026-12-13", reason: "SEC Form 4 is free but needs a new SEC pull of every AI-complex ticker; parked until emci says yes to that download"}
+  valuation:
+    concepts_revenue: [Revenues, RevenueFromContractWithCustomerExcludingAssessedTax, SalesRevenueNet]
+    concepts_income: [NetIncomeLoss]
+    quarter_days: [80, 105]          # a duration inside this range is one fiscal quarter
+    year_days: [350, 380]            # a duration inside this range is a fiscal year
+    max_per_second: 5                # SEC fair access is 10/s; we stay at half
+
+  models:                          # C3: the seed (starting model) and its shadow challengers. History seeds ONLY; paper trades teach after that.
+    seed_end: "2025-11-30"         # training rows stop here (holdout 2025-12-01 onward is never trained on, never tuned on)
+    label: y                       # forward 5-session abnormal move from the day-cell table; up = y > 0, size = y
+    meta_columns: [ticker, date, y, last_key, layer, era]   # never features
+    min_train_rows: 500
+    calibration_bins: 10
+    folder: paper/models           # under data_root; a frozen seed file is never overwritten
+    live_seat: seed_ridge          # the first model on the live seat; the rest are shadow challengers
+    specs:
+      - {id: seed_ridge, kind: logistic, C: 0.1}
+      - {id: shadow_boost, kind: boosting, n_estimators: 150, max_depth: 2, learning_rate: 0.05, subsample: 0.8, seed: 20261213}
+      - {id: shadow_counted, kind: base_rate}
+
+  trader:                          # C4: decision, contract choice, sizing, costs, exits. Frozen before any paper result (pre-registration in C7).
+    start_bankroll: 10000          # play money per model; bankroll resets only for a NEW model (C5)
+    p_call: 0.58                   # CALL when P(up) >= this
+    p_put: 0.42                    # PUT when P(up) <= this; between = NO TRADE
+    edge_margin: 1.2               # counted expected 5-day move must beat the option-implied 5-day move by this factor
+    reaction_sessions: 5           # expiry must cover the event and this many sessions after
+    expiry_buffer_days: 7
+    strike_otm_pct: 0              # 0 = at the money; positive = further out of the money
+    base_fraction: 0.05            # share of bankroll risked at the threshold
+    max_fraction: 0.15             # cap per trade from conviction
+    max_open_per_model: 6
+    contract_multiplier: 100
+    commission_per_contract: 0.65  # entry and exit, each
+    slippage_spread_fraction: 0.25 # extra cost = this share of the quoted spread, per share, each way
+    double_at: 2.0                 # sell when the bid reaches this multiple of the entry ask (sell-on-double)
+    grade_after_sessions: 5        # NO TRADE days graded against the move this many sessions later
+
+  governor:                        # C5: bust, seats, promotion, rollback. Thresholds fixed before any paper result; no human dial and no manual flip.
+    bust_equity_fraction: 0.25     # equity (cash + open trades at entry cost) below this share of start_bankroll = bust, model retired
+    promote_min_closed_trades: 50
+    promote_min_weeks: 4
+    rollback_min_closed_trades: 20 # after a promotion, once the new live model has this many closed trades since, it is compared with the model it replaced
+    min_graded_for_calibration: 30 # graded predictions needed on each side before calibration can decide anything
+
+  retest:                          # C7: the ONE pre-registered retest (Constitution rule 12). Frozen before it runs; fail = parked.
+    not_before: "2027-01-08"       # refuses to run earlier
+    holdout: ["2025-12-01", "2026-11-30"]   # the locked holdout; the seed never saw it
+    min_rows: 300
+    min_brier_skill: 0.0           # Brier skill vs the base rate must be above this ...
+    min_auc: 0.52                  # ... and AUC at least this ...
+    bootstrap_block: week          # ... and the weekly block-bootstrap interval of the Brier skill must stay above 0
+    bootstrap_resamples: 2000
+    bootstrap_seed: 20261213
+    result_file: paper/retest_result.json   # written once; a second run refuses
+  day:                             # C7: the daily run
+    cells_file: paper/today_cells.parquet   # today's day-cell rows (ticker, features..., cone_p50_d5), written by driver_lab via paper_export
+    table_file: paper/day_cells_table.parquet   # the whole prepared day-cell table; the seed trains from it (rows up to seed_end only)
+    expected_move_column: cone_p50_d5       # counted expected 5-day move in percent; missing = NO TRADE
+    max_cells_age_days: 4                   # the newest cells row may be this many calendar days old (weekend + a holiday); older = stale = nothing trades
+  schedule:                        # when the daily paper desk task runs (emci yes 2026-12-13). Local PC time (Calgary).
+    at: "8:15AM"                   # weekdays. Why: 10:15 ET = Yahoo's 15-minute delayed OPRA quotes are from ~10:00 ET, 30 min after the open, so the
+                                   # opening spreads have settled and overnight open-interest is in. Decisions use the PREVIOUS evening's cells (filings, closes
+                                   # all known by then), entry quotes come from this morning: no peeking at anything that happened after the decision.
+    task_name: "Crowd Signal paper desk"

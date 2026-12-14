@@ -16,6 +16,8 @@ const { dbExecute } = require("../db/schema");
 
 const RUN_SCHEMA = "crowd-signal-run/1";
 const SCOREBOARD_SCHEMA = "crowd-signal-scoreboard/1";
+const PAPERDESK_SCHEMA = "crowd-signal-paperdesk/1";   // paper desk page: today's trade card + per-model scoreboard (built on the PC from its ledger)
+const MAX_PAPERDESK_BYTES = 512 * 1024;
 const MAX_SPECIALISTS = 20;
 const MAX_SCOREBOARD_BYTES = 1024 * 1024;   // room for ticker_stats (stock list, dial signals.ticker_board)
 const CHECKED_STATUSES = new Set(["signal", "sat_out", "data_problem"]);
@@ -113,6 +115,26 @@ function validateRun(doc) {
   return { tickets, updates: updates || [] };
 }
 
+/** Pure check of a pushed paper desk document (display only: every number comes from the PC ledger, never computed here). */
+function validatePaperDesk(doc) {
+  const errors = [];
+  if (!isObj(doc)) throw new CrowdSignalError(["body must be a JSON object"]);
+  if (doc.schema !== PAPERDESK_SCHEMA) errors.push(`schema must be "${PAPERDESK_SCHEMA}"`);
+  if (doc.paper_only !== true) errors.push("paper_only must be true");
+  if (typeof doc.as_of !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(doc.as_of)) errors.push("as_of must be YYYY-MM-DD");
+  if (Buffer.byteLength(JSON.stringify(doc)) > MAX_PAPERDESK_BYTES) errors.push("paper desk document is too big");
+  if (!Array.isArray(doc.card)) errors.push("card must be an array");
+  else doc.card.forEach((c, i) => {
+    if (!isObj(c) || typeof c.ticker !== "string" || !["CALL", "PUT", "NO TRADE"].includes(c.call)) errors.push(`card[${i}] needs ticker and call CALL, PUT or NO TRADE`);
+  });
+  if (!Array.isArray(doc.scoreboard)) errors.push("scoreboard must be an array");
+  else doc.scoreboard.forEach((r, i) => {
+    if (!isObj(r) || typeof r.model_id !== "string") errors.push(`scoreboard[${i}].model_id is required`);
+  });
+  if (errors.length) throw new CrowdSignalError(errors);
+  return doc;
+}
+
 /** Pure check of a pushed model scoreboard (display only: numbers come from the PC, never computed here). */
 function validateScoreboard(doc) {
   const errors = [];
@@ -158,6 +180,9 @@ function ensureTables(exec = dbExecute) {
     await exec(`CREATE TABLE IF NOT EXISTS crowd_signal_scoreboards (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       settings_id TEXT, created_at TEXT, body_json TEXT NOT NULL, received_at TEXT NOT NULL)`);
+    await exec(`CREATE TABLE IF NOT EXISTS crowd_signal_paperdesk (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      as_of TEXT NOT NULL, body_json TEXT NOT NULL, received_at TEXT NOT NULL)`);
     await exec(`CREATE INDEX IF NOT EXISTS idx_crowd_signal_tickets_date
       ON crowd_signal_tickets(signal_date DESC, ticker)`);
   })();
@@ -230,6 +255,22 @@ async function saveScoreboard(doc, { exec = dbExecute, now = () => new Date().to
 async function latestScoreboard({ exec = dbExecute } = {}) {
   await ensureTables(exec);
   const r = await exec(`SELECT * FROM crowd_signal_scoreboards ORDER BY id DESC LIMIT 1`);
+  const row = r.rows[0];
+  return row ? { ...JSON.parse(row.body_json), received_at: row.received_at } : null;
+}
+
+/** Store one paper desk document. Append-only: the newest row is shown, older ones stay as history. */
+async function savePaperDesk(doc, { exec = dbExecute, now = () => new Date().toISOString() } = {}) {
+  validatePaperDesk(doc);
+  await ensureTables(exec);
+  const received = now();
+  const r = await exec(`INSERT INTO crowd_signal_paperdesk (as_of, body_json, received_at) VALUES (?, ?, ?)`, [doc.as_of, JSON.stringify(doc), received]);
+  return { ok: true, kind: "paperdesk", id: Number(r.lastInsertRowid), receivedAt: received, card: doc.card.length, models: doc.scoreboard.length };
+}
+
+async function latestPaperDesk({ exec = dbExecute } = {}) {
+  await ensureTables(exec);
+  const r = await exec(`SELECT * FROM crowd_signal_paperdesk ORDER BY id DESC LIMIT 1`);
   const row = r.rows[0];
   return row ? { ...JSON.parse(row.body_json), received_at: row.received_at } : null;
 }
@@ -368,5 +409,5 @@ function calibration(tickets) {
   return out;
 }
 
-module.exports = { RUN_SCHEMA, SCOREBOARD_SCHEMA, CrowdSignalError, validateRun, validateScoreboard, ensureTables, saveRun,
+module.exports = { RUN_SCHEMA, SCOREBOARD_SCHEMA, PAPERDESK_SCHEMA, validatePaperDesk, savePaperDesk, latestPaperDesk, CrowdSignalError, validateRun, validateScoreboard, ensureTables, saveRun,
   saveScoreboard, latestScoreboard, listTickets, listTicketsFor, latestRun, trackRecord, calibration };

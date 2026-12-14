@@ -17,6 +17,7 @@
 <script src="/glossary.js" defer></script>
 <script src="/signal-chart.js" defer></script>
 <script src="/signals.js" defer></script>
+<script src="/paper-desk.js" defer></script>
 <script src="/signal-tickers.js" defer></script>
 <style>
   .sig-cols{display:grid;gap:var(--ui-gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));}
@@ -137,6 +138,15 @@
   </header>
 
   <div id="banners" aria-live="polite"><div class="ui-banner"><span class="ui-ico">⏳</span><div class="ui-banner-body">Loading…</div></div></div>
+
+  <section class="ui-section" id="paper-desk" aria-labelledby="h-desk" hidden>
+    <div class="ui-section-head"><h2 id="h-desk">🧾 Paper desk: today's trade card <span id="desk-asof" class="ui-count"></span></h2></div>
+    <p class="ui-section-sub">Pretend money only. One line per stock: a CALL (bet it goes up), a PUT (bet it goes down) or NO TRADE. Prices are the real bid and ask the day we looked; fees are always counted. Skipped days are checked later against what the stock really did.</p>
+    <div id="desk-card"></div>
+    <div class="ui-section-head"><h3 id="h-desk-board">Scoreboard per model</h3></div>
+    <p class="ui-section-sub">Each model plays its own fixed pretend bankroll. A model that goes broke is retired and the next challenger takes its seat. A challenger only takes over after 50+ finished bets and 4+ weeks of beating the live model after fees, and it is rolled back if it then does worse. Win rate and profit show "unavailable" until a bet has finished.</p>
+    <div id="desk-board"></div>
+  </section>
 
   <section class="ui-section" aria-labelledby="h-picks">
     <div class="ui-section-head"><h2 id="h-picks">🎯 Today's picks <span id="picks-count" class="ui-count"></span></h2></div>

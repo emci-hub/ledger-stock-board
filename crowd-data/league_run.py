@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "live-health"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "live-health", "types-mine", "grade"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
@@ -134,6 +134,17 @@ def main(argv: list[str]) -> int:
         get, F = DL._finnhub_get(cfg)
         res = LV.poll(root, cfg, get, TS.Limiter(F["per_minute"]), force=a.force)
         print(LV.report_md(res))
+        return 0
+    if a.task == "types-mine":
+        from crowd_data import league_types as LY
+        print(LY.run(root, cfg))
+        return 0
+    if a.task == "grade":
+        from crowd_data import league_grade as LG
+        g = LG.grade(root, cfg)
+        md = LG.report_md(g)
+        (out / "grades_report.md").write_text(md, encoding="utf-8")
+        print(md)
         return 0
     if a.task == "sample":
         from crowd_data import league_tiers as LTI

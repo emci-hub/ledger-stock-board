@@ -35,6 +35,8 @@ def classify(ticker: str, headline: str, source: str, url: str, ts: pd.Timestamp
     types = dict(types_override) if types_override is not None else {k: int(rules[k][0]) for k in LT.tag_headline(headline, rules)}
     types = LT.cap_types(types, cfg)                                     # one dose per headline: no double count
     st = stamp(types)
+    if st == "untagged" and LT.info_kind(headline, LT.info_rules(cfg)):        # dial live.info_types: material, unsigned: tagged `info`, never dosed
+        st = "info"
     sign = 1 if st == "good" else (-1 if st == "bad" else 0)
     dose = round(sign * float(A["news_tag_dose"]) * w, 4)
     day0 = LT.effective_day(ts, sessions, cfg) if sessions is not None and len(sessions) else None

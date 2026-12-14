@@ -220,6 +220,9 @@ def line_for(e: dict, cfg: dict | None = None) -> str:
             return f"{head}: {tag}. No stored history for this headline type, so no averages (never invented)."
         return (f"{head}: {tag}. Same-type history (n={s['n']}{', thin' if s['thin'] else ''}): avg {fmt_move(s['mean'])} after publication (middle half {fmt_move(s['p25'])} to {fmt_move(s['p75'])}); "
                 f"closed in the bottom third {s['p_bottom']:.0%} and top third {s['p_top']:.0%} of cases (n={s['n_loc']}; any ordinary day is about {e['base_bottom']:.0%} bottom / {e['base_top']:.0%} top).")
+    if e["kind"] == "linked":
+        return (f"{e['date']} {e['timing']}: {e['label']} [{e['source']}]: {'GOOD' if e['sign'] > 0 else ('BAD' if e['sign'] < 0 else 'WAIT')} news on a linked name. Size flag only (expect a bigger day than usual); "
+                f"direction is 50/50, no sign is carried over. Weight {e['weight']:.2f} measured on the pillar's big days.")
     d = e.get("doors")
     if not d or d.get("thin"):
         tail = f"Two doors not shown: only {d['n'] if d else 0} cases in history (need more)."
@@ -296,6 +299,13 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
         else:
             add(r.ticker, {"ticker": r.ticker, "date": str(d0.date()), "lands": str(d0.date()), "timing": r.timing, "kind": "signed", "sign": float(r.sign), "label": f"headline: {r.headline[:90]}", "source": "stored Finnhub headline",
                            "stats": st, "move": None if not st else st["mean"], "base_bottom": base["bottom_third"] or 0.0, "base_top": base["top_third"] or 0.0, "note": ""})
+    if T.get("linked_events", {}).get("enabled") and len(wts):                       # dial: a pillar's own headline lands on every linked name's timeline as a size flag
+        for r in tags_recent.itertuples():
+            for rr in wts[(wts["pillar"] == r.ticker) & (wts["weight"] != 0)].itertuples():
+                if rr.name == r.ticker:
+                    continue
+                add(rr.name, {"ticker": rr.name, "date": str(pd.Timestamp(r.day0).date()), "lands": str(pd.Timestamp(r.day0).date()), "timing": r.timing, "kind": "linked", "sign": float(r.sign),
+                              "label": f"{r.ticker} headline: {r.headline[:80]}", "source": f"linked via {r.ticker}", "weight": float(rr.weight), "note": ""})
     out = {}
     shadow = bool(cfg["league"]["anchor"]["tiers"].get("shadow"))
     if shadow:
@@ -309,7 +319,7 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
                 e["doors"] = shrink_doors(e["doors"], cfg)
                 dd = e["doors"]
                 e["good"], e["bad"] = (dd.get("good"), dd.get("bad")) if not dd.get("thin") else (None, None)
-            e["state"] = "wait" if e["kind"] == "binary" else ("bad" if e["sign"] < 0 else "good")
+            e["state"] = "wait" if e["kind"] == "binary" or (e["kind"] == "linked" and e["sign"] == 0) else ("bad" if e["sign"] < 0 else "good")
             if shadow:
                 lab = e["label"] + (" earnings date" if "earnings" in e["label"].lower() else "")
                 e["tier"], e["tier_why"] = TI.tier_of(lab, e["source"] if "Finnhub" in e["source"] else "", "", TR)

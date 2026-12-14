@@ -120,3 +120,11 @@ Finding first (code reading): the app does NOT filter rumor from real today. Sto
 - `live.relevance` (dial): a headline that never names the company or its ticker gets stamp `off_topic` and no dose (Finnhub tags an article to every company it mentions; demo: Apple/Adobe news doing MSFT, another chipmaker doing NVDA).
 - `live.rest_per_cycle`: priority names (named pillars, manual-event names) every cycle plus a rotating slice of the rest, so a cycle is about 40 calls (80 s) instead of 95 (189 s). Timeline refresh only when a cycle brought a stamped (good / bad / mixed / wait) headline.
 - Lag is measured, not assumed: `age_minutes` per record (publication stamp vs our receipt). Demo finding: newest Finnhub headline was about 110 minutes old, SEC filings 11 to 37 minutes old.
+
+## Amendment 14 (frozen 2026-12-14, emci 22:32Z "smallest build, one PR, dials off")
+- Size first. Direction stays 50/50 until the anchor-day test earns a lean. No call/put language anywhere.
+- `windows` (dial off): per-stock state line (stacked dose, 52-week range, IV percentile cheap/middle/rich, offline Boost size chance labelled with its date, trust note) and display-only flags: `strangle_window` (wait day: expect a big day, direction 50/50), `big_day` (|stack| >= big_stack), `bad_stack_caution`. Thresholds in config, set before any grade.
+- `live.info_types` (dial off): unsigned material headlines (analyst, capital return, financing, exec, product, legal/policy, recap, ops risk) stamp `info`; never dosed, no wait flag.
+- `timeline.linked_events` (dial off): a pillar's headline lands on linked names as a size flag with the measured weight; no sign carried.
+- Grading (`--task grade`): flags logged with `before_bell`; scored once the session closes in stored bars. Big day = |market-adjusted move| / the name's own scale >= windows.grade.big_x. Reads made after the bell are DRY RUN and never counted. A hit rate is shown beside the ordinary-day rate and is only trusted from windows.grade.min_flags_for_rate flags.
+- `--task types-mine`: untagged share before/after on stored headlines plus a seeded 100-per-tier sample for hand-check. Rules were widened before looking at any outcome.

@@ -21,6 +21,21 @@ def compile_rules(cfg: dict) -> dict:
     return {k: (int(v["sign"]), [re.compile(p) for p in v["patterns"]]) for k, v in kw.items()}
 
 
+def info_rules(cfg: dict) -> dict:
+    """Dial `live.info_types`: material but unsigned headline kinds (analyst moves, offerings, exec changes, recaps ...). They get the stamp `info`: tagged, no dose, no wait flag."""
+    if not settings(cfg).get("live", {}).get("info_types"):
+        return {}
+    return {k: [re.compile(p) for p in v] for k, v in settings(cfg).get("info_keywords", {}).items()}
+
+
+def info_kind(text, irules: dict) -> str | None:
+    t = str(text or "").lower()
+    for k, pats in irules.items():
+        if any(p.search(t) for p in pats):
+            return k
+    return None
+
+
 def cap_types(types: dict, cfg: dict) -> dict:
     """Dial `live.cap_one_dose`: one headline carries ONE dose. Same-sign types keep the first (config order); opposite signs keep none (mixed); only binary keeps the binary type."""
     if not settings(cfg).get("live", {}).get("cap_one_dose") or len(types) <= 1:

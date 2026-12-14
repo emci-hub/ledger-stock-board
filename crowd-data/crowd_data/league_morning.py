@@ -179,6 +179,12 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         timeline = TL.build_timeline(root, cfg, now, {**bars, **({"SPY": spy_b} if spy_b is not None else {})}, wts, pillars, cal, tags_all, tags, read_options)
     except Exception as e:                        # the board never fails because the scenario layer could not be built; the reason is printed on the page
         timeline = {"error": f"{type(e).__name__}: {e}"}
+    state_lines, window_flags = {}, []
+    if S.get("windows", {}).get("enabled", False):                       # dial (off): state line + display-only window flags per stock
+        from . import league_windows as LW
+        for t, x in out.items():
+            state_lines[t] = LW.state_line(t, x, LW.size_row(root, cfg, t), cfg)
+            window_flags += LW.flags(t, x, ((timeline or {}).get("by_ticker") or {}).get(t), cfg, str(today_et.date()))
     last_bar = max((b.index[-1] for b in bars.values()), default=None)
     news_all = LT.load_news(root)
     news_end = pd.to_datetime(news_all["time"], utc=True).max() if len(news_all) else None
@@ -188,7 +194,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
              f"Newest stored headline: {str(news_end)[:16] if news_end is not None else 'none'} UTC" + (" (STALE: today's headlines are not in this read, so a quiet tag list means nothing)" if news_end is None or (now - news_end) > pd.Timedelta(hours=int(M["look_back_hours"]) + 24) else "") + "."]
     return {"made_at": str(now), "made_et": et_now.strftime("%H:%M"), "before_bell": bool(before_bell), "freshness": fresh,
             "breadth": {"names_checked": len(bars), "near_52w_low": int(lows), "near_52w_high": int(highs)}, "other_extremes_not_listed": max(len(extremes) - len(show), 0), "board_date": str(today_et.date()), "universe": len(keep), "pillars": ro, "anchors": anchors, "headline_tags_24h": len(tags),
-            "timeline": timeline, "pipes": __import__("crowd_data.league_live", fromlist=["health"]).health(root, cfg, now), "knobs": __import__("crowd_data.league_tiers", fromlist=["knobs"]).knobs(cfg), "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True,
+            "timeline": timeline, "pipes": __import__("crowd_data.league_live", fromlist=["health"]).health(root, cfg, now), "knobs": __import__("crowd_data.league_tiers", fromlist=["knobs"]).knobs(cfg), "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True, "state_lines": state_lines, "flags": window_flags,
             "read": [out[t]["text"] for t in order][:40],
             "notes": ["Binary anchors dose SIZE; direction abstains (never forced to a sign).", "Weights are measured on each pillar's big days, adjusted against the name's layer peers excluding the pillar.",
                       "Manual anchors are typed by hand and labelled; the Finnhub earnings calendar fills in once its key is set."]}
@@ -200,6 +206,10 @@ def to_md(doc: dict) -> str:
     L += [f"- Breadth: {doc['breadth']['near_52w_low']} of {doc['breadth']['names_checked']} names within the bottom 10% of their 52-week range, {doc['breadth']['near_52w_high']} within the top 10% (most extreme listed below, {doc['other_extremes_not_listed']} more not listed).", ""]
     L += ["## Pillars as measured", ""] + [f"- **{p['ticker']}**: {p['role']}, reaches {p['names_reached']} names (leave-one-out peers; raw {p.get('names_reached_raw', '?')}, vs SMH {p.get('names_reached_smh', '?')}); edges in the graph {p['edges']}" + (f"; top: {', '.join(n['name'] + ' ' + str(n['weight']) for n in p.get('top_names', []))}" if p.get("top_names") else "") for p in doc["pillars"]]
     L += ["", "## Today's and tonight's anchors", ""] + ([f"- {a['ticker']} {a['date']} {a['timing']} ({'binary' if a['binary'] else 'signed'}, {a['source']}): {a['note']}" for a in doc["anchors"]] or ["- none stored for the next two days"])
+    if doc.get("state_lines"):
+        L += ["", "## State of each stock (display only; size first, direction 50/50)", ""] + ["- " + v for v in doc["state_lines"].values()]
+    if doc.get("flags"):
+        L += ["", "## Window flags (display only, paper only, graded at the close; no call/put lean)", ""] + ["- " + f["ticker"] + " " + f["text"] for f in doc["flags"]]
     L += ["", f"Headline tags in the last 24 hours: {doc['headline_tags_24h']}.", "", "## The board, name by name", ""] + (["- " + t for t in doc["read"]] or ["- nothing flagged"])
     tl = doc.get("timeline") or {}
     if tl.get("by_ticker"):
@@ -223,7 +233,7 @@ def cli(root: Path, cfg: dict) -> str:
     md = to_md(doc)
     (out / f"{doc['board_date']}.md").write_text(md, encoding="utf-8")
     with open(out / "morning_log.jsonl", "a", encoding="utf-8") as f:           # append-only log: what the board said before the bell
-        f.write(json.dumps({k: doc[k] for k in ("made_at", "board_date", "pillars", "anchors", "headline_tags_24h", "names")}, default=str) + "\n")
+        f.write(json.dumps({k: doc[k] for k in ("made_at", "board_date", "before_bell", "pillars", "anchors", "headline_tags_24h", "names", "flags")}, default=str) + "\n")
     rep = root / "reports"
     rep.mkdir(exist_ok=True)
     (rep / "league_structure.json").write_text(json.dumps(doc, default=str))   # picked up by the Event Desk page

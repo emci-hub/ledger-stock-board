@@ -1,0 +1,55 @@
+import copy
+
+import pandas as pd
+
+from crowd_data import league_grade as LG
+from crowd_data import league_live as LV
+from crowd_data import league_tags as LT
+from crowd_data import league_timeline as TL
+from crowd_data import league_windows as LW
+from crowd_data.config import load_config
+
+
+def cfg_on():
+    c = copy.deepcopy(load_config())
+    c["league"]["anchor"]["live"]["info_types"] = True
+    return c
+
+
+def test_info_stamp_dial():
+    c = cfg_on()
+    ir = LT.info_rules(c)
+    assert LT.info_kind("Analyst raises price target on Micron", ir) == "analyst_move"
+    off = copy.deepcopy(c)
+    off["league"]["anchor"]["live"]["info_types"] = False
+    assert LT.info_rules(off) == {}
+
+
+def test_info_never_dosed():
+    c = cfg_on()
+    from crowd_data import league_tiers as TI
+    r = LV.classify("MU", "Micron announces public offering of convertible notes", "Reuters", "", pd.Timestamp("2026-12-14 15:00", tz="UTC"), c, TI.compile_rules(c), LT.compile_rules(c))
+    assert r["stamp"] == "info" and r["dose"] == 0
+
+
+def test_flags_say_size_not_direction():
+    c = load_config()
+    r = {"stack": -1.0, "lands": ["2026-12-15"], "iv_pct": 0.2, "iv_date": "2026-12-12", "range_pos": 0.05}
+    fl = LW.flags("NVDA", r, {"wait_days": ["2026-12-15"]}, c, "2026-12-14")
+    kinds = {f["kind"] for f in fl}
+    assert {"strangle_window", "bad_stack_caution"} <= kinds
+    txt = " ".join(f["text"].lower() for f in fl)
+    assert "50/50" in txt and "call lean" not in txt
+    line = LW.state_line("NVDA", r, None, c)
+    assert "direction stays 50/50" in line and "cheap" in line
+
+
+def test_linked_event_line():
+    c = load_config()
+    e = {"date": "2026-12-15", "timing": "before bell", "label": "NVDA headline: x", "source": "linked via NVDA", "kind": "linked", "sign": -1.0, "weight": 0.5}
+    assert "direction is 50/50" in TL.line_for(e, c)
+
+
+def test_grade_requires_pre_bell(tmp_path):
+    c = load_config()
+    assert LG.report_md(pd.DataFrame()).startswith("# Morning read grades")

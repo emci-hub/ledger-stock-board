@@ -34,3 +34,31 @@ Everything below is frozen here, nothing is tuned.
 Also reported: SELECTED minus `dumb_top` (does boost pick better days than plain volatility), the NO TRADE days' average return, win rate, median, average premium, share of the premium eaten by costs, coverage.
 
 **Honest limits, said now:** overlapping 5-day holds on the same ticker are correlated (weekly blocks soften, do not remove it); EOD quotes are not tradable fills; the same-day close entry is slightly generous. If the result is thin or has low coverage it is reported as such.
+
+---
+# Amendment 4: judge exit rule, head-to-head, forward test (DRAFT 2026-12-14, NOT FROZEN until emci says go; nothing re-runs before then)
+Why: the first judge replay valued a missing exit bid at intrinsic (usually zero). The diagnosis shows the store lists only about 4 expiries per ticker-day and rolls them, so 85% of the time the bought expiry is simply not listed 5 sessions later. That is a data gap, not a worthless option. The first verdict (EMPTY AFTER COSTS) is therefore withdrawn as NOT ANSWERED. Disclosure: this amendment was written after seeing that result and the diagnosis. Rules below follow emci's rulings and use no outcome numbers.
+
+## Exit valuation (emci ruling: a missing exit bid is not an unknown value, and worthless contracts are never dropped)
+- At or after expiry: intrinsic value from the known stock price (out of the money = 0). (Not expected to bite: the hold is 5 sessions and the expiry is at least 14 days out.)
+- Before expiry, per leg, three bounds, every priceable-at-entry strangle scored in all three:
+  - WORST: the real exit-day bid if there is one, otherwise intrinsic only (option value can never be below intrinsic).
+  - POINT: the real exit-day bid if there is one, otherwise the last real bid for the same contract carried forward from up to `league.judge.carry_sessions` sessions before the exit day, with intrinsic as the floor.
+  - BEST: the real exit-day bid if there is one, otherwise the last real ASK carried forward (same window), with intrinsic as the floor (a generous cap, not a fill).
+- Coverage reported three ways: both legs with a real exit bid; carried only; intrinsic only. Mean return per class is shown so no class hides inside an average. No contract is dropped for being worthless.
+
+## Head-to-head (emci: name selection is what is being tested)
+- Judge universe = tickers whose entry chain is priceable on at least `league.judge.min_ticker_coverage` of sessions (decided from entry quotes only, never from outcomes). Expect about 41 of 93 names; the report says so.
+- Each session, boost's top share and dumb_vol's top share are both taken from THAT universe (same dates, same names to choose from, `top_frac` of the universe that day).
+- Primary test: per date, mean net return of boost's picks minus mean net return of dumb_vol's picks (overlapping names cancel), weekly-block bootstrap across dates. Check: boost-only picks vs dumb-only picks.
+- The IV-cheap variant is dropped (24 trades in the first run; too thin). One variant, so alpha = `league.alpha` (no split).
+
+## Verdicts
+- NOT ANSWERED: fewer than `league.judge.min_coverage` of selected strangles have a real bid or a carried bid on both legs, or fewer than `league.min_n` priceable selected strangles.
+- EMPTY AFTER COSTS: even the BEST bound's mean net return of boost's picks is <= 0 (so no exit assumption saves it). Per emci's ruling this ends linking: fix the inputs, no layers added.
+- JUDGE PASSES: POINT mean net return > 0 with lower bound > 0 AND head-to-head boost minus dumb_vol lower bound > 0 in POINT, and the head-to-head difference is also > 0 in WORST.
+- PROMISING, NOT PROVEN: anything in between.
+
+## Forward test (the proper one)
+- Real, same-contract, day-by-day bid/ask from the daily paper-desk Yahoo snapshots (the ledger), same entry/strike/expiry/exit/cost rules as above, exit at the real bid 5 sessions later, no carry-forward needed. Starts on the first snapshot taken during market hours; reads when `league.min_n` priceable selected strangles have closed (not before the Jan 8 retest date).
+- The snapshot task time was found to run before the open (see HANDOFF); the forward clock starts only with market-hours snapshots.

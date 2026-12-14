@@ -112,3 +112,9 @@ def test_eyeball_fixes_signs_recaps_own_results_and_listicles():
     assert t("Will the Iran War Cause a Stock Market Crash? Nine Decades of History Weigh In.", "Yahoo") != "2"
     assert t("Bitcoin pushes above $90,000 as traders eye change in pattern", "Yahoo") == "2"
     assert TI.knobs(CFG)["untiered"] == 10                                                       # the knob test's pick on train days
+
+
+def test_last_three_eyeball_misses():
+    assert t("Prediction: Mark Zuckerberg Will Make an Announcement on July 29 That Sends Meta Stock Soaring", "Yahoo") != "1"
+    assert t("ETFs to Buy as META-AMD Sign $100 Billion Worth AI Chip Deal", "Yahoo") != "1"
+    assert t("AMD to Report Fiscal Third Quarter 2026 Financial Results", "Yahoo") == "1"

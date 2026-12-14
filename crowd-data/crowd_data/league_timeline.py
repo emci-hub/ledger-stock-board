@@ -300,10 +300,16 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
             add(r.ticker, {"ticker": r.ticker, "date": str(d0.date()), "lands": str(d0.date()), "timing": r.timing, "kind": "signed", "sign": float(r.sign), "label": f"headline: {r.headline[:90]}", "source": "stored Finnhub headline",
                            "stats": st, "move": None if not st else st["mean"], "base_bottom": base["bottom_third"] or 0.0, "base_top": base["top_third"] or 0.0, "note": ""})
     if T.get("linked_events", {}).get("enabled") and len(wts):                       # dial: a pillar's own headline lands on every linked name's timeline as a size flag
+        import re as _re
+        skip = [_re.compile(p) for k in T["linked_events"].get("skip_info_kinds", []) for p in S["live"].get("info_keywords", S.get("info_keywords", {})).get(k, [])]
+        seen_l = set()
         for r in tags_recent.itertuples():
+            if any(p.search(str(r.headline).lower()) for p in skip):
+                continue                                                              # recaps / analyst lists are not news about the pillar
             for rr in wts[(wts["pillar"] == r.ticker) & (wts["weight"] != 0)].itertuples():
-                if rr.name == r.ticker:
+                if rr.name == r.ticker or (rr.name, str(r.headline)[:60]) in seen_l:
                     continue
+                seen_l.add((rr.name, str(r.headline)[:60]))
                 add(rr.name, {"ticker": rr.name, "date": str(pd.Timestamp(r.day0).date()), "lands": str(pd.Timestamp(r.day0).date()), "timing": r.timing, "kind": "linked", "sign": float(r.sign),
                               "label": f"{r.ticker} headline: {r.headline[:80]}", "source": f"linked via {r.ticker}", "weight": float(rr.weight), "note": ""})
     out = {}
@@ -330,7 +336,7 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
         win = [e for e in evs if pd.Timestamp(e["lands"]) <= horizon]
         out[t] = {"events": evs, "stack": stack_range(win, cfg), "stack_events_in_window": len(win),
                   **({"stack_shadow": stack_range([e for e in win if e["tier_dose"] > 0], cfg), "stack_shadow_note": "events with tier dose weight 0 (rumor / untiered) removed; tier 2 not half-weighted in the range"} if shadow else {}),
-                  "wait_days": sorted({e["lands"] for e in evs if e["state"] == "wait"})}
+                  "wait_days": sorted({e["lands"] for e in evs if e["state"] == "wait" and e["kind"] != "linked"})}
     return {"type_history": {k: {kk: v for kk, v in s.items() if kk in ("n", "thin", "mean", "median", "p_bottom", "p_top")} for k, s in stats.items()}, "base_rates": base, "by_ticker": out,
             "window_sessions": int(T["window_sessions"]), "stack_factor": float(T["stack_factor"]),
             "rules": ["Three states per event: good, bad, wait. The app shows what could happen from counted history and always shows both doors; the call is the user's.", "Averages are counted from stored headlines (about one year) and about 12 earnings per name; case counts sit beside every number.",

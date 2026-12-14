@@ -53,3 +53,18 @@ def test_linked_event_line():
 def test_grade_requires_pre_bell(tmp_path):
     c = load_config()
     assert LG.report_md(pd.DataFrame()).startswith("# Morning read grades")
+
+
+def test_linked_does_not_make_wait_days():
+    import numpy as np
+    c = copy.deepcopy(load_config())
+    c["league"]["anchor"]["timeline"]["linked_events"]["enabled"] = True
+    idx = pd.bdate_range("2025-01-01", periods=400)
+    rng = np.random.default_rng(1)
+    bars = {t: pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 100 + rng.normal(0, 1, len(idx)).cumsum()}, index=idx) for t in ["NVDA", "AVGO", "SPY"]}
+    wts = pd.DataFrame({"pillar": ["NVDA"], "name": ["AVGO"], "weight": [0.5], "n": [20]})
+    tr = pd.DataFrame([{"ticker": "NVDA", "day0": idx[-1], "type": "x", "sign": 0.0, "timing": "intraday", "headline": "Nvidia partners with someone"},
+                       {"ticker": "NVDA", "day0": idx[-1], "type": "x", "sign": 1.0, "timing": "intraday", "headline": "Top stocks to watch today recap"}])
+    tl = TL.build_timeline(None, c, idx[-1].tz_localize("UTC") + pd.Timedelta(hours=14), bars, wts, ["NVDA"], pd.DataFrame(columns=["ticker", "date", "timing", "source", "note", "sign"]), pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing", "filed", "headline"]), tr)
+    av = tl["by_ticker"]["AVGO"]
+    assert len(av["events"]) == 1 and av["events"][0]["kind"] == "linked" and av["wait_days"] == []

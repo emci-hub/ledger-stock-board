@@ -1545,7 +1545,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       window_sessions: 5
       lean_threshold: 0.6           # Amendment 8: a lean is stated only when >= 60% of past cases sit on one side; both doors are always shown
       door_shrink: {apply: true, k: 0.0}   # dial: stated door chance = 0.5 + k * (counted share - 0.5). k comes from the earnings-day calibration report (fit on the first 60%, checked on the last 40%)
-      linked_events: {enabled: false}   # DIAL (off, Amendment 14): a pillar's own headline also lands on each linked name's timeline as a size flag (direction 50/50, no sign carried)
+      linked_events: {enabled: false, skip_info_kinds: [market_recap, analyst_move]}   # DIAL (off, Amendment 14): a pillar's own headline also lands on each linked name's timeline as a size flag (direction 50/50, no sign carried)
       stack_factor: 0.56            # same-direction stacking is sub-additive (step 0 measured ratio)
       max_binary_in_stack: 4
       bottom_third: 0.3333

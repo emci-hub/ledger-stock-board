@@ -67,3 +67,13 @@ def test_end_to_end_binary_anchor_doses_size_on_followers_and_logs(tmp_path):
     assert doc["pillars"][0]["ticker"] == "HUB" and doc["no_trade_call"] and doc["anchors"][0]["binary"]
     md = LM.cli(tmp_path, cfg)
     assert "no trade call" in md and (tmp_path / "league" / "morning" / "morning_log.jsonl").exists() and (tmp_path / "reports" / "league_structure.json").exists()
+
+
+def test_freshness_label_breadth_and_capped_extremes(tmp_path):
+    cfg = _world(tmp_path)
+    doc = LM.build(tmp_path, cfg, pd.Timestamp("2026-12-14 19:02", tz="UTC"))            # 14:02 ET = during the session
+    assert doc["before_bell"] is False and "NOT before the bell" in LM.to_md(doc)
+    assert any("as of 2026-12-11" in f for f in doc["freshness"]) and any("STALE" in f for f in doc["freshness"])      # no news stored in this world
+    assert doc["breadth"]["names_checked"] >= 8
+    pre = LM.build(tmp_path, cfg, pd.Timestamp("2026-12-14 13:00", tz="UTC"))             # 08:00 ET
+    assert pre["before_bell"] is True

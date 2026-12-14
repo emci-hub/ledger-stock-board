@@ -1534,5 +1534,6 @@ league:                            # step 1 of linking the engines (emci 2026-12
     morning:                        # plain-English board read before the bell, logged (no trade call)
       out_dir: league/morning
       range_extreme: 0.1            # flag a name within 10% of the bottom/top of its 252-session range
+      range_extreme_show: 8         # list at most this many extremes by name; the rest are counted in one summary line
       look_back_hours: 24           # headlines newer than this count as today's
 

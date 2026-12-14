@@ -46,7 +46,7 @@ def upcoming(root: Path, cfg: dict, keep: set[str], today: pd.Timestamp, days: i
     man = pd.DataFrame([{"ticker": m["ticker"], "date": pd.Timestamp(m["date"]), "timing": m["timing"], "source": "manual", "sign": float(m["sign"]), "note": m.get("note", "")}
                         for m in cfg["league"]["anchor"]["pillars"].get("manual_anchors", []) or [] if pd.Timestamp(m["date"]) >= today])
     f = f.assign(sign=0.0, note="earnings (binary, direction unknown)")
-    allr = pd.concat([f, man], ignore_index=True)
+    allr = pd.concat([x for x in (f, man) if len(x)], ignore_index=True) if (len(f) or len(man)) else f
     return allr.drop_duplicates(["ticker", "date"], keep="last").sort_values(["date", "ticker"]).reset_index(drop=True)
 
 

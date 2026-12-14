@@ -135,13 +135,21 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         x["prop_binary"] += r.prop_binary
         x["from_pillars"] += [p for p in r.from_pillars.split(",") if p not in x["from_pillars"]]
         x["lands"].add(str(pd.Timestamp(r.day0).date()))
+    extremes: dict[str, float] = {}
     for t, b in bars.items():
         hi, lo = b["high"].rolling(int(S["range_window"]), min_periods=60).max().iloc[-1], b["low"].rolling(int(S["range_window"]), min_periods=60).min().iloc[-1]
         pos = float((b["close"].iloc[-1] - lo) / (hi - lo)) if hi > lo else None
         ext = pos is not None and (pos <= float(M["range_extreme"]) or pos >= 1 - float(M["range_extreme"]))
-        if t in names or ext:
+        if ext:
+            extremes[t] = pos
+        if t in names:
             x = row(t)
             x["range_pos"], x["last_bar"] = pos, str(b.index[-1].date())
+    show = sorted(extremes, key=lambda t: min(extremes[t], 1 - extremes[t]))[:int(M["range_extreme_show"])]
+    for t in show:
+        row(t)["range_pos"] = extremes[t]
+    lows = sum(v <= float(M["range_extreme"]) for v in extremes.values())
+    highs = sum(v >= 1 - float(M["range_extreme"]) for v in extremes.values())
     out = {}
     for t, x in names.items():
         x.setdefault("range_pos", None)
@@ -161,7 +169,15 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     thin = [p for p in pillars if p not in set(wts["pillar"])] if len(wts) else list(pillars)
     ro = roles(wts, pillars, rk, edges, cfg, thin)
     anchors = [{"ticker": r.ticker, "date": str(pd.Timestamp(r.date).date()), "timing": r.timing, "source": r.source, "note": r.note, "binary": r.sign == 0} for r in cal.itertuples()]
-    return {"made_at": str(now), "board_date": str(today_et.date()), "universe": len(keep), "pillars": ro, "anchors": anchors, "headline_tags_24h": len(tags),
+    last_bar = max((b.index[-1] for b in bars.values()), default=None)
+    news_all = LT.load_news(root)
+    news_end = pd.to_datetime(news_all["time"], utc=True).max() if len(news_all) else None
+    et_now = now.tz_convert(S["market_tz"])
+    before_bell = et_now.strftime("%H:%M") < S["bell_open"] and et_now.weekday() < 5
+    fresh = [f"Prices, 52-week position and IV are as of {last_bar.date() if last_bar is not None else 'unknown'}.",
+             f"Newest stored headline: {str(news_end)[:16] if news_end is not None else 'none'} UTC" + (" (STALE: today's headlines are not in this read, so a quiet tag list means nothing)" if news_end is None or (now - news_end) > pd.Timedelta(hours=int(M["look_back_hours"]) + 24) else "") + "."]
+    return {"made_at": str(now), "made_et": et_now.strftime("%H:%M"), "before_bell": bool(before_bell), "freshness": fresh,
+            "breadth": {"names_checked": len(bars), "near_52w_low": int(lows), "near_52w_high": int(highs)}, "other_extremes_not_listed": max(len(extremes) - len(show), 0), "board_date": str(today_et.date()), "universe": len(keep), "pillars": ro, "anchors": anchors, "headline_tags_24h": len(tags),
             "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True,
             "read": [out[t]["text"] for t in order][:40],
             "notes": ["Binary anchors dose SIZE; direction abstains (never forced to a sign).", "Weights are measured on each pillar's big days, adjusted against the name's layer peers excluding the pillar.",
@@ -169,7 +185,9 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
 
 
 def to_md(doc: dict) -> str:
-    L = [f"# Morning board read for {doc['board_date']} (made {doc['made_at'][:16]} UTC, before the bell, paper only, no trade call)", ""]
+    L = [f"# Morning board read for {doc['board_date']} (made {doc['made_at'][:16]} UTC = {doc['made_et']} ET, " + ("before the bell" if doc["before_bell"] else "NOT before the bell: made during or after the session") + ", paper only, no trade call)", ""]
+    L += ["## Freshness", ""] + ["- " + f for f in doc["freshness"]]
+    L += [f"- Breadth: {doc['breadth']['near_52w_low']} of {doc['breadth']['names_checked']} names within the bottom 10% of their 52-week range, {doc['breadth']['near_52w_high']} within the top 10% (most extreme listed below, {doc['other_extremes_not_listed']} more not listed).", ""]
     L += ["## Pillars as measured", ""] + [f"- **{p['ticker']}**: {p['role']}, reaches {p['names_reached']} names (leave-one-out peers; raw {p.get('names_reached_raw', '?')}, vs SMH {p.get('names_reached_smh', '?')}); edges in the graph {p['edges']}" + (f"; top: {', '.join(n['name'] + ' ' + str(n['weight']) for n in p.get('top_names', []))}" if p.get("top_names") else "") for p in doc["pillars"]]
     L += ["", "## Today's and tonight's anchors", ""] + ([f"- {a['ticker']} {a['date']} {a['timing']} ({'binary' if a['binary'] else 'signed'}, {a['source']}): {a['note']}" for a in doc["anchors"]] or ["- none stored for the next two days"])
     L += ["", f"Headline tags in the last 24 hours: {doc['headline_tags_24h']}.", "", "## The board, name by name", ""] + (["- " + t for t in doc["read"]] or ["- nothing flagged"])

@@ -95,3 +95,42 @@ def test_fixture_lists_missing_columns():
     cols = LT.build_columns(pd.DataFrame({"ticker": ["NVDA"], "day0": [bars["NVDA"].index[10]], "sign": [-1], "dose": [0.5]}), bars, cfg)
     f = LT.fixture(cols, "NVDA")
     assert any("intraday" in m for m in f["not_stored"])
+
+
+def test_post_targets_one_row_per_day_and_after_publication_span():
+    b = {"AAA": _bars(), "SPY": _bars(seed=5)}
+    d0 = b["AAA"].index[40]
+    tags = pd.DataFrame([
+        {"ticker": "AAA", "day0": d0, "type": "downgrade", "sign": -1, "timing": "before bell", "filed": d0},
+        {"ticker": "AAA", "day0": d0, "type": "senators", "sign": -1, "timing": "before bell", "filed": d0},
+        {"ticker": "AAA", "day0": b["AAA"].index[50], "type": "upgrade", "sign": 1, "timing": "intraday", "filed": b["AAA"].index[50]},
+        {"ticker": "AAA", "day0": b["AAA"].index[55], "type": "upgrade", "sign": 1, "timing": "intraday", "filed": b["AAA"].index[55]},
+        {"ticker": "AAA", "day0": b["AAA"].index[55], "type": "downgrade", "sign": -1, "timing": "intraday", "filed": b["AAA"].index[55]},   # mixed -> net 0, dropped
+        {"ticker": "AAA", "day0": b["AAA"].index[60], "type": "hearing", "sign": 0, "timing": "intraday", "filed": b["AAA"].index[60]},       # binary, dropped
+    ])
+    pt = LT.post_targets(tags, b, CFG)
+    assert len(pt) == 2 and set(pt["sign"]) == {-1.0, 1.0}
+    i = b["AAA"].index.get_loc(d0)
+    exp = (b["AAA"]["close"].iloc[i] / b["AAA"]["open"].iloc[i] - 1) - (b["SPY"]["close"].iloc[i] / b["SPY"]["open"].iloc[i] - 1)
+    assert abs(pt[pt.day0 == d0]["post"].iloc[0] - exp) < 1e-12              # before-bell headline: open-to-close, market adjusted
+    j = b["AAA"].index.get_loc(b["AAA"].index[50])
+    exp2 = (b["AAA"]["close"].iloc[j + 1] / b["AAA"]["close"].iloc[j] - 1) - (b["SPY"]["close"].iloc[j + 1] / b["SPY"]["close"].iloc[j] - 1)
+    assert abs(pt[pt.sign == 1]["post"].iloc[0] - exp2) < 1e-12              # intraday headline: next close-to-close
+
+
+def test_direction_post_noise_not_green_and_perfect_green_and_gate_needs_lift():
+    cfg = copy.deepcopy(CFG)
+    cfg["league"]["anchor"]["min_n"] = 20
+    cfg["league"]["anchor"]["primary_start"] = "2026-01-01"
+    cfg["league"]["anchor"]["selectivity"]["bootstrap_reps"] = 200
+    rng = np.random.default_rng(1)
+    dates = pd.bdate_range("2026-01-05", periods=200)
+    sign = rng.choice([-1.0, 1.0], 200)
+    good = pd.DataFrame({"ticker": "A", "day0": dates, "sign": sign, "timing": "before bell", "types": [["downgrade"]] * 200, "post": sign * 0.01, "next_close": sign * 0.01})
+    noise = good.assign(post=rng.normal(size=200), next_close=rng.normal(size=200))
+    dg, dn = LT.direction_post(good, cfg), LT.direction_post(noise, cfg)
+    assert dg[(dg.group == "pooled") & (dg.target == "post")].iloc[0]["verdict"] == "GREEN"
+    assert dn[(dn.group == "pooled") & (dn.target == "post")].iloc[0]["verdict"] != "GREEN"
+    cov_bad = {"lift_after": 1.09}
+    assert LT.gate(cov_bad, dg, cfg)["verdict"].startswith("PARK")
+    assert LT.gate({"lift_after": 2.0}, dg, cfg)["verdict"].startswith("DIRECTION STAYS")

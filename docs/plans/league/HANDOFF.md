@@ -20,3 +20,5 @@
 - Run on PC: python crowd-data\league_run.py --task anchor  -> league\league_report_anchor.md
 - Not stored (listed, not invented): hearings, demand letters, downgrades, "senators demand" type headlines; intraday tape (daily OHLC only); Finnhub news until key lands.
 - Amendment 1 (frozen first): keyword tags on stored Finnhub headlines, anchor columns (anchor_dose, stack_dose capped, spill_dose sourced + hypothesis, close_loc_proxy, range_pos_252), coverage before/after, NVDA fixture. Code: crowd_data/league_tags.py; run `python crowd-data\league_run.py --task tags` -> league\league_report_tags.md, anchor_columns.parquet, anchor_tags.parquet. Gate: after-tag coverage < 20% -> park direction.
+- Amendment 2 (frozen after first tag run, labelled a NEW trial): coverage must be selective (lift >= 1.5 vs all ticker-days), direction one row per ticker-day measured only after the headline is public, weekly-block bootstrap, per-type rows. Same command: `league_run.py --task tags`.
+- Fixed in my own notes: Finnhub store holds 95 ticker files (190 counted a marker file beside each).

@@ -127,6 +127,7 @@ def coverage_compare(root: Path, reader_ev: pd.DataFrame, tag_ev: pd.DataFrame, 
     for r in tag_ev.itertuples():
         tag_days.setdefault(r.ticker, {}).setdefault(pd.Timestamp(r.day0), set()).add(r.category)
     big = hb = ha = 0
+    alld = ab = aa = 0
     spy = bars.get("SPY")
     for t, b in bars.items():
         if t == "SPY":
@@ -135,9 +136,14 @@ def coverage_compare(root: Path, reader_ev: pd.DataFrame, tag_ev: pd.DataFrame, 
         base = ex[:window_start].abs().tail(250).median() * 1.4826
         if not np.isfinite(base) or base == 0:
             continue
-        days = ex[window_start:]
-        days = days[days.abs() >= float(s["big_x"]) * base]
+        allw = ex[window_start:].dropna()
         idx = b.index
+        for d in allw.index:
+            alld += 1
+            win = set(idx[max(idx.get_loc(d) - near, 0):idx.get_loc(d) + near + 1])
+            ab += bool(win & before.get(t, set()))
+            aa += bool(win & after.get(t, set()))
+        days = allw[allw.abs() >= float(s["big_x"]) * base]
         for d in days.index:
             big += 1
             lo, hi = idx.get_loc(d) - near, idx.get_loc(d) + near
@@ -152,6 +158,8 @@ def coverage_compare(root: Path, reader_ev: pd.DataFrame, tag_ev: pd.DataFrame, 
                             by_type[c] = by_type.get(c, 0) + 1
     return {"window_start": str(window_start.date()), "big_move_days": big, "covered_before": hb, "covered_after": ha,
             "share_before": round(hb / big, 3) if big else np.nan, "share_after": round(ha / big, 3) if big else np.nan,
+            "all_days": alld, "share_all_before": round(ab / alld, 3) if alld else np.nan, "share_all_after": round(aa / alld, 3) if alld else np.nan,
+            "lift_before": round((hb / big) / (ab / alld), 2) if big and ab else np.nan, "lift_after": round((ha / big) / (aa / alld), 2) if big and aa else np.nan,
             "gate_20pct": "PASSES (>= 20%)" if big and ha / big >= 0.2 else "UNDER 20% -> park direction", "covered_by_tag_type": by_type}
 
 
@@ -245,6 +253,82 @@ def fixture(cols: pd.DataFrame, ticker: str = "NVDA", date: str | None = None) -
             "not_stored": ["intraday tape shape (daily bars only)", "hearing / demand-letter dates unless a headline carried them", "lock-up dates unless a headline carried them"]}
 
 
+# ---------- Amendment 2: after-publication direction on distinct ticker-days ----------
+def post_targets(tags: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
+    """One row per ticker-day: net sign (mixed/binary-only dropped) and the market-adjusted move measured only AFTER the headline is public."""
+    spy = bars.get("SPY")
+    rows = []
+    d = tags[tags["sign"] != 0].groupby(["ticker", "day0"]).agg(net=("sign", "sum"), timing=("timing", "first"), types=("type", lambda x: sorted(set(x)))).reset_index()
+    for r in d.itertuples():
+        b = bars.get(r.ticker)
+        if b is None or r.net == 0 or pd.Timestamp(r.day0) not in b.index:
+            continue
+        i = b.index.get_loc(pd.Timestamp(r.day0))
+
+        def ex(a, c, i0, i1):               # stock minus SPY, from price a at i0 to price c at i1
+            try:
+                st = b[c].iloc[i1] / b[a].iloc[i0] - 1
+                mk = spy[c].reindex(b.index).iloc[i1] / spy[a].reindex(b.index).iloc[i0] - 1
+                return st - mk
+            except Exception:
+                return np.nan
+        oc = ex("open", "close", i, i)
+        nx = ex("close", "close", i, i + 1) if i + 1 < len(b) else np.nan
+        post = oc if r.timing in ("before bell", "after bell") else nx          # first clean span from daily bars
+        rows.append({"ticker": r.ticker, "day0": r.day0, "sign": float(np.sign(r.net)), "timing": r.timing, "types": r.types, "post": post, "next_close": nx})
+    return pd.DataFrame(rows)
+
+
+def _block_ci(hit: np.ndarray, weeks: np.ndarray, reps: int, seed: int, alpha: float) -> tuple[float, float]:
+    rng = np.random.default_rng(seed)
+    uw = np.unique(weeks)
+    idx = {w: np.where(weeks == w)[0] for w in uw}
+    est = np.empty(reps)
+    for k in range(reps):
+        pick = rng.choice(uw, size=len(uw), replace=True)
+        sel = np.concatenate([idx[w] for w in pick])
+        est[k] = hit[sel].mean()
+    return float(np.quantile(est, alpha / 2)), float(np.quantile(est, 1 - alpha / 2))
+
+
+def direction_post(pt: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    s = settings(cfg)
+    sel = s["selectivity"]
+    start = pd.Timestamp(s["primary_start"])
+    d = pt[(pd.to_datetime(pt["day0"]) >= start)].copy()
+    alpha = float(s["alpha"]) / int(sel["alpha_rows"])
+    seed = int(cfg["league"]["bootstrap"]["seed"])
+    reps = int(sel["bootstrap_reps"])
+    rows = []
+    groups = [("pooled", d)] + [(t, d[d["types"].apply(lambda x, t=t: t in x and len(x) == 1)]) for t in sorted({t for ts in d["types"] for t in ts})]
+    for name, g in groups:
+        for target in ("post", "next_close"):
+            x = g[g[target].notna() & (g[target] != 0)]
+            n = len(x)
+            if n == 0:
+                rows.append({"group": name, "target": target, "n_days": 0, "hit": np.nan, "bar": 0.5, "lo": np.nan, "hi": np.nan, "verdict": "THIN"})
+                continue
+            hit = (np.sign(x[target]) == x["sign"]).to_numpy().astype(float)
+            maj = max((np.sign(x[target]) > 0).mean(), (np.sign(x[target]) < 0).mean(), 0.5)
+            wk = pd.to_datetime(x["day0"]).dt.to_period("W").astype(str).to_numpy()
+            lo, hi = _block_ci(hit, wk, reps, seed, alpha) if n >= 2 else (np.nan, np.nan)
+            thin = n < int(s["min_n"])
+            v = "THIN" if thin else ("GREEN" if lo > maj else ("RED" if hi < maj or hit.mean() <= maj else "YELLOW"))
+            rows.append({"group": name, "target": target, "n_days": n, "hit": round(hit.mean(), 3), "bar": round(float(maj), 3),
+                         "lo": round(lo, 3), "hi": round(hi, 3), "verdict": v})
+    return pd.DataFrame(rows)
+
+
+def gate(cov: dict, dp: pd.DataFrame, cfg: dict) -> dict:
+    ml = float(settings(cfg)["selectivity"]["min_lift"])
+    pooled = dp[(dp["group"] == "pooled") & (dp["target"] == "post")]
+    green = bool(len(pooled) and pooled.iloc[0]["verdict"] == "GREEN")
+    lift = cov.get("lift_after")
+    ok_lift = bool(lift is not None and np.isfinite(lift) and lift >= ml)
+    return {"lift_after": lift, "min_lift": ml, "pooled_after_publication_green": green, "lift_ok": ok_lift,
+            "verdict": "DIRECTION STAYS ALIVE (both pass)" if green and ok_lift else "PARK DIRECTION (needs GREEN after-publication AND lift >= min)"}
+
+
 def run(root: Path, cfg: dict) -> dict:
     ev_path = root / "store" / "driver_lab" / "events" / "event_objects.parquet"
     reader = pd.read_parquet(ev_path) if ev_path.exists() else pd.DataFrame(columns=["ticker", "day0"])
@@ -265,7 +349,9 @@ def run(root: Path, cfg: dict) -> dict:
         reader_t[reader_t["sign"].notna()].assign(dose=lambda d: d["dose"].abs())[["ticker", "day0", "sign", "dose"]] if len(reader_t) else None,
         tev.assign(dose=lambda d: d["dose"].abs())[["ticker", "day0", "sign", "dose"]] if len(tev) else None], ignore_index=True)
     cols = build_columns(items.assign(sign=items["sign"].fillna(0)), bars, cfg)
-    return {"tags": tags, "tag_events": tev, "coverage": cov, "direction_tags": LA.direction(tev, cfg, "2026") if len(tev) else pd.DataFrame(),
+    pt = post_targets(tags, bars, cfg)
+    dpost = direction_post(pt, cfg) if len(pt) else pd.DataFrame()
+    return {"post_days": pt, "direction_post": dpost, "gate": gate(cov, dpost, cfg) if len(dpost) else {}, "tags": tags, "tag_events": tev, "coverage": cov, "direction_tags": LA.direction(tev, cfg, "2026") if len(tev) else pd.DataFrame(),
             "direction_both": LA.direction(both, cfg, "2026") if len(both) else pd.DataFrame(),
             "types": LA.headline_types(tev, cfg) if len(tev) else pd.DataFrame(), "columns": cols, "fixture": fixture(cols, "NVDA"),
             "news": {"files": int(news["ticker"].nunique()) if len(news) else 0, "headlines": len(news),
@@ -278,7 +364,8 @@ def report_md(res: dict) -> str:
     tagc = res["tags"].groupby(["type", "sign"]).agg(ticker_days=("ticker", "size"), headlines=("n_headlines", "sum")).reset_index() if len(res["tags"]) else pd.DataFrame()
     return "\n".join(["# Keyword tags + unified anchor columns (measurement only, $0)", "", f"News read: {res['news']}", "",
                       "## Tags found", f(tagc), "", "## Anchor coverage (same window before and after)", str(c), "",
-                      "## (b) Direction on tagged signed days, 2026", f(res["direction_tags"]), "",
+                      "## Amendment 2: direction after the headline is public, one row per ticker-day, weekly-block bootstrap", f(res["direction_post"]), "", "## Gate", str(res["gate"]), "",
+                      "## (b) Amendment 1 as run (first trial; rows are not distinct days, moves may pre-date the headline)", f(res["direction_tags"]), "",
                       "## (b) Direction, reader events + tags, 2026", f(res["direction_both"]), "",
                       "## (c) Headline types from tags", f(res["types"]), "",
                       "## NVDA fixture (columns the app has vs the desk recipe)", str(res["fixture"]), ""])

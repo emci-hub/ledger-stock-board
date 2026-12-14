@@ -1508,4 +1508,8 @@ league:                            # step 1 of linking the engines (emci 2026-12
     spill_edge_status: [verified, reported]   # sourced edges feed spill_dose; unverified edges feed spill_dose_hyp only (labelled hypothesis)
     near_sessions: 1
     range_window: 252
+    selectivity:                    # Amendment 2 (frozen 2026-12-14 after the first tag run)
+      min_lift: 1.5
+      bootstrap_reps: 2000
+      alpha_rows: 8                 # pooled row + 7 signed types
 

@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--from-saved", action="store_true", help="direction or size: re-score the saved predictions (no refits), e.g. to add calibration, the sniper check or the context-only layout")
     a = ap.parse_args(argv)
@@ -80,6 +80,25 @@ def main(argv: list[str]) -> int:
     out = root / cfg["league"]["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
     table = pd.read_parquet(src)
+    from crowd_data import league_join as LJ
+    table = LJ.with_columns(table, cfg, root)
+    if a.task == "join-check":
+        from crowd_data import league_join as LJ, paper_models as PM
+        cfgj = {**cfg, "league": {**cfg["league"], "anchor": {**cfg["league"]["anchor"], "join_columns": {**cfg["league"]["anchor"]["join_columns"], "enabled": True}}}}
+        base = pd.read_parquet(src)
+        j = LJ.with_columns(base, cfgj, root)
+        feats = PM.feature_columns(j, cfg["paper_desk"]["models"])
+        res = LJ.check(base, j, feats, cfg)
+        print(res)
+        return 0
+    if a.task == "calendar":
+        from crowd_data import league_calendar as LC
+        return LC.cli(root, cfg)
+    if a.task == "morning":
+        from crowd_data import league_morning as LM
+        md = LM.cli(root, cfg)
+        print(md)
+        return 0
     if a.task == "prop":
         from crowd_data import league_prop as LP
         res = LP.run(root, cfg)

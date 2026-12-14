@@ -40,3 +40,15 @@ Why: the first tag run passed the frozen 20% coverage gate (5.2% -> 53.9%), but 
 - Dose to name B from an anchor on pillar P = anchor sign x anchor size x capture(P,B) (median of B's sector-adjusted move per unit P move). Capture already carries the pillar's strength; it is NOT multiplied again. Binary anchors (earnings tonight, hearing) propagate an unsigned flag with |capture|. Timing is carried: the dose lands on the anchor's Day 0 (after-bell = next session).
 - Pillars: the named list, those with at least `min_days` big days (ANT is thin and excluded, said so). Manual forward anchors live in `league.anchor.pillars.manual_anchors`, labelled manual, until a free earnings calendar is stored.
 - Output: `prop_dose`, `prop_binary` columns beside the other anchor columns, plus tonight's dose table and the count of names reached. Never read by a live head.
+
+# Amendment 4: leave-one-out sector adjustment (FROZEN 2026-12-14 before the run; fixes Amendment 3's NVDA flaw)
+Why: Amendment 3 removed the SMH move, but SMH holds the pillar itself (NVDA, AVGO, MSFT), so the adjustment deleted part of the effect it was meant to measure (NVDA reached only 1 name). Rule now:
+- Primary adjustment for name B on pillar P's big days = B's move minus the equal-weight mean of B's own LAYER PEERS excluding both P and B (layers from the day-cell table `layer`; at least `pillars.min_peers` = 3 peers, else fall back to SMH and say so in the `adjust_used` column). Leave-one-out by construction: the pillar never sits inside its own adjustment.
+- Reported beside it: raw (market only) and the old SMH-adjusted capture, so the effect of the change is visible. Weight rule unchanged: Wilson lower bound of same-direction share > 0.5 on the PRIMARY adjustment with >= `min_days` big days, else weight 0 and flagged.
+- Known limit, said now: peers also react to the pillar, so the peer adjustment can understate a real drag on same-layer names; the raw column shows the upper bound.
+- Roles (rule, config `pillars.roles`): complex hub = reaches >= `hub_min_names` names on the primary adjustment; cluster driver = `cluster_min_names` to hub_min-1; watch = fewer; thin history = fewer than `min_days` big days (ANT). Roles come from the measurement; the named list is not trusted.
+
+# Amendment 5: one joined row, heads read it (FROZEN 2026-12-14; dial `league.join_columns.enabled`, default OFF)
+- The anchor columns (anchor_dose, anchor_binary_n, stack_dose, stack_n, spill_dose, prop_dose, prop_binary, close_loc_proxy_lag1, range_pos_252) are joined onto the day-cell table by ticker-date, built from the AI-race start. `tag_missing` = 1 on dates before the Finnhub headlines begin (missing is flagged, never guessed; reader-event columns have the full history).
+- Excluded as non-causal or hypothesis: same-day `close_loc_proxy` (an outcome-time value), `spill_dose_hyp`, `spill_binary_n_hyp`. A test asserts every joined column is read by the feature set, and no excluded column is.
+- Plumbing only. No league re-run is a result; scoring against baselines waits for emci's go.

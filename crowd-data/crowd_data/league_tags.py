@@ -178,10 +178,10 @@ def edge_weights(cfg: dict) -> tuple[list, list]:
     return sourced, allp
 
 
-def build_columns(items: pd.DataFrame, bars: dict, cfg: dict) -> pd.DataFrame:
+def build_columns(items: pd.DataFrame, bars: dict, cfg: dict, start: pd.Timestamp | None = None) -> pd.DataFrame:
     """items: ticker, day0, sign (+1/-1/0), dose (>=0 size). One row per ticker-day of the primary window, every column labelled."""
     s = settings(cfg)
-    start = pd.Timestamp(s["primary_start"])
+    start = pd.Timestamp(start) if start is not None else pd.Timestamp(s["primary_start"])
     cap, w, win, rw = float(s["stack_cap"]), float(s["spill_weight_default"]), int(s["stack_window"]), int(s["range_window"])
     sourced, allp = edge_weights(cfg)
 
@@ -348,7 +348,14 @@ def run(root: Path, cfg: dict) -> dict:
     items = pd.concat([
         reader_t[reader_t["sign"].notna()].assign(dose=lambda d: d["dose"].abs())[["ticker", "day0", "sign", "dose"]] if len(reader_t) else None,
         tev.assign(dose=lambda d: d["dose"].abs())[["ticker", "day0", "sign", "dose"]] if len(tev) else None], ignore_index=True)
-    cols = build_columns(items.assign(sign=items["sign"].fillna(0)), bars, cfg)
+    jc = s["join_columns"]
+    cols = build_columns(items.assign(sign=items["sign"].fillna(0)), bars, cfg, start=pd.Timestamp(jc["from"]))
+    tab = root / cfg["paper_desk"]["day"]["table_file"]
+    if tab.exists():                                   # AI-only: the joined row covers the day-cell table's names (plus the named pillars), nothing else
+        keep = set(pd.read_parquet(tab, columns=["ticker"])["ticker"].unique()) | set(s["pillars"]["named"])
+        cols = cols[cols["ticker"].isin(keep)].reset_index(drop=True)
+    first = pd.to_datetime(news["time"]).min().tz_localize(None).normalize() if len(news) else pd.Timestamp.max
+    cols["tag_missing"] = (pd.to_datetime(cols["date"]) < first).astype(int)       # headlines only start here; before that the tag part is missing, not zero
     pt = post_targets(tags, bars, cfg)
     dpost = direction_post(pt, cfg) if len(pt) else pd.DataFrame()
     return {"post_days": pt, "direction_post": dpost, "gate": gate(cov, dpost, cfg) if len(dpost) else {}, "tags": tags, "tag_events": tev, "coverage": cov, "direction_tags": LA.direction(tev, cfg, "2026") if len(tev) else pd.DataFrame(),

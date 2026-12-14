@@ -28,6 +28,25 @@ def test_weight_survives_only_for_real_drag_not_sector_comove():
     assert w.loc["NOISE", "weight"] == 0.0 and "no measurable" in w.loc["NOISE", "flag"]     # nothing is guessed
 
 
+def test_leave_one_out_peers_exclude_the_pillar_and_keep_a_real_hub_effect():
+    rng = np.random.default_rng(8)
+    n = 600
+    d = pd.bdate_range("2023-01-02", periods=n)
+    hub = rng.normal(0, 1, n)
+    hub[::10] *= 7
+    smh = pd.Series(0.3 * hub * 0.01 + rng.normal(0, 0.003, n), index=d)          # the sector index contains the hub
+    cols = {"HUB": hub * 0.01}
+    for i in range(6):
+        cols[f"S{i}"] = 0.5 * hub * 0.01 + rng.normal(0, 0.01, n)
+    cols["LONE"] = 0.5 * hub * 0.01 + rng.normal(0, 0.01, n)
+    abn = pd.DataFrame(cols, index=d)
+    layers = {"HUB": "chips", **{f"S{i}": "chips" for i in range(6)}, "LONE": "solo"}
+    w = LP.pair_weights(abn, smh, ["HUB"], CFG, layers).set_index("name")
+    assert w.loc["S0", "adjust_used"].startswith("layer peers ex-pillar (5)")          # 6 chips names minus the pillar (not in its own list) minus itself
+    assert w.loc["LONE", "adjust_used"].startswith("SMH fallback")                     # fewer than min_peers peers
+    assert w.loc["S0", "capture_raw"] > 0 and "capture_smh" in w.columns
+
+
 def test_propagate_signed_and_binary_with_timing():
     w = pd.DataFrame({"pillar": ["P", "P"], "name": ["B", "C"], "n": [20, 20], "capture_raw": [1, 1], "capture_sector": [0.8, -0.4], "weight": [0.8, -0.4], "flag": ["m", "m"]})
     bars = {"B": None, "C": None}

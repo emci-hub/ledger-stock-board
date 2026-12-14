@@ -430,6 +430,34 @@
     }
   }
 
+  function renderStructure(d) {
+    var box = $("structure");
+    box.textContent = "";
+    if (!d || !d.pillars) return;
+    box.appendChild(el("h2", null, "Board structure: who moves the AI complex"));
+    box.appendChild(el("p", "ev-thin", "Pillars as measured from our own price history (their big days, AI-race era). Role is by rule: hub = reaches 20+ names, cluster driver = 5 to 19, watch = fewer. Reach = names that follow the pillar's big days beyond what their own layer peers do (leave-one-out). The raw and sector columns show how much of the reach is the group moving together. Counted, not trained. No trade call."));
+    var t = el("table", "ev-cells"), hr = el("tr");
+    ["Pillar", "Role", "Names reached", "Raw / vs SMH", "Graph edges", "Biggest followers (weight)"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    t.appendChild(hr);
+    d.pillars.forEach(function (p) {
+      var tr = el("tr");
+      [p.ticker, p.role, p.names_reached, (p.names_reached_raw == null ? "?" : p.names_reached_raw) + " / " + (p.names_reached_smh == null ? "?" : p.names_reached_smh), p.edges,
+        (p.top_names || []).map(function (n) { return n.name + " " + n.weight; }).join(", ")].forEach(function (x, i) { tr.appendChild(el("td", i === 2 || i === 4 ? "n" : null, String(x))); });
+      t.appendChild(tr);
+    });
+    box.appendChild(t);
+    box.appendChild(el("h3", null, "Morning read for " + d.board_date + " (made " + String(d.made_at || "").slice(0, 16).replace("T", " ") + " UTC, before the bell)"));
+    var an = d.anchors || [];
+    var ul = el("ul");
+    if (!an.length) ul.appendChild(el("li", "ev-thin", "No anchors stored for the next two days."));
+    an.forEach(function (a) { ul.appendChild(el("li", null, a.ticker + " " + a.date + " " + a.timing + " (" + (a.binary ? "binary, direction unknown" : "signed") + ", " + a.source + "): " + a.note)); });
+    box.appendChild(ul);
+    var ul2 = el("ul");
+    (d.read || []).forEach(function (line) { ul2.appendChild(el("li", null, String(line).replace(/\*\*/g, ""))); });
+    box.appendChild(ul2);
+    (d.notes || []).forEach(function (n) { box.appendChild(el("p", "ev-thin", n)); });
+  }
+
   function renderIntegration(rows) {
     var box = $("integration");
     box.textContent = "";
@@ -699,6 +727,7 @@
       renderStory(doc.story);
       renderCase(doc.case_paths);
       renderMagnitude(doc.magnitude);
+      renderStructure(doc.structure);
       renderGraph(doc.graph);
       renderUniverse(doc.universe, doc.hidden_tickers);
       renderIntegration(doc.integration);

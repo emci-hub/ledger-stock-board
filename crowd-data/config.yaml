@@ -1522,4 +1522,17 @@ league:                            # step 1 of linking the engines (emci 2026-12
       manual_anchors:               # dated forward anchors typed by hand until a free earnings calendar is stored (labelled manual, never a stored fact)
         - {ticker: ORCL, date: "2026-12-14", timing: after bell, sign: 0, note: "earnings tonight (emci 2026-12-14)"}
       tonight_names: [ORCL, NVDA, AVGO, MRVL, MSFT]
+      min_peers: 3                  # Amendment 4: layer peers needed for the leave-one-out adjustment, else SMH fallback (flagged)
+      roles: {hub_min_names: 20, cluster_min_names: 5}   # Amendment 4: rule-based roles from measured reach
+    join_columns:                   # Amendment 5: dial. OFF = league heads read the day-cell table as before
+      enabled: false
+      exclude: [close_loc_proxy, spill_dose_hyp, spill_binary_n_hyp]
+      from: "2022-11-30"
+    calendar:                       # permanent forward earnings source (Finnhub free /calendar/earnings), key in env FINNHUB_API_KEY; no key = no pull
+      days_ahead: 21
+      store: store/calendar/finnhub_earnings.parquet
+    morning:                        # plain-English board read before the bell, logged (no trade call)
+      out_dir: league/morning
+      range_extreme: 0.1            # flag a name within 10% of the bottom/top of its 252-session range
+      look_back_hours: 24           # headlines newer than this count as today's
 

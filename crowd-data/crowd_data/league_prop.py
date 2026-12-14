@@ -11,12 +11,17 @@ from . import league_tags as LT
 from .event_objects import wilson
 
 
-def pair_weights(abn: pd.DataFrame, smh: pd.Series | None, pillars: list[str], cfg: dict) -> pd.DataFrame:
-    """Per (pillar, name): n big days, raw capture, SECTOR-ADJUSTED capture, Wilson lower bounds. weight = sector capture only when significant."""
+def pair_weights(abn: pd.DataFrame, smh: pd.Series | None, pillars: list[str], cfg: dict, layers: dict | None = None) -> pd.DataFrame:
+    """Per (pillar, name): n big days, raw / SMH / layer-peer-ex-pillar captures, Wilson lower bound on the PRIMARY adjustment.
+    Primary = leave-one-out layer peers (Amendment 4), SMH fallback when a layer has too few peers. weight = primary capture only when significant."""
     S = cfg["league"]["anchor"]["pillars"]
+    minp = int(S.get("min_peers", 3))
     x = abn / abn.abs().mean()
-    adj = abn.sub(smh, axis=0) if smh is not None else abn
-    xa = adj / adj.abs().mean()
+    smh_adj = abn.sub(smh, axis=0) if smh is not None else abn
+    xs = smh_adj / smh_adj.abs().mean()
+    members = {}
+    for t, l in (layers or {}).items():
+        members.setdefault(l, []).append(t)
     rows = []
     for p in pillars:
         if p not in x:
@@ -25,27 +30,44 @@ def pair_weights(abn: pd.DataFrame, smh: pd.Series | None, pillars: list[str], c
         if int(big.sum()) < int(S["min_days"]):
             continue
         sg = np.sign(x[p][big])
+
+        def cap(y):
+            ok = y.notna()
+            n = int(ok.sum())
+            if n < int(S["min_days"]):
+                return None
+            lo, _ = wilson(int((np.sign(y[ok]) == sg[ok]).sum()), n)
+            return n, float((sg[ok] * y[ok]).median()), lo
         for b in x.columns:
             if b == p:
                 continue
-            for kind, frame in (("raw", x), ("sector", xa)):
-                y = frame[b][big]
-                ok = y.notna()
-                n = int(ok.sum())
-                if n < int(S["min_days"]):
-                    continue
-                lo, _ = wilson(int((np.sign(y[ok]) == sg[ok]).sum()), n)
-                rows.append({"pillar": p, "name": b, "kind": kind, "n": n, "capture": float((sg[ok] * y[ok]).median()), "same_lo": lo})
+            peers = [c for c in members.get((layers or {}).get(b), []) if c not in (p, b) and c in abn.columns]
+            if len(peers) >= minp:
+                adj = abn[b] - abn[peers].mean(axis=1)
+                used = f"layer peers ex-pillar ({len(peers)})"
+                prim = cap((adj / adj.abs().mean())[big])
+            else:
+                used = "SMH fallback (too few layer peers)"
+                prim = cap(xs[b][big])
+            raw, sm = cap(x[b][big]), cap(xs[b][big])
+            if prim is None or raw is None:
+                continue
+            rows.append({"pillar": p, "name": b, "n": prim[0], "capture_raw": raw[1], "capture_smh": None if sm is None else sm[1], "capture_sector": prim[1],
+                         "same_lo_sector": prim[2], "same_lo_raw": raw[2], "same_lo_smh": None if sm is None else sm[2], "adjust_used": used})
     if not rows:
-        return pd.DataFrame(columns=["pillar", "name", "n", "capture_raw", "capture_sector", "weight", "flag"])
-    d = pd.DataFrame(rows)
-    r = d[d["kind"] == "raw"].set_index(["pillar", "name"])
-    s = d[d["kind"] == "sector"].set_index(["pillar", "name"])
-    out = pd.DataFrame({"n": s["n"], "capture_raw": r["capture"].reindex(s.index), "capture_sector": s["capture"], "same_lo_sector": s["same_lo"]})
+        return pd.DataFrame(columns=["pillar", "name", "n", "capture_raw", "capture_smh", "capture_sector", "same_lo_sector", "same_lo_raw", "same_lo_smh", "adjust_used", "weight", "flag"])
+    out = pd.DataFrame(rows)
     sig = out["same_lo_sector"] > 0.5
     out["weight"] = np.where(sig, out["capture_sector"], 0.0)
-    out["flag"] = np.where(sig, "measured, sector-adjusted", "no measurable drag after removing the sector")
-    return out.reset_index()
+    out["flag"] = np.where(sig, "measured, " + out["adjust_used"], "no measurable drag after the adjustment (" + out["adjust_used"] + ")")
+    return out
+
+
+def layer_map(root: Path, cfg: dict) -> dict:
+    tab = root / cfg["paper_desk"]["day"]["table_file"]
+    d = pd.read_parquet(tab, columns=["ticker", "date", "layer"])
+    d = d[d["layer"].notna() & (d["layer"] != "unavailable")].sort_values("date").groupby("ticker")["layer"].last()
+    return d.to_dict()
 
 
 def propagate(anchors: pd.DataFrame, weights: pd.DataFrame, bars: dict) -> pd.DataFrame:
@@ -108,7 +130,8 @@ def run(root: Path, cfg: dict) -> dict:
     tickers = sorted(pd.read_parquet(tab, columns=["ticker"])["ticker"].unique())
     abn, smh = AU._wide(root, sorted(set(tickers) | set(S["named"])), S["start"])
     pillars = [p for p in S["named"] if p in abn]
-    wts = pair_weights(abn, smh, pillars, cfg)
+    layers = layer_map(root, cfg)
+    wts = pair_weights(abn, smh, pillars, cfg, layers)
     bars = {t: b for t in abn.columns if (b := AU.LA._bars(root, t)) is not None}
     manual = manual_anchor_rows(cfg, bars)
     tn = tonight_table(wts, manual, S["tonight_names"])

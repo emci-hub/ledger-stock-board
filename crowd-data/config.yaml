@@ -1348,6 +1348,7 @@ paper_desk:
     max_spread_pct: 40               # (ask - bid) / mid
     max_iv: 4.0                      # decimal; far strikes on Yahoo show ~5.0 = junk
     weekdays_only: true
+    market_window_et: {start: "10:00", end: "15:45"}   # New York clock; a snapshot outside it is skipped, never logged (pre-open bids are mostly zero)
 
   # Factor register (C2). Every factor is LINKED (feeds the unified model) or PARKED with a verified search date and reason.
   # A parked factor never blocks the unified model (Constitution rule 2). Searches 2026-12-13; re-check when emci asks.
@@ -1428,9 +1429,10 @@ paper_desk:
     expected_move_column: cone_p50_d5       # counted expected 5-day move in percent; missing = NO TRADE
     max_cells_age_days: 4                   # the newest cells row may be this many calendar days old (weekend + a holiday); older = stale = nothing trades
   schedule:                        # when the daily paper desk task runs (emci yes 2026-12-13). Local PC time (Calgary).
-    at: "8:15AM"                   # weekdays. Why: 10:15 ET = Yahoo's 15-minute delayed OPRA quotes are from ~10:00 ET, 30 min after the open, so the
-                                   # opening spreads have settled and overnight open-interest is in. Decisions use the PREVIOUS evening's cells (filings, closes
-                                   # all known by then), entry quotes come from this morning: no peeking at anything that happened after the decision.
+    at: "12:30PM"                  # weekdays, PC clock. emci 2026-12-14: moved from 8:15 AM. The 8:15 run fired at 14:15 UTC (9:15 ET, before the open): 120,777 of 174,932
+                                   # rows had a zero bid and 42 of 109 tickers kept nothing. 12:30 on this PC is 13:30-14:30 ET in any season (PC clock looks UTC-6): mid-session, Yahoo's
+                                   # 15-minute delay is long past. snapshot_chain.py also refuses to run outside market_window_et. Decisions use the PREVIOUS evening's cells, entry
+                                   # quotes come from this session: no peeking at anything that happened after the decision.
     task_name: "Crowd Signal paper desk"
 
 league:                            # step 1 of linking the engines (emci 2026-12-14): walk-forward league table. MEASUREMENT ONLY, changes no live number.

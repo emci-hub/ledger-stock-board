@@ -2,9 +2,9 @@
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_paper_desk_schedule.ps1            (install / update)
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_paper_desk_schedule.ps1 -Push      (also send to /signals)
 #   powershell -ExecutionPolicy Bypass -File <repo>\crowd-data\setup_paper_desk_schedule.ps1 -Uninstall
-# Time and name come from config.yaml paper_desk.schedule (8:15 AM PC time, weekdays). Hidden (S4U), runs whether or not you are logged in,
+# Time and name come from config.yaml paper_desk.schedule (12:30 PM PC time, weekdays; moved from 8:15 AM on 2026-12-14). Hidden (S4U), runs whether or not you are logged in,
 # quiet unless a run fails (Desktop note). Re-running replaces the task.
-param([string]$Venv = "", [string]$At = "8:15AM", [string]$TaskName = "Crowd Signal paper desk", [switch]$Push, [switch]$Uninstall)
+param([string]$Venv = "", [string]$At = "12:30PM", [string]$TaskName = "Crowd Signal paper desk", [switch]$Push, [switch]$Uninstall)
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 $runner = Join-Path $PSScriptRoot "paper_desk_daily.ps1"

@@ -15,7 +15,7 @@ def settings(cfg: dict) -> dict:
 def compile_rules(cfg: dict) -> dict:
     S = settings(cfg)
     c = lambda k: [re.compile(p, re.I) for p in S[k]]
-    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"),
+    return {"confirm": c("confirm_patterns"), "rumor": c("rumor_patterns"), "reporting": c("reporting_patterns"), "datepaper": c("date_or_paper_words"), "scheduled": c("scheduled_patterns"),
             "primary": [x.lower() for x in S["primary_sources"]], "reputable": [x.lower() for x in S["reputable_sources"]], "social": [x.lower() for x in S["social_sources"]]}
 
 
@@ -35,11 +35,13 @@ def source_class(source, url, R: dict) -> str:
 
 
 def tier_of(headline, source, url, R: dict) -> tuple[str, str]:
-    """(tier, why). Tiers: 1 real, 2 reported, 3 rumor, 'untiered'. Precedence: tier 1 confirmation > tier 3 rumor wording > tier 2 reputable reporting > untiered."""
+    """(tier, why). Tiers: 1 real, 2 reported, 3 rumor, 'untiered'. Precedence: scheduled event / primary source > tier 1 confirmation > tier 3 rumor wording > tier 2 reputable reporting > untiered."""
     h = str(headline or "")
     sc = source_class(source, url, R)
     if sc == "primary":
         return "1", "primary source"
+    if any(p.search(h) for p in R["scheduled"]):
+        return "1", "scheduled event (date/paper beats soft wording)"
     conf = any(p.search(h) for p in R["confirm"])
     rum = any(p.search(h) for p in R["rumor"])
     paper = any(p.search(h) for p in R["datepaper"])
@@ -67,6 +69,12 @@ def dose_weight(tier: str, cfg: dict) -> float:
     S = settings(cfg)
     if not S.get("apply"):
         return 1.0                                       # dial OFF: nothing changes
+    return float(S["dose"].get(int(tier), 0.0)) if tier in ("1", "2", "3") else 0.0
+
+
+def shadow_weight(tier: str, cfg: dict) -> float:
+    """The weight the dial WOULD give (shadow mode shows it without changing any number)."""
+    S = settings(cfg)
     return float(S["dose"].get(int(tier), 0.0)) if tier in ("1", "2", "3") else 0.0
 
 

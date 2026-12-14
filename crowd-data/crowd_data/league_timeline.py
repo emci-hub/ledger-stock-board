@@ -283,6 +283,10 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
             add(r.ticker, {"ticker": r.ticker, "date": str(d0.date()), "lands": str(d0.date()), "timing": r.timing, "kind": "signed", "sign": float(r.sign), "label": f"headline: {r.headline[:90]}", "source": "stored Finnhub headline",
                            "stats": st, "move": None if not st else st["mean"], "base_bottom": base["bottom_third"] or 0.0, "base_top": base["top_third"] or 0.0, "note": ""})
     out = {}
+    shadow = bool(cfg["league"]["anchor"]["tiers"].get("shadow"))
+    if shadow:
+        from . import league_tiers as TI
+        TR = TI.compile_rules(cfg)
     order = sorted(per, key=lambda t: (-(t in pillars), -len(per[t]), t))[:int(T["show_names"])]
     for t in order:
         evs = sorted(per[t], key=lambda e: (e["lands"], e["label"]))
@@ -291,9 +295,16 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
                 dd = e["doors"]
                 e["good"], e["bad"] = (dd.get("good"), dd.get("bad")) if not dd.get("thin") else (None, None)
             e["state"] = "wait" if e["kind"] == "binary" else ("bad" if e["sign"] < 0 else "good")
+            if shadow:
+                lab = e["label"] + (" earnings date" if "earnings" in e["label"].lower() else "")
+                e["tier"], e["tier_why"] = TI.tier_of(lab, e["source"] if "Finnhub" in e["source"] else "", "", TR)
+                e["tier_dose"] = TI.shadow_weight(e["tier"], cfg)
             e["text"] = line_for(e, cfg)
+            if shadow:
+                e["text"] += f" [SHADOW tier {e['tier']}: {e['tier_why']}; dose weight if tiers were on {e['tier_dose']}]"
         win = [e for e in evs if pd.Timestamp(e["lands"]) <= horizon]
         out[t] = {"events": evs, "stack": stack_range(win, cfg), "stack_events_in_window": len(win),
+                  **({"stack_shadow": stack_range([e for e in win if e["tier_dose"] > 0], cfg), "stack_shadow_note": "events with tier dose weight 0 (rumor / untiered) removed; tier 2 not half-weighted in the range"} if shadow else {}),
                   "wait_days": sorted({e["lands"] for e in evs if e["state"] == "wait"})}
     return {"type_history": {k: {kk: v for kk, v in s.items() if kk in ("n", "thin", "mean", "median", "p_bottom", "p_top")} for k, s in stats.items()}, "base_rates": base, "by_ticker": out,
             "window_sessions": int(T["window_sessions"]), "stack_factor": float(T["stack_factor"]),

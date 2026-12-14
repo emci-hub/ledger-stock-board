@@ -40,3 +40,17 @@ def test_audit_counts_shares_examples_and_flags_unlisted_sources():
     assert a["counts"] == {"1": 1, "2": 1, "3": 1, "untiered": 2} and abs(sum(a["share"].values()) - 1) < 1e-9 and a["unlisted_top"] == {"Odd Blog": 2}
     assert len(a["examples"]["3"]) == 1 and "rumor" in a["examples"]["3"]["headline"].iloc[0]
     assert "OFF" in TI.report_md(a)
+
+
+def test_scheduled_events_are_tier_1_even_with_soft_wording_and_unsourced_rumor_is_tier_3():
+    assert t("Oracle earnings could disappoint when it reports earnings tonight", "Benzinga") == "1"
+    assert t("Jensen Huang may face questions at House hearing Thursday", "Some Blog") == "1"
+    assert t("Anthropic lock-up expiry might pressure shares", "Reddit") == "1"
+    assert t("Nvidia reportedly could buy chip startup", "Reuters") == "3"                    # no date, no paper
+    assert t("Sources say Nvidia may be in talks for a deal", "Bloomberg") == "3"
+
+
+def test_letter_is_paper_and_shadow_weights_do_not_change_numbers():
+    assert t("Warren letter on export-license revocation", "") == "1" or t("Sen. Warren letter to Commerce on export licenses", "") == "1"
+    assert TI.dose_weight("3", CFG) == 1.0                                                    # dial off: unchanged
+    assert TI.shadow_weight("3", CFG) == 0.0 and TI.shadow_weight("2", CFG) == 0.5 and TI.shadow_weight("1", CFG) == 1.0

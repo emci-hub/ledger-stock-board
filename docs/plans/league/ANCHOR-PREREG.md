@@ -87,3 +87,7 @@ Finding first (code reading): the app does NOT filter rumor from real today. Sto
 - Untiered: opinion, market wrap and everything else the rules cannot place; reported as its own share and never silently counted as real. Precedence: tier 1 confirmation > tier 3 rumor wording > tier 2 reputable reporting > untiered. A listed outlet with unnamed-source wording is tier 3 unless a date or document word is present.
 - Keyword rules are crude; the report shows examples of every tier and the outlets seen with their tier mix so every sorting can be checked by eye. Sources not in any list are counted as "unlisted" so nothing is guessed.
 - Dial `league.anchor.tiers.apply` (default OFF): when on, tag doses are multiplied by the tier weight and rumor tags carry no dose or statistics (rumor flag only). Off = every earlier frozen result stands unchanged.
+
+### Amendment 10b (2026-12-14, emci): scheduled beats soft wording, shadow mode
+- `scheduled_patterns` (earnings date/call, hearing, lock-up expiry, annual meeting): always tier 1 even with soft wording ("could", "may"). Rumor wording with no date or paper word stays tier 3, even from a reputable outlet. "letter to/on/from" counts as paper.
+- Dial `tiers.shadow` (default off): the timeline prints each event's tier, why, and the dose weight it WOULD get. No number changes; `tiers.apply` stays off until emci says so. Shadow stack drops weight-0 events; tier 2 not half-weighted in the range.

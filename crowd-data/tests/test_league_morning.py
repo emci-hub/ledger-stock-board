@@ -81,3 +81,14 @@ def test_freshness_label_breadth_and_capped_extremes(tmp_path):
     assert doc["breadth"]["names_checked"] >= 8
     pre = LM.build(tmp_path, cfg, pd.Timestamp("2026-12-14 13:00", tz="UTC"))             # 08:00 ET
     assert pre["before_bell"] is True
+
+
+def test_shadow_tiers_label_events_and_change_no_numbers(tmp_path):
+    cfg = _world(tmp_path)
+    base = LM.build(tmp_path, cfg, pd.Timestamp("2026-12-14 15:00", tz="UTC"))["timeline"]["by_ticker"]
+    cfg["league"]["anchor"]["tiers"]["shadow"] = True
+    sh = LM.build(tmp_path, cfg, pd.Timestamp("2026-12-14 15:00", tz="UTC"))["timeline"]["by_ticker"]
+    ev = {e["label"]: e for e in sh["NVDA"]["events"]}
+    assert all("SHADOW tier" in e["text"] and "tier" in e for e in sh["NVDA"]["events"])
+    assert [e["state"] for e in base["NVDA"]["events"]] == [e["state"] for e in sh["NVDA"]["events"]] and base["NVDA"]["stack"] == sh["NVDA"]["stack"]   # shadow only adds labels
+    assert any(e["tier"] == "1" for e in ev.values()) and "stack_shadow" in sh["NVDA"]

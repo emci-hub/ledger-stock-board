@@ -394,9 +394,17 @@ def alpaca_listen(root: Path, cfg: dict, connect, key: str, secret: str, seconds
         ws = connect(S["alpaca_url"])
         try:
             ws.send(json.dumps({"action": "auth", "key": key, "secret": secret}))
-            auth = ws.recv(10)
-            if '"success"' not in auth and "authenticated" not in auth:
-                raise RuntimeError(f"auth refused: {str(auth)[:200]}")
+            ok = False                                            # Alpaca first sends "connected" (not a login); only msg "authenticated" proves the key worked
+            for _ in range(3):
+                first = ws.recv(10)
+                msgs = json.loads(first) if first else []
+                if any(m.get("T") == "error" for m in msgs):
+                    raise RuntimeError(f"auth refused: {str(first)[:200]}")
+                if any(m.get("msg") == "authenticated" for m in msgs):
+                    ok = True
+                    break
+            if not ok:
+                raise RuntimeError("auth not confirmed: no 'authenticated' message")
             ws.send(json.dumps({"action": "subscribe", "news": ["*"]}))
             end = time.monotonic() + float(seconds)
             while time.monotonic() < end:

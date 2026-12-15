@@ -160,12 +160,12 @@ def test_alpaca_stream_reads_for_our_tickers_only_and_failures_flag_the_pipe(tmp
                 return self.msgs.pop(0)
             raise TimeoutError
         def close(self): pass
-    good = WS([_j.dumps([{"T": "success", "msg": "authenticated"}]), _j.dumps([{"T": "subscription", "news": ["*"]}]),
+    good = WS([_j.dumps([{"T": "success", "msg": "connected"}]), _j.dumps([{"T": "success", "msg": "authenticated"}]), _j.dumps([{"T": "subscription", "news": ["*"]}]),
                _j.dumps([{"T": "n", "id": 7, "headline": "AAA beats estimates, raises outlook", "created_at": "2026-12-14T15:59:30Z", "url": "https://b/7", "symbols": ["AAA", "ZZZ"]}])])
     r = LV.alpaca_listen(tmp_path, c, lambda u: good, "k", "s", 1.0, now=now, update_timeline=False)
     assert r["new_headlines"] == 1 and r["new"].iloc[0]["stamp"] == "good" and r["new"].iloc[0]["pipe"] == "alpaca"
     assert LV.health(tmp_path, c, now)["alpaca"]["status"] == "ok"
-    bad = WS([_j.dumps([{"T": "error", "code": 402, "msg": "auth failed"}])])
+    bad = WS([_j.dumps([{"T": "success", "msg": "connected"}]), _j.dumps([{"T": "error", "code": 402, "msg": "auth failed"}])])
     r2 = LV.alpaca_listen(tmp_path, c, lambda u: bad, "k", "s", 1.0, now=now + pd.Timedelta(minutes=1), update_timeline=False)
     assert r2["n_errors"] == 1 and LV.health(tmp_path, c, now)["alpaca"]["last_error"]
     h = LV.health(tmp_path, c, now + pd.Timedelta(minutes=60))
@@ -210,3 +210,20 @@ def test_relevance_is_not_fooled_by_tickers_that_are_english_words():
     assert LV.relevance("NVDA", "NVDA stock gains", al, wt) is True and LV.relevance("NVDA", "Apple signs wind deal", al, wt) is False
     assert LV.relevance("ZZZ", "anything", al, wt) is False                                      # unknown company name: only the written symbol counts
     assert LV.relevance("ZZZ", "ZZZ jumps", al, wt) is True
+
+
+def test_alpaca_greeting_alone_is_not_a_login(tmp_path):
+    c = _on()
+    _world(tmp_path)
+    import json as _j
+
+    class WS:
+        def __init__(self): self.msgs = [_j.dumps([{"T": "success", "msg": "connected"}])]
+        def send(self, s): pass
+        def recv(self, timeout=None):
+            if self.msgs:
+                return self.msgs.pop(0)
+            raise TimeoutError
+        def close(self): pass
+    r = LV.alpaca_listen(tmp_path, c, lambda u: WS(), "k", "s", 1.0, now=pd.Timestamp("2026-12-14 16:00", tz="UTC"), update_timeline=False)
+    assert r["n_errors"] == 1

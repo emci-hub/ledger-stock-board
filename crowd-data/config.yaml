@@ -1457,6 +1457,14 @@ league:                            # step 1 of linking the engines (emci 2026-12
     bench: dumb_vol                # Amendment 2: the dumb volatility baseline an engine must beat to 'add' anything (emci 2026-12-14)
     engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
     context_engines: [counted]     # Amendment 3 (emci 2026-12-14): demoted to explainer/context, shown but not ranked or carried
+  referee:                         # Amendment 17 (emci unify step 3): stack the engines' saved walk-forward size predictions; frozen before any referee result
+    inputs: [boost, dumb_vol, ridge, iv_pct]   # second-layer inputs (logit of each engine's chance); counted stays context only
+    compare: [base_rate, dumb_vol, boost]      # engines scored beside the referee (alpha is split over these plus the referee)
+    bar: boost                     # the referee must beat this engine, lower end of its range above 0
+    C: 1.0                         # logistic regularisation (fixed, never tuned on a result)
+    eps: 0.001                     # probabilities are clipped to [eps, 1 - eps] before the logit
+    warmup_sessions: 60            # first sessions of the test year are only training for the referee, never scored
+    min_rows: 2000                 # fewer earlier rows than this and the referee does not speak
   trust:                           # Amendment 1: meta-label, when is our own lean right
     lean: ridge                    # direction engine whose lean is judged (its out-of-sample predictions only)
     min_meta_rows: 500             # earlier out-of-sample leans needed before the meta model speaks

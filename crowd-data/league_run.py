@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
@@ -111,6 +111,17 @@ def main(argv: list[str]) -> int:
         have = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
         ciks = {t: v["cik"] for t, v in audit.items() if v.get("cik") and t in have}
         print(LV.report_md(LV.sec_poll(root, cfg, get_json, ciks, force=a.force)))
+        return 0
+    if a.task == "referee":
+        from crowd_data import league_referee as RF
+        f = out / "league_size_preds.parquet"
+        if not f.exists():
+            print(f"referee needs the saved size predictions at {f}: run --task size first")
+            return 4
+        res = RF.run(pd.read_parquet(f), cfg)
+        md = RF.report_md(res)
+        (out / "league_report_referee.md").write_text(md, encoding="utf-8")
+        print(md)
         return 0
     if a.task in ("alpaca-stream", "stream-alive"):
         import os

@@ -154,3 +154,53 @@ def test_league_run_does_not_shadow_module_names():
     main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
     local = {a.asname or a.name for n in ast.walk(main) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     assert not (top & local), top & local
+
+
+def _stack_preds(n_days=140, n_t=30, boost_signal=True, seed=3):
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    days = pd.bdate_range("2026-01-02", periods=n_days)
+    rows = []
+    for d in days:
+        latent = rng.normal(size=n_t)
+        big = (latent + rng.normal(scale=1.0, size=n_t) > 0.7).astype(float)
+        sig = 1 / (1 + np.exp(-(latent * 1.2 - 0.9))) if boost_signal else np.full(n_t, 0.25)
+        rows.append(pd.DataFrame({"ticker": [f"T{i}" for i in range(n_t)], "date": d, "big": big, "abs_y": big, "y": big,
+                                  "p_base_rate": 0.25, "p_boost": np.clip(sig, .01, .99), "p_dumb_vol": np.clip(0.25 + rng.normal(scale=.02, size=n_t), .01, .99),
+                                  "p_ridge": np.clip(sig * 0.9 + 0.02, .01, .99), "p_iv_pct": np.clip(0.25 + rng.normal(scale=.05, size=n_t), .01, .99)}))
+    out = pd.concat(rows, ignore_index=True)
+    if not boost_signal:
+        out[["p_boost", "p_ridge", "p_base_rate"]] = float(out["big"].mean())           # nothing to learn: every engine already says the true rate
+    return out
+
+
+def test_referee_never_trains_on_unfinished_rows_and_skips_warmup():
+    from crowd_data import league_referee as RF
+    cfg = load_config()
+    cfg["league"]["referee"]["min_rows"] = 200
+    p = _stack_preds()
+    st = RF.walk_forward(p, cfg)
+    warm = int(cfg["league"]["referee"]["warmup_sessions"])
+    first = sorted(p["date"].unique())[warm]
+    assert st["date"].min() >= first and st["p_referee"].between(0, 1).all()
+    assert len(st) < len(p)                                                       # warm-up rows are not scored
+    # leak check: flipping the answers of the LAST block changes nothing earlier
+    q = p.copy()
+    last_days = sorted(q["date"].unique())[-5:]
+    q.loc[q["date"].isin(last_days), "big"] = 1 - q.loc[q["date"].isin(last_days), "big"]
+    st2 = RF.walk_forward(q, cfg)
+    cut = st["date"] < pd.Timestamp(last_days[0])
+    a = st[cut].sort_values(["date", "ticker"])["p_referee"].to_numpy()
+    b = st2[st2["date"] < pd.Timestamp(last_days[0])].sort_values(["date", "ticker"])["p_referee"].to_numpy()
+    assert (a == b).all()
+
+
+def test_referee_says_no_gain_when_boost_already_has_everything():
+    from crowd_data import league_referee as RF
+    cfg = load_config()
+    cfg["league"]["referee"]["min_rows"] = 200
+    res = RF.run(_stack_preds(), cfg)
+    assert res["verdict"] in ("NO GAIN OVER BOOST", "REFEREE ADDS OVER BOOST") and res["n_rows"] > 0
+    assert "Verdict" in RF.report_md(res)
+    flat = RF.run(_stack_preds(boost_signal=False), cfg)
+    assert flat["verdict"] == "NO GAIN OVER BOOST"

@@ -148,3 +148,10 @@ Finding first (code reading): the app does NOT filter rumor from real today. Sto
 - Every board name now gets a state line in the morning read (before: only names with events). Follower (linked) doses already show on each name's timeline. Trust knobs and pipe health were already on the page.
 - No new switch (emci 2026-12-14 ruling): merged = on. Paper only, display only, no call/put lean.
 - Registration needs an admin PowerShell once: `crowd-data\setup_live_schedule.ps1` (replaces the never-registered `setup_live_news_schedule.ps1`).
+
+## Amendment 17 (2026-12-15, frozen BEFORE any referee result): referee stacking on boost
+
+- **Question:** does a second-layer model that weighs the engines' own saved walk-forward size predictions (boost, dumb_vol, ridge, iv_pct; counted stays context only) predict "big move in 5 sessions" better than boost alone?
+- **Method:** logistic on the logit of each engine's chance, refit every `league.refit_every` sessions on EARLIER saved rows whose answer is already known (training rows end `league.horizon` sessions before the block). The first `warmup_sessions` (60) of the test year only train the referee; they are never scored. Every engine in the table is scored on the same later rows. Fixed settings (C 1.0, eps 0.001, min 2,000 rows): none is tuned on a result.
+- **Bar (frozen):** referee beats boost when the lower end of its paired weekly-block bootstrap range of skill over boost is above 0 (alpha split over base_rate, dumb_vol, boost, referee; `league.referee.compare`). Verdict words: REFEREE ADDS OVER BOOST or NO GAIN OVER BOOST. Anything but the first keeps boost as the carried size engine; no retuning after seeing a score (that would be a new amendment).
+- **Run:** `python crowd-data\league_run.py --task referee` reads `league\league_size_preds.parquet`, writes `league\league_report_referee.md`. Measurement only, paper only, no trade call, $0. Ships ON like everything merged (emci 2026-12-14); no switch.

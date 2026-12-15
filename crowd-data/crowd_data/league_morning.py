@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from . import league_anchor as LA
+from . import league_live as LV
 from . import league_audit as AU
 from . import league_calendar as LC
 from . import league_prop as LP
@@ -64,13 +65,12 @@ def items_today(cal: pd.DataFrame, tags: pd.DataFrame, idx_by: dict, cfg: dict) 
 
 def recent_tags(root: Path, cfg: dict, bars: dict, now: pd.Timestamp, keep: set[str]) -> pd.DataFrame:
     s = cfg["league"]["anchor"]
-    news = LT.load_news(root)
+    news = LV.load_news_all(root, cfg)
     if news.empty:
         return pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing", "headline"])
     news = news[news["ticker"].isin(keep)]
     news = news[pd.to_datetime(news["time"], utc=True) >= now - pd.Timedelta(hours=int(cfg["league"]["anchor"]["morning"]["look_back_hours"]))]
     rules = LT.compile_rules(cfg)
-    from . import league_live as LV
     al = LV.aliases(root, cfg)                                    # None unless live.relevance (dial): then a headline that never names the company is dropped
     wt = set(s["live"].get("word_tickers", []))
     rows = []
@@ -189,7 +189,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     try:
         from . import league_timeline as TL
         from .clean_options import read_options
-        news_all0 = LT.load_news(root)
+        news_all0 = LV.load_news_all(root, cfg)
         tags_all = LT.tag_news(news_all0, bars, cfg) if len(news_all0) else pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing"])
         spy_b = LA._bars(root, "SPY")
         timeline = TL.build_timeline(root, cfg, now, {**bars, **({"SPY": spy_b} if spy_b is not None else {})}, wts, pillars, cal, tags_all, tags, read_options)
@@ -209,7 +209,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
             if t in out:
                 window_flags += LW.flags(t, x, ((timeline or {}).get("by_ticker") or {}).get(t), cfg, str(today_et.date()))
     last_bar = max((b.index[-1] for b in bars.values()), default=None)
-    news_all = LT.load_news(root)
+    news_all = LV.load_news_all(root, cfg)
     news_end = pd.to_datetime(news_all["time"], utc=True).max() if len(news_all) else None
     et_now = now.tz_convert(S["market_tz"])
     before_bell = et_now.strftime("%H:%M") < S["bell_open"] and et_now.weekday() < 5

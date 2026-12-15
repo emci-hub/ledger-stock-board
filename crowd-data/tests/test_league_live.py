@@ -381,3 +381,21 @@ def test_config_ticker_names_are_strings_not_yaml_booleans():
     L = CFG["league"]["anchor"]["live"]
     assert all(isinstance(x, str) for x in L["word_tickers"]) and all(isinstance(k, str) for k in L["aliases"])      # YAML reads an unquoted ON as true
     assert "ON" in L["aliases"] and "ON" in L["word_tickers"]
+
+
+def test_alpaca_headlines_reach_the_morning_news_and_a_finnhub_copy_is_not_counted_twice(tmp_path):
+    from crowd_data import league_live as LVm
+    c = _on()
+    _world(tmp_path)
+    now = pd.Timestamp("2026-12-14 16:00", tz="UTC")
+    LV.ingest(tmp_path, c, [{"ticker": "AAA", "time": now - pd.Timedelta(minutes=2), "headline": "AAA wins $2 billion contract from Meta", "source": "Benzinga (Alpaca)", "url": "alpaca:9"},
+                            {"ticker": "AAA", "time": now - pd.Timedelta(minutes=1), "headline": "Wells Fargo Upgrades AAA to Overweight", "source": "Benzinga (Alpaca)", "url": "alpaca:10"}], "alpaca", now)
+    base = LT.load_news(tmp_path)
+    allnews = LV.load_news_all(tmp_path, c)
+    assert len(allnews) >= len(base) + 2 and allnews["headline"].str.contains("Wells Fargo Upgrades AAA").any()
+    dup = pd.DataFrame([{"ticker": "AAA", "time": now, "headline": "Wells Fargo Upgrades AAA To Overweight", "source": "Yahoo", "url": "u"}])      # Finnhub's copy of the same story
+    p = tmp_path / "store" / "talk" / "finnhub_news" / "AAA.parquet"
+    pd.concat([pd.read_parquet(p), dup], ignore_index=True).to_parquet(p, index=False)
+    again = LV.load_news_all(tmp_path, c)
+    assert again["headline"].str.lower().str.contains("wells fargo upgrades aaa to overweight").sum() == 1
+    assert LV.health(tmp_path, c, now)["alpaca"].get("stream") is None                  # no stream running: no stream block

@@ -1631,7 +1631,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       min_day0_excess: 0.15         # a type whose day 0 is not even this much bigger than an ordinary day has nothing to fade
       factor_floor: 0.1
     analyst_types: [upgrade, downgrade]   # a stamp made only of these is an analyst-note stamp (target / rating moves); everything else is an event stamp
-    list_patterns: ["top upgrades and downgrades", "analyst calls\\)?$", "updated rankings on top", "\\(ws calls\\)"]   # roundups about many companies: no single-company dose
+    list_patterns: ["top upgrades and downgrades", "analyst calls\\)?$", "updated rankings on top", "\\(ws calls\\)", "market (forecast|size|report)\\b.{0,40}(to grow|to reach|cagr|by 20\\d\\d)", "\\$\\d[\\d.,]* (billion|million) \\(20\\d\\d\\)"]   # roundups about many companies: no single-company dose
     info_keywords:                  # Amendment 14: only read when live.info_types is true. Kinds that matter but carry no sign by themselves
       analyst_move:   ["price target", "(raises|lowers|cuts|boosts|lifts|trims|hikes) .{0,25}target", "(upgrades?|downgrades?|initiates?|initiated|reiterates?|maintains?|reaffirms?) .{0,40}(buy|sell|hold|outperform|underperform|overweight|neutral|rating|coverage)", "analyst", "\\brating\\b"]
       capital_return: ["buyback", "repurchase", "dividend", "stock split"]

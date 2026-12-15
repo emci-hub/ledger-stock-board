@@ -193,6 +193,23 @@ def stack_range(events: list[dict], cfg: dict) -> dict | None:
             "best": round(float(mv.max()), 2), "combinations": len(res), "assumes": "door outcomes independent; same-direction stacks sub-additive (x%.2f)" % f}
 
 
+def critical_rows(cfg: dict) -> list[dict]:
+    """Seeded critical dates from the repo CSV (manual, labelled; source + added are required, a row without them is skipped, never guessed)."""
+    from .regimes import REPO
+    f = settings(cfg).get("critical", {}).get("file")
+    p = REPO / f if f else None
+    if not p or not p.exists():
+        return []
+    d = pd.read_csv(p, comment="#", dtype=str).fillna("")
+    out = []
+    for r in d.to_dict("records"):
+        if not r.get("source") or not r.get("added") or not r.get("date") or not r.get("ticker"):
+            continue
+        out.append({"tickers": [r["ticker"]], "date": r["date"], "date_end": r.get("date_end") or None, "precision": r.get("precision") or "day", "when_text": r.get("when_text") or r["date"],
+                    "type": r["type"], "label": r["label"], "timing": r.get("timing") or "unknown", "sign": float(r.get("sign") or 0), "source_text": f"{r['source']}, added {r['added']}"})
+    return out
+
+
 def fmt_move(x) -> str:
     return "n/a" if x is None else f"{x:+.1f}%"
 
@@ -235,7 +252,7 @@ def line_for(e: dict, cfg: dict | None = None) -> str:
 
 
 def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd.DataFrame, pillars: list[str], cal: pd.DataFrame, tags_all: pd.DataFrame,
-                   tags_recent: pd.DataFrame, read_options=None) -> dict:
+                   tags_recent: pd.DataFrame, read_options=None, seeded_dates: bool = False) -> dict:
     T = settings(cfg)
     S = cfg["league"]["anchor"]
     spy = bars.get("SPY")
@@ -276,19 +293,30 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
             add(rr.name, {"ticker": rr.name, "date": e["date"], "lands": e["lands"], "timing": r.timing, "kind": "binary", "sign": 0.0, "label": f"{r.ticker} earnings (pillar event)",
                           "source": f"pillar event via measured weight {rr.weight:.2f} (n={int(rr.n)} big days)", "doors": doors(mv, int(T["min_n_doors"])), "implied": implied(rr.name, d0),
                           "note": f"Doors are {rr.name}'s own moves on {r.ticker}'s past earnings days; the weight is the size flag, not a sign."})
-    for m in T.get("manual_events", []) or []:
+    seeded = critical_rows(cfg) if seeded_dates else []        # the seeded long-range dates feed the critical-dates board only, never the two-day morning read
+    seen_m = {(t, m["date"], m["type"]) for m in seeded for t in m["tickers"]}
+    manual = seeded + [m for m in (T.get("manual_events", []) or []) if not any((t, m["date"], m["type"]) in seen_m for t in m["tickers"])]
+    for m in manual:
         for t in m["tickers"]:
             tp = m["type"]
             d0 = land(pd.Timestamp(m["date"]), m["timing"], idx.get(t, pd.DatetimeIndex([])))
             st = type_info(tp)
+            src = m.get("source_text") or "manual, not source-verified"
+            meta = {"when_text": m.get("when_text"), "precision": m.get("precision", "day"), "date_end": m.get("date_end")}
+            if tp == "earnings":                                              # a company's own earnings doors come from its own past reports
+                ed = eday(t)["move"]
+                dd = doors(ed, int(T["min_n_doors"]))
+                add(t, {"ticker": t, "date": m["date"], "lands": str(d0.date()), "timing": m["timing"], "kind": "binary", "sign": 0.0, "label": m["label"], "source": src,
+                        "doors": dd, "implied": implied(t, d0) if meta["precision"] == "day" else None, "note": "Doors from this stock's own past earnings days.", **meta})
+                continue
             if float(m["sign"]) == 0:
                 dd = {"n": st["n"], "thin": st["thin"] or st["door_good"]["move"] is None, "good": {"move": st["door_good"]["move"], "p": st["door_good"]["p"], "n": st["door_good"]["n"]},
                       "bad": {"move": st["door_bad"]["move"], "p": st["door_bad"]["p"], "n": st["door_bad"]["n"]}} if st else {"n": 0, "thin": True}
-                add(t, {"ticker": t, "date": m["date"], "lands": str(d0.date()), "timing": m["timing"], "kind": "binary", "sign": 0.0, "label": m["label"], "source": "manual, not source-verified", "doors": dd,
-                        "implied": implied(t, d0), "note": f"Doors from stored '{tp}' headline history." if st else f"No stored '{tp}' history."})
+                add(t, {"ticker": t, "date": m["date"], "lands": str(d0.date()), "timing": m["timing"], "kind": "binary", "sign": 0.0, "label": m["label"], "source": src, "doors": dd,
+                        "implied": implied(t, d0) if meta["precision"] == "day" else None, "note": f"Doors from stored '{tp}' headline history." if st else f"No stored '{tp}' history.", **meta})
             else:
-                add(t, {"ticker": t, "date": m["date"], "lands": str(d0.date()), "timing": m["timing"], "kind": "signed", "sign": float(m["sign"]), "label": m["label"], "source": "manual, not source-verified",
-                        "stats": st, "move": None if not st else st["mean"], "base_bottom": base["bottom_third"] or 0.0, "base_top": base["top_third"] or 0.0, "note": ""})
+                add(t, {"ticker": t, "date": m["date"], "lands": str(d0.date()), "timing": m["timing"], "kind": "signed", "sign": float(m["sign"]), "label": m["label"], "source": src,
+                        "stats": st, "move": None if not st else st["mean"], "base_bottom": base["bottom_third"] or 0.0, "base_top": base["top_third"] or 0.0, "note": "", **meta})
     for r in tags_recent.itertuples():
         st = type_info(r.type)
         d0 = pd.Timestamp(r.day0)

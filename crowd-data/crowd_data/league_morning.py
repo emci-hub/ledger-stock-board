@@ -186,6 +186,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     ro = roles(wts, pillars, rk, edges, cfg, thin)
     anchors = [{"ticker": r.ticker, "date": str(pd.Timestamp(r.date).date()), "timing": r.timing, "source": r.source, "note": r.note, "binary": r.sign == 0} for r in cal.itertuples()]
     timeline = None
+    calendar = None
     try:
         from . import league_timeline as TL
         from .clean_options import read_options
@@ -193,6 +194,11 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         tags_all = LT.tag_news(news_all0, bars, cfg) if len(news_all0) else pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing"])
         spy_b = LA._bars(root, "SPY")
         timeline = TL.build_timeline(root, cfg, now, {**bars, **({"SPY": spy_b} if spy_b is not None else {})}, wts, pillars, cal, tags_all, tags, read_options)
+        try:
+            from . import league_critical as CR
+            calendar = CR.build(root, cfg, now, {**bars, **({"SPY": spy_b} if spy_b is not None else {})}, wts, pillars, keep, tags_all, read_options, today_et)
+        except Exception as e:                    # the critical-dates board never takes the morning read down; the reason is printed on the page
+            calendar = {"error": f"{type(e).__name__}: {e}"}
     except Exception as e:                        # the board never fails because the scenario layer could not be built; the reason is printed on the page
         timeline = {"error": f"{type(e).__name__}: {e}"}
     state_lines, window_flags = {}, []
@@ -217,7 +223,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
              f"Newest stored headline: {str(news_end)[:16] if news_end is not None else 'none'} UTC" + (" (STALE: today's headlines are not in this read, so a quiet tag list means nothing)" if news_end is None or (now - news_end) > pd.Timedelta(hours=int(M["look_back_hours"]) + 24) else "") + "."]
     return {"made_at": str(now), "made_et": et_now.strftime("%H:%M"), "before_bell": bool(before_bell), "freshness": fresh,
             "breadth": {"names_checked": len(bars), "near_52w_low": int(lows), "near_52w_high": int(highs)}, "other_extremes_not_listed": max(len(extremes) - len(show), 0), "board_date": str(today_et.date()), "universe": len(keep), "pillars": ro, "anchors": anchors, "headline_tags_24h": len(tags),
-            "timeline": timeline, "pipes": __import__("crowd_data.league_live", fromlist=["health"]).health(root, cfg, now), "knobs": __import__("crowd_data.league_tiers", fromlist=["knobs"]).knobs(cfg), "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True, "state_lines": state_lines, "flags": window_flags, "guess_board": _guess_board(root, cfg),
+            "timeline": timeline, "calendar": calendar, "pipes": __import__("crowd_data.league_live", fromlist=["health"]).health(root, cfg, now), "knobs": __import__("crowd_data.league_tiers", fromlist=["knobs"]).knobs(cfg), "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True, "state_lines": state_lines, "flags": window_flags, "guess_board": _guess_board(root, cfg),
             "read": [out[t]["text"] for t in order][:40],
             "notes": ["Binary anchors dose SIZE; direction abstains (never forced to a sign).", "Weights are measured on each pillar's big days, adjusted against the name's layer peers excluding the pillar.",
                       "Manual anchors are typed by hand and labelled; the Finnhub earnings calendar fills in once its key is set."]}

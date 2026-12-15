@@ -1,0 +1,13 @@
+# Critical dates per stock (emci desk notes). Every row is MANUAL until a free source replaces it: source + added are required on each row.
+# when_text is emci's own wording and is shown as written. date is the first day of that period when the note gave only a period (precision=approx);
+# date_end is set for a window. Nothing here is verified against the company or the court. Timing: before bell, after bell, intraday, unknown.
+ticker,date,date_end,precision,when_text,type,label,timing,sign,source,added
+NVDA,2026-12-17,,day,Dec 17,hearing,Lutnick testimony,intraday,0,emci desk note (manual; not source-verified),2026-12-15
+NVDA,2026-12-18,,day,Dec 18,deadline,Preservation deadline,unknown,0,emci desk note (manual; not source-verified),2026-12-15
+NVDA,2026-12-23,,day,Dec 23,deadline,SEC response due,unknown,0,emci desk note (manual; not source-verified),2026-12-15
+NVDA,2027-01-03,,day,Jan 3,committee_shift,Warren chairs Banking Committee,unknown,0,emci desk note (manual; not source-verified),2026-12-15
+NVDA,2027-01-08,,day,Jan 8,court,Suit hearing,intraday,0,emci desk note (manual; not source-verified),2026-12-15
+NVDA,2027-02-20,,approx,late Feb,earnings,Earnings (date not confirmed),after bell,0,emci desk note (manual; not source-verified),2026-12-15
+NVDA,2027-03-01,,approx,March,conference,GTC conference (date not confirmed),unknown,0,emci desk note (manual; not source-verified),2026-12-15
+NVDA,2027-05-01,,approx,May,earnings,Earnings (date not confirmed),after bell,0,emci desk note (manual; not source-verified),2026-12-15
+NVDA,2027-06-01,2027-07-31,window,June-July,healing_window,Healing window (a period not a date),unknown,0,emci desk note (manual; not source-verified),2026-12-15

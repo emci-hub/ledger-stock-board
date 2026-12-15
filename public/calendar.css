@@ -1,0 +1,17 @@
+.cal-ctl{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0;font-size:.9rem}
+.cal-warn{border:1px solid #d6a84a;color:#d6a84a;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:.9rem}
+.cal-day{margin:16px 0 4px;font-size:1rem;color:var(--muted)}
+.cal-row{display:grid;grid-template-columns:150px 70px 1fr;gap:4px 14px;padding:10px 12px;margin:6px 0;border:1px solid var(--bg-line);border-radius:10px;background:#0d1320}
+.cal-when strong{display:block}
+.cal-when span{font-size:.78rem;color:var(--muted-dim)}
+.cal-tk{font-weight:700}
+.cal-what{min-width:0}
+.cal-what .lbl{display:block}
+.cal-meta{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px;font-size:.82rem;color:var(--muted)}
+.cal-chip{font-size:.72rem;padding:2px 8px;border-radius:999px;border:1px solid var(--bg-line);color:var(--muted)}
+.cal-chip.wait{border-color:#6a9bd6;color:#6a9bd6}
+.cal-chip.good{border-color:#5fbf8f;color:#5fbf8f}
+.cal-chip.bad{border-color:#d66a6a;color:#d66a6a}
+.cal-chip.manual{border-color:#d6a84a;color:#d6a84a}
+.cal-stock{margin:18px 0 6px;font-size:1.05rem}
+@media (max-width:640px){.cal-row{grid-template-columns:1fr;gap:2px}.cal-when{display:flex;gap:10px;align-items:baseline}}

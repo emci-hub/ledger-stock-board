@@ -1566,7 +1566,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       exclude: [close_loc_proxy, spill_dose_hyp, spill_binary_n_hyp]
       from: "2022-11-30"
     calendar:                       # permanent forward earnings source (Finnhub free /calendar/earnings), key in env FINNHUB_API_KEY; no key = no pull
-      days_ahead: 21
+      days_ahead: 150
       store: store/calendar/finnhub_earnings.parquet
     morning:                        # plain-English board read before the bell, logged (no trade call)
       out_dir: league/morning
@@ -1581,6 +1581,12 @@ league:                            # step 1 of linking the engines (emci 2026-12
       lean_threshold: 0.6           # Amendment 8: a lean is stated only when >= 60% of past cases sit on one side; both doors are always shown
       door_shrink: {apply: true, k: 0.0}   # dial: stated door chance = 0.5 + k * (counted share - 0.5). k comes from the earnings-day calibration report (fit on the first 60%, checked on the last 40%)
       linked_events: {enabled: true, skip_info_kinds: [market_recap, analyst_move]}   # DIAL (off, Amendment 14): a pillar's own headline also lands on each linked name's timeline as a size flag (direction 50/50, no sign carried)
+      critical:                     # critical-dates board (emci 2026-12-15): next date, days away, stamp, doors, expected move, cluster warning, one combined calendar
+        file: calendars/critical_dates.csv   # manual seeded dates; source + added required per row, labelled manual on screen
+        watch: [NVDA, ORCL, META, MSFT, AMD, AVGO, TSLA]   # the "my calendar" list (held/watched); pillars + any name with a dated row always included. Edit freely.
+        cluster_days: 7             # this many calendar days ...
+        cluster_min: 3              # ... holding this many dated items = stacked-anchor warning
+        show_days: 400              # items further out than this are not listed
       stack_factor: 0.56            # same-direction stacking is sub-additive (step 0 measured ratio)
       max_binary_in_stack: 4
       bottom_third: 0.3333

@@ -10,3 +10,8 @@
 ## B2a (built, run pending): blind both-doors
 - Code: crowd_data/league_doors.py, `league_run.py --task doors` -> data\league\blind\blind_doors_report.md, config league.blind_doors, tests/test_league_doors.py (4 pass). Prereg: BLIND-PREREG Amendment 1.
 - Still in B2: decay per headline type blind, pillar dose, stacking (reuse league_decay / league_prop / stack_range with a walk-forward cut).
+## Critical dates (emci 2026-12-15 21:00Z ask, built cloud-side, no PC needed)
+- Done: CRITICAL-DATES.md (assessment), calendars/critical_dates.csv, league_critical.py, morning doc `calendar`, /calendar page + nav link, tests (python 3 files, node 1 file; node suite 155 pass).
+- emci checks: after the next morning read + events push, open /calendar. NVDA's Dec 17 to Jul items should list; far earnings rows come once Finnhub's calendar has been fetched (`league_run.py --task calendar`).
+- Later: Congress.gov hearing pipe (needs emci's free key), market-wide macro rows on the board.
+- PC status: the Remote Control session went offline; blind + doors runs are still pending (B1 + B2a results not yet seen).

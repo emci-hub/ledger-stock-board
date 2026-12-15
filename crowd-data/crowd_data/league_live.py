@@ -397,8 +397,8 @@ def alpaca_poll(root: Path, cfg: dict, get_json, now: pd.Timestamp | None = None
         since = pd.Timestamp(json.loads(sp.read_text())["since"]) if sp.exists() else now - pd.Timedelta(days=int(S["backfill_days"]))
         tickers = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
         newest, token = since, None
-        for _ in range(int(S["alpaca_max_pages"])):
-            url = f"{S['alpaca_rest']}?start={since.strftime('%Y-%m-%dT%H:%M:%SZ')}&limit=50&sort=asc" + (f"&page_token={token}" if token else "")
+        for _ in range(int(S["alpaca_max_pages"])):                       # newest first: the latest articles are never the ones left behind by the page cap
+            url = f"{S['alpaca_rest']}?start={since.strftime('%Y-%m-%dT%H:%M:%SZ')}&limit=50&sort=desc" + (f"&page_token={token}" if token else "")
             js = get_json(url) or {}
             pages += 1
             for art in js.get("news", []):
@@ -505,7 +505,7 @@ def stream_alive(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> bool
     return (now - beat).total_seconds() < float(settings(cfg)["stream_dead_seconds"])
 
 
-def alpaca_stream(root: Path, cfg: dict, connect, key: str, secret: str, now_fn=None, sleep=time.sleep, max_seconds: float | None = None, stop=None) -> dict:
+def alpaca_stream(root: Path, cfg: dict, connect, key: str, secret: str, now_fn=None, sleep=time.sleep, max_seconds: float | None = None, stop=None, catchup=None) -> dict:
     """Pipe 2, push: ONE long-lived Alpaca news WebSocket (Alpaca allows one connection per key). Each pushed article is classified, dosed, linked to follower names and, when stamped,
     the timeline is refreshed (at most once per `stream_timeline_min_seconds`; a stamped headline that arrives inside the gap is picked up at the next quiet moment).
     Drops reconnect with backoff; a refused extra connection (406 / connection limit) waits longer. A heartbeat file lets the keep-alive task see the stream is up and never start a second one.
@@ -561,6 +561,15 @@ def alpaca_stream(root: Path, cfg: dict, connect, key: str, secret: str, now_fn=
                 ws.send(json.dumps({"action": "subscribe", "news": ["*"]}))
                 stats["connects"] += 1
                 backoff = float(S["stream_backoff_start"])
+                if catchup is not None:                                    # whatever was published while no stream was up (start of day, a drop, a restart) is fetched once, newest first
+                    try:
+                        c = catchup()
+                        stats["catchup_new"] = stats.get("catchup_new", 0) + int(c.get("new_headlines", 0))
+                        nn = c.get("new")
+                        if nn is not None and len(nn) and nn["stamp"].isin(["good", "bad", "mixed", "wait"]).any():
+                            pending_tl = True
+                    except Exception as e:
+                        stats["errors"].append(f"catchup {type(e).__name__}: {e}"[:200])
                 health_update(root, cfg, "alpaca", True, 0, now_fn())
                 while not done():
                     _beat(lock, now_fn(), {"state": "streaming", "connects": stats["connects"], "articles_for_us": stats["articles_for_us"]})

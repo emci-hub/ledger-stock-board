@@ -365,3 +365,13 @@ def test_stream_hours_are_weekdays_in_new_york_time():
     assert LV.stream_hours(pd.Timestamp("2026-12-15 14:00", tz="UTC"), c) is True      # Tue 09:00 ET
     assert LV.stream_hours(pd.Timestamp("2026-12-15 02:00", tz="UTC"), c) is False     # Mon 21:00 ET
     assert LV.stream_hours(pd.Timestamp("2026-12-12 16:00", tz="UTC"), c) is False     # Saturday
+
+
+def test_stream_catches_up_once_per_connection(tmp_path, monkeypatch):
+    c = _on()
+    _world(tmp_path)
+    monkeypatch.setattr(LV, "refresh_timeline", lambda root, cfg: 1)
+    got = []
+    r = LV.alpaca_stream(tmp_path, c, lambda u: _scripted([]), "k", "s", now_fn=_Clock(), sleep=lambda s: None, catchup=lambda: got.append(1) or {"new_headlines": 3},
+                         stop=(lambda n=iter(range(99)): next(n) > 5))
+    assert got == [1] and r["catchup_new"] == 3

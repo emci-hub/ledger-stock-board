@@ -1582,7 +1582,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       dedup_jaccard: 0.6            # word overlap that counts as the same story (plus the same opening text)
       alpaca_url: "wss://stream.data.alpaca.markets/v1beta1/news"   # Benzinga news stream; needs emci's free Alpaca keys in user env ALPACA_KEY_ID / ALPACA_SECRET (never in the repo)
       alpaca_rest: https://data.alpaca.markets/v1beta1/news   # REST news for the scheduled cycle (incremental from the newest article seen)
-      alpaca_max_pages: 6           # 50 articles a page: a cycle never asks for more than this many (limit is 200 calls a minute)
+      alpaca_max_pages: 12          # 50 articles a page, newest first: the one catch-up at stream start/reconnect never asks for more than this many (limit is 200 calls a minute)
       stream_hours_et: ["04:00", "20:00"]   # Amendment 16: the Alpaca push stream stays connected weekdays in this window (New York time)
       stream_dead_seconds: 120      # heartbeat older than this = no stream running; the keep-alive task starts one
       stream_idle_seconds: 20       # how long one wait for a pushed message lasts before the heartbeat is rewritten

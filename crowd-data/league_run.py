@@ -125,7 +125,14 @@ def main(argv: list[str]) -> int:
             print("Alpaca keys not set: no stream.")
             return 2
         from websockets.sync.client import connect
-        res = LV.alpaca_stream(root, cfg, lambda u: connect(u, open_timeout=15), key, sec, max_seconds=a.seconds if a.seconds != 240.0 else None)
+        import requests
+
+        def alp_get(url):
+            rr = requests.get(url, headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": sec}, timeout=30)
+            rr.raise_for_status()
+            return rr.json()
+        res = LV.alpaca_stream(root, cfg, lambda u: connect(u, open_timeout=15), key, sec, max_seconds=a.seconds if a.seconds != 240.0 else None,
+                               catchup=lambda: LV.alpaca_poll(root, cfg, alp_get, force=True, update_timeline=False))
         print(_json.dumps(res, indent=1, default=str))
         return 0
     if a.task == "alpaca-listen":

@@ -22,8 +22,9 @@ def record(root: Path, cfg: dict, table: pd.DataFrame, now: pd.Timestamp | None 
     """Predict the newest feature row of every name with every engine and APPEND it (never edits an old row)."""
     now = pd.Timestamp.now(tz="UTC") if now is None else now
     if before_bell is None:
-        et = now.tz_convert(cfg["league"]["anchor"]["morning"]["market_tz"])
-        before_bell = bool(et.strftime("%H:%M") < cfg["league"]["anchor"]["morning"]["bell_open"] and et.weekday() < 5)
+        A = cfg["league"]["anchor"]
+        et = now.tz_convert(A["market_tz"])
+        before_bell = bool(et.strftime("%H:%M") < A["bell_open"] and et.weekday() < 5)
     g = LG.live_size(table, cfg)
     if g.empty:
         return g

@@ -58,3 +58,11 @@ def test_too_few_graded_guesses_gives_no_verdict(tmp_path):
     t3.loc[t3["date"] == t3["date"].max(), "y"] = 1.0
     r = GS.run(tmp_path, c, t3, "grade")
     assert "too few" in r["board"]["verdict"]
+
+
+def test_before_bell_is_worked_out_from_the_clock_when_not_given(tmp_path):
+    c = _c()
+    t = _table()
+    pre = GS.record(tmp_path, c, t, pd.Timestamp("2026-12-15 13:00", tz="UTC"))       # 08:00 ET, a Tuesday
+    post = GS.record(tmp_path, c, t, pd.Timestamp("2026-12-15 15:00", tz="UTC"))      # 10:00 ET, after the bell
+    assert pre["before_bell"].all() and not post["before_bell"].any()

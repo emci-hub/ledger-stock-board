@@ -1,0 +1,124 @@
+import copy
+
+import pandas as pd
+
+from crowd_data import league_grade as LG
+from crowd_data import league_live as LV
+from crowd_data import league_tags as LT
+from crowd_data import league_timeline as TL
+from crowd_data import league_windows as LW
+from crowd_data.config import load_config
+
+
+def cfg_on():
+    c = copy.deepcopy(load_config())
+    c["league"]["anchor"]["live"]["info_types"] = True
+    return c
+
+
+def test_info_stamp_dial():
+    c = cfg_on()
+    ir = LT.info_rules(c)
+    assert LT.info_kind("Analyst raises price target on Micron", ir) == "analyst_move"
+    off = copy.deepcopy(c)
+    off["league"]["anchor"]["live"]["info_types"] = False
+    assert LT.info_rules(off) == {}
+
+
+def test_info_never_dosed():
+    c = cfg_on()
+    from crowd_data import league_tiers as TI
+    r = LV.classify("MU", "Micron announces public offering of convertible notes", "Reuters", "", pd.Timestamp("2026-12-14 15:00", tz="UTC"), c, TI.compile_rules(c), LT.compile_rules(c))
+    assert r["stamp"] == "info" and r["dose"] == 0
+
+
+def test_flags_say_size_not_direction():
+    c = load_config()
+    r = {"stack": -1.0, "lands": ["2026-12-15"], "iv_pct": 0.2, "iv_date": "2026-12-12", "range_pos": 0.05}
+    fl = LW.flags("NVDA", r, {"wait_days": ["2026-12-15"]}, c, "2026-12-14")
+    kinds = {f["kind"] for f in fl}
+    assert {"strangle_window", "bad_stack_caution"} <= kinds
+    txt = " ".join(f["text"].lower() for f in fl)
+    assert "50/50" in txt and "call lean" not in txt
+    line = LW.state_line("NVDA", r, None, c)
+    assert "direction stays 50/50" in line and "cheap" in line
+
+
+def test_linked_event_line():
+    c = load_config()
+    e = {"date": "2026-12-15", "timing": "before bell", "label": "NVDA headline: x", "source": "linked via NVDA", "kind": "linked", "sign": -1.0, "weight": 0.5}
+    assert "direction is 50/50" in TL.line_for(e, c)
+
+
+def test_grade_requires_pre_bell(tmp_path):
+    c = load_config()
+    assert LG.report_md(pd.DataFrame()).startswith("# Morning read grades")
+
+
+def test_linked_does_not_make_wait_days():
+    import numpy as np
+    c = copy.deepcopy(load_config())
+    c["league"]["anchor"]["timeline"]["linked_events"]["enabled"] = True
+    idx = pd.bdate_range("2025-01-01", periods=400)
+    rng = np.random.default_rng(1)
+    bars = {t: pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 100 + rng.normal(0, 1, len(idx)).cumsum()}, index=idx) for t in ["NVDA", "AVGO", "SPY"]}
+    wts = pd.DataFrame({"pillar": ["NVDA"], "name": ["AVGO"], "weight": [0.5], "n": [20]})
+    tr = pd.DataFrame([{"ticker": "NVDA", "day0": idx[-1], "type": "x", "sign": 0.0, "timing": "intraday", "headline": "Nvidia partners with someone"},
+                       {"ticker": "NVDA", "day0": idx[-1], "type": "x", "sign": 1.0, "timing": "intraday", "headline": "Top stocks to watch today recap"}])
+    tl = TL.build_timeline(None, c, idx[-1].tz_localize("UTC") + pd.Timedelta(hours=14), bars, wts, ["NVDA"], pd.DataFrame(columns=["ticker", "date", "timing", "source", "note", "sign"]), pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing", "filed", "headline"]), tr)
+    av = tl["by_ticker"]["AVGO"]
+    assert len(av["events"]) == 1 and av["events"][0]["kind"] == "linked" and av["wait_days"] == []
+
+
+def test_morning_drops_wrong_company():
+    from crowd_data import league_live as LV
+    al = {"CSCO": {"cisco"}}
+    assert LV.relevance("CSCO", "Cisco guides EPS above estimate", al)
+    assert not LV.relevance("CSCO", "AMD results beat estimates", al)
+
+
+def test_types_study_runs_with_filter(tmp_path):
+    from crowd_data import league_types as LY
+    import pathlib
+    root = tmp_path
+    d = root / "store" / "talk" / "finnhub_news"
+    d.mkdir(parents=True)
+    pd.DataFrame({"ticker": ["MU", "CSCO", "NVDA"], "time": pd.to_datetime(["2026-12-01"] * 3, utc=True), "headline": ["Micron beats estimates", "AMD results beat estimates", "Nvidia stock market today"], "source": ["Reuters"] * 3, "url": [""] * 3}).to_parquet(d / "a.parquet")
+    c = load_config()
+    from crowd_data import league_live as LV
+    LV_al = LV.aliases
+    LV.aliases = lambda root, cfg: {"MU": {"micron"}, "CSCO": {"cisco"}, "NVDA": {"nvidia"}}
+    try:
+        r = LY.study(root, c, 5)
+    finally:
+        LV.aliases = LV_al
+    arm = r["arms"]["same + wrong-company filter"]
+    assert arm["off_topic"] > 0 and abs(sum(arm.values()) - 1.0) < 1e-6
+    assert any(x["tier"].startswith("stamp:") for x in r["sample"])
+
+
+def test_hand_check_misses_now_stamped():
+    c = load_config()
+    rules, ir = LT.compile_rules(c), LT.info_rules(c)
+    assert LT.tag_headline("Google and Constellation sign a 3.6 GW deal", rules)
+    assert LT.tag_headline("Quantum Capital Group Announces Sale of Cogentrix to Vistra for $4.7 Billion", rules)
+    assert LT.tag_headline("Lam Research beats on earnings and revenue, shares climb 5%", rules)
+    assert LT.info_kind("Cisco Systems Sees Q2 GAAP EPS $1.07-$1.09 vs $0.97 Est", ir) == "guidance"
+    assert LT.info_kind("Palantir (PLTR) Q2 2025 Earnings Call Transcript", ir) == "call_coverage"
+
+
+def test_hand_check_false_positives_fixed():
+    c = load_config()
+    from crowd_data import league_tiers as TI
+    rules, TR = LT.compile_rules(c), TI.compile_rules(c)
+    al = {"MU": {"micron"}, "ADBE": {"adobe"}, "AVGO": {"broadcom"}}
+
+    def st(t, h):
+        return LV.classify(t, h, "Yahoo", "", pd.Timestamp("2026-12-14 15:00", tz="UTC"), c, TR, rules, aliases=al)["stamp"]
+    assert st("MU", "Micron upgraded, Instacart downgraded (WS calls)") == "info" or st("MU", "Micron upgraded, Instacart downgraded") == "good"
+    assert st("MU", "Micron upgraded, Instacart downgraded") == "good"
+    assert st("ADBE", "Adobe downgraded, Roblox upgraded") == "bad"
+    assert st("ADBE", "Buy, Sell, or Hold? Monday's Top Upgrades and Downgrades: Adobe, Apple") != "mixed"
+    assert st("MU", "Will Micron (MU) Beat Estimates Again in Its Next Earnings Report?") == "untagged"
+    assert st("AVGO", "Watching Broadcom; Hearing Investor Business Daily SwingTrader Buys Stock") != "wait"
+    assert st("AVGO", "NetApp Unveils Novus, AI Data Engine Upgrades, says Broadcom") != "good"

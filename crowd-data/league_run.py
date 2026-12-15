@@ -1,0 +1,251 @@
+"""Run the league table on the PC (measurement only). Needs league.enabled true in config.local.yaml.
+    python crowd-data\\league_run.py --task direction|size|trust|checks|judge|all [--table path\\to\\day_cells_table.parquet]
+direction = question 1 (up or down), size = question 2 (big or quiet), trust = question 3 (when is our lean right).
+checks = size stability + timing vs name-picking, judge = strangle replay on real bid/ask (both read the saved size predictions, no refits); trust reads the saved direction predictions; `--from-saved` re-scores them without refitting (direction only) (<data_root>/league/league_preds.parquet); `all` runs direction first and hands them over.
+Writes league_report.md (direction) or league_report_<task>.md, plus the predictions parquet, under <data_root>/league/ and prints the report."""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import pandas as pd  # noqa: E402
+
+from crowd_data import league as LG  # noqa: E402
+from crowd_data import league_judge as JG  # noqa: E402
+from crowd_data.clean_options import read_options  # noqa: E402
+from crowd_data.config import data_root, load_config  # noqa: E402
+
+
+def _save(res: dict, out: Path, task: str) -> None:
+    pred_name = "league_preds.parquet" if task == "direction" else f"league_{task}_preds.parquet"
+    rep_name = "league_report.md" if task == "direction" else f"league_report_{task}.md"
+    res["preds"].to_parquet(out / pred_name, index=False)
+    md = LG.report_md(res)
+    (out / rep_name).write_text(md, encoding="utf-8")
+    print(md)
+    print()
+
+
+def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out: Path) -> int:
+    f = out / "league_size_preds.parquet"
+    if not f.exists():
+        print(f"{task} needs the saved size predictions at {f}: run --task size first")
+        return 4
+    try:
+        LG._gate(cfg["league"], True)
+        sp = pd.read_parquet(f)
+        if task == "checks":
+            md = LG.report_checks(LG.stability(sp, cfg), LG.within_ticker(sp, cfg))
+            (out / "league_report_checks.md").write_text(md, encoding="utf-8")
+        elif task == "judge-diagnose":
+            tf = out / "league_judge_trades.parquet"
+            if not tf.exists():
+                print(f"no saved judge trades at {tf}: run --task judge first")
+                return 4
+            years = sorted({int(y) for y in pd.to_datetime(sp["date"]).dt.year.unique()} | {int(y) + 1 for y in pd.to_datetime(sp["date"]).dt.year.unique()})
+            store = root / "store"
+            tdf = pd.read_parquet(tf)
+            sessions = pd.to_datetime(table["date"]).unique()
+            md = JG.diagnose_md(JG.diagnose(tdf, lambda t: read_options(store, t, cfg, years=years), sessions, cfg))
+            (out / "league_report_judge_diagnosis.md").write_text(md, encoding="utf-8")
+        else:
+            years = sorted({int(y) for y in pd.to_datetime(sp["date"]).dt.year.unique()} | {int(y) + 1 for y in pd.to_datetime(sp["date"]).dt.year.unique()})
+            store = root / "store"
+            res = JG.run_judge(sp, table, cfg, lambda t: read_options(store, t, cfg, years=years), require_enabled=True)
+            res["trades"].to_parquet(out / "league_judge_trades.parquet", index=False)
+            md = JG.report_md(res)
+            (out / "league_report_judge.md").write_text(md, encoding="utf-8")
+    except PermissionError as e:
+        print(e)
+        return 3
+    print(md)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "live-health", "types-mine", "grade"], default="all")
+    ap.add_argument("--table")
+    ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
+    ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
+    ap.add_argument("--headline")
+    ap.add_argument("--ticker")
+    ap.add_argument("--source", default="")
+    ap.add_argument("--time", dest="when")
+    ap.add_argument("--from-saved", action="store_true", help="direction or size: re-score the saved predictions (no refits), e.g. to add calibration, the sniper check or the context-only layout")
+    a = ap.parse_args(argv)
+    cfg = load_config()
+    root = data_root(cfg)
+    src = Path(a.table) if a.table else root / cfg["paper_desk"]["day"]["table_file"]
+    if not src.exists():
+        print(f"no table at {src}: run driver_lab.py event-objects first (writes it)")
+        return 2
+    out = root / cfg["league"]["out_dir"]
+    out.mkdir(parents=True, exist_ok=True)
+    table = pd.read_parquet(src)
+    from crowd_data import league_join as LJ
+    table = LJ.with_columns(table, cfg, root)
+    if a.task == "join-check":
+        from crowd_data import league_join as LJ, paper_models as PM
+        cfgj = {**cfg, "league": {**cfg["league"], "anchor": {**cfg["league"]["anchor"], "join_columns": {**cfg["league"]["anchor"]["join_columns"], "enabled": True}}}}
+        base = pd.read_parquet(src)
+        j = LJ.with_columns(base, cfgj, root)
+        feats = PM.feature_columns(j, cfg["paper_desk"]["models"])
+        res = LJ.check(base, j, feats, cfg)
+        print(res)
+        return 0
+    if a.task == "tiers":
+        from crowd_data import league_tiers as LTI
+        print(LTI.run(root, cfg))
+        return 0
+    if a.task == "sec-poll":
+        import json as _json
+        import driver_lab as DL
+        from crowd_data import league_live as LV
+        from crowd_data.sources import sec_filings
+        get_json, _ = sec_filings.http_pair(cfg)
+        audit = _json.loads((root / cfg["driver_lab"]["universe"]["audit_report"]).read_text())["tickers"]
+        have = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
+        ciks = {t: v["cik"] for t, v in audit.items() if v.get("cik") and t in have}
+        print(LV.report_md(LV.sec_poll(root, cfg, get_json, ciks, force=a.force)))
+        return 0
+    if a.task == "alpaca-listen":
+        import os
+        from crowd_data import league_live as LV
+        S = cfg["league"]["anchor"]["live"]
+        key, sec = os.environ.get(S["alpaca_key_env"], ""), os.environ.get(S["alpaca_secret_env"], "")
+        if not key or not sec:
+            print(f"Alpaca keys not set ({S['alpaca_key_env']}, {S['alpaca_secret_env']}): the Alpaca pipe is unavailable, nothing connected.")
+            return 2
+        from websockets.sync.client import connect
+        print(LV.report_md(LV.alpaca_listen(root, cfg, lambda u: connect(u, open_timeout=15), key, sec, a.seconds, force=a.force)))
+        return 0
+    if a.task == "live-health":
+        import json as _json
+        from crowd_data import league_live as LV
+        print(_json.dumps(LV.health(root, cfg), indent=1, default=str))
+        return 0
+    if a.task == "live-poll":
+        import driver_lab as DL
+        from crowd_data import league_live as LV, talk_sources as TS
+        get, F = DL._finnhub_get(cfg)
+        res = LV.poll(root, cfg, get, TS.Limiter(F["per_minute"]), force=a.force)
+        print(LV.report_md(res))
+        return 0
+    if a.task == "types-mine":
+        from crowd_data import league_types as LY
+        print(LY.run(root, cfg))
+        return 0
+    if a.task == "grade":
+        from crowd_data import league_grade as LG
+        g = LG.grade(root, cfg)
+        md = LG.report_md(g)
+        (out / "grades_report.md").write_text(md, encoding="utf-8")
+        print(md)
+        return 0
+    if a.task == "sample":
+        from crowd_data import league_tiers as LTI
+        print(LTI.sample_md(LTI.sample(root, cfg, a.ticker, a.headline, a.source, a.when)))
+        return 0
+    if a.task == "sources":
+        from crowd_data import league_tiers as LTI
+        print(LTI.run_source(root, cfg))
+        return 0
+    if a.task == "knob":
+        from crowd_data import league_tiers as LTI
+        print(LTI.run_knob(root, cfg))
+        return 0
+    if a.task == "fixture":
+        from crowd_data import league_fixture as LF
+        print(LF.run(root, cfg))
+        return 0
+    if a.task == "calendar":
+        from crowd_data import league_calendar as LC
+        return LC.cli(root, cfg)
+    if a.task == "morning":
+        from crowd_data import league_morning as LM
+        md = LM.cli(root, cfg)
+        print(md)
+        return 0
+    if a.task == "prop":
+        from crowd_data import league_prop as LP
+        res = LP.run(root, cfg)
+        res["weights"].to_parquet(out / "pillar_weights.parquet", index=False)
+        md = LP.report_md(res)
+        (out / "league_report_prop.md").write_text(md, encoding="utf-8")
+        print(md)
+        return 0
+    if a.task == "audit":
+        from crowd_data import league_audit as LU
+        md = LU.report_md(LU.run(root, cfg))
+        (out / "league_report_audit.md").write_text(md, encoding="utf-8")
+        print(md)
+        return 0
+    if a.task == "tags":
+        from crowd_data import league_tags as LT
+        res = LT.run(root, cfg)
+        res["columns"].to_parquet(out / "anchor_columns.parquet", index=False)
+        res["tags"].to_parquet(out / "anchor_tags.parquet", index=False)
+        md = LT.report_md(res)
+        (out / "league_report_tags.md").write_text(md, encoding="utf-8")
+        print(md)
+        return 0
+    if a.task == "anchor":
+        from crowd_data import league_anchor as LA
+        res = LA.run(root, cfg)
+        md = LA.report_md(res)
+        (out / "league_report_anchor.md").write_text(md, encoding="utf-8")
+        print(md)
+        return 0
+    if a.task in ("checks", "judge", "judge-diagnose"):
+        return _checks_or_judge(a.task, table, cfg, root, out)
+    tasks = ["direction", "size", "trust"] if a.task == "all" else [a.task]
+    dir_preds = None
+    try:
+        for t in tasks:
+            if t == "direction" and a.from_saved:
+                f = out / "league_preds.parquet"
+                if not f.exists():
+                    print(f"no saved direction predictions at {f}")
+                    return 4
+                LG._gate(cfg["league"], True)
+                dir_preds = pd.read_parquet(f)
+                res = LG.score(dir_preds, cfg)
+                res.update({"task": "direction", "n_rows": int(len(dir_preds)), "preds": dir_preds, "tickers": int(dir_preds["ticker"].nunique()),
+                            "window": [str(dir_preds["date"].min())[:10], str(dir_preds["date"].max())[:10]]})
+                res["overlap"] = LG.overlap(dir_preds, [e for e in cfg["league"]["engines"] if e != "base_rate"], cfg["paper_desk"]["trader"]["p_call"], cfg["paper_desk"]["trader"]["p_put"])
+            elif t == "direction":
+                res = LG.run(table, cfg, require_enabled=True)
+                dir_preds = res["preds"]
+            elif t == "size" and a.from_saved:
+                f = out / "league_size_preds.parquet"
+                if not f.exists():
+                    print(f"no saved size predictions at {f}")
+                    return 4
+                LG._gate(cfg["league"], True)
+                sp = pd.read_parquet(f)
+                res = LG.score(sp, cfg, kind="size")
+                res.update({"task": "size", "n_rows": int(len(sp)), "preds": sp, "tickers": int(sp["ticker"].nunique()), "big_share": float(sp["big"].mean()),
+                            "context_engines": list(cfg["league"]["size"].get("context_engines", [])), "window": [str(sp["date"].min())[:10], str(sp["date"].max())[:10]]})
+            elif t == "size":
+                res = LG.run_size(table, cfg, require_enabled=True)
+            else:
+                if dir_preds is None:
+                    f = out / "league_preds.parquet"
+                    if not f.exists():
+                        print(f"trust needs the saved direction predictions at {f}: run --task direction first")
+                        return 4
+                    dir_preds = pd.read_parquet(f)
+                res = LG.run_trust(table, dir_preds, cfg, require_enabled=True)
+            _save(res, out, t)
+    except PermissionError as e:
+        print(e)
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

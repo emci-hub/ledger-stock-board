@@ -1348,6 +1348,7 @@ paper_desk:
     max_spread_pct: 40               # (ask - bid) / mid
     max_iv: 4.0                      # decimal; far strikes on Yahoo show ~5.0 = junk
     weekdays_only: true
+    market_window_et: {start: "10:00", end: "15:45"}   # New York clock; a snapshot outside it is skipped, never logged (pre-open bids are mostly zero)
 
   # Factor register (C2). Every factor is LINKED (feeds the unified model) or PARKED with a verified search date and reason.
   # A parked factor never blocks the unified model (Constitution rule 2). Searches 2026-12-13; re-check when emci asks.
@@ -1428,7 +1429,226 @@ paper_desk:
     expected_move_column: cone_p50_d5       # counted expected 5-day move in percent; missing = NO TRADE
     max_cells_age_days: 4                   # the newest cells row may be this many calendar days old (weekend + a holiday); older = stale = nothing trades
   schedule:                        # when the daily paper desk task runs (emci yes 2026-12-13). Local PC time (Calgary).
-    at: "8:15AM"                   # weekdays. Why: 10:15 ET = Yahoo's 15-minute delayed OPRA quotes are from ~10:00 ET, 30 min after the open, so the
-                                   # opening spreads have settled and overnight open-interest is in. Decisions use the PREVIOUS evening's cells (filings, closes
-                                   # all known by then), entry quotes come from this morning: no peeking at anything that happened after the decision.
+    at: "12:30PM"                  # weekdays, PC clock. emci 2026-12-14: moved from 8:15 AM. The 8:15 run fired at 14:15 UTC (9:15 ET, before the open): 120,777 of 174,932
+                                   # rows had a zero bid and 42 of 109 tickers kept nothing. 12:30 on this PC is 13:30-14:30 ET in any season (PC clock looks UTC-6): mid-session, Yahoo's
+                                   # 15-minute delay is long past. snapshot_chain.py also refuses to run outside market_window_et. Decisions use the PREVIOUS evening's cells, entry
+                                   # quotes come from this session: no peeking at anything that happened after the decision.
     task_name: "Crowd Signal paper desk"
+
+league:                            # step 1 of linking the engines (emci 2026-12-14): walk-forward league table. MEASUREMENT ONLY, changes no live number.
+  enabled: true                    # ON (emci 2026-12-14: no off-switches). Measurement only; still paper, no trade call
+  label: y                         # forward 5-session abnormal move from the day-cell table
+  horizon: 5                       # sessions y looks ahead; a row is trainable for session d only if its date <= d minus this many sessions
+  start: "2026-01-02"              # first test session (this year); end = newest row with a known y
+  refit_every: 5                   # sessions between refits (the training window expands each time)
+  min_train_rows: 500              # fewer than this and an engine falls back to the base rate that session
+  min_cell_n: 30                   # counted engine: a past-case cell needs this many closed cases, else it abstains
+  min_n: 30                        # fewer scored rows than this = UNDECIDED
+  alpha: 0.05                      # family-wise; divided by the number of engines compared (Bonferroni)
+  bootstrap: {reps: 2000, seed: 20261214}   # weekly-block bootstrap, same resample for every engine
+  engines: [base_rate, ridge, boost, counted]   # ridge and boost reuse the paper_desk.models specs of the same kind
+  out_dir: league                  # under data_root; predictions parquet + league_report.md
+  alpha_families: 2                # Amendment 1: SIZE and TRUST tables split alpha again (direction table already ran at alpha / engines)
+  size:                            # Amendment 1 (frozen 2026-12-14 before any size result)
+    quantile: 0.75                 # big = |y| above this quantile of the TRAINING rows' |y|
+    top_frac: 0.10                 # share of top scores checked for hit share vs the base share
+    vol_column: recent_move_x      # the table's plain volatility-persistence column (baseline engine recent_vol)
+    iv_columns: [iv_pct, iv_missing]   # the table's IV percentile (baseline engine iv_pct); dumb_vol = recent vol + IV percentile together
+    bench: dumb_vol                # Amendment 2: the dumb volatility baseline an engine must beat to 'add' anything (emci 2026-12-14)
+    engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
+    context_engines: [counted]     # Amendment 3 (emci 2026-12-14): demoted to explainer/context, shown but not ranked or carried
+  trust:                           # Amendment 1: meta-label, when is our own lean right
+    lean: ridge                    # direction engine whose lean is judged (its out-of-sample predictions only)
+    min_meta_rows: 500             # earlier out-of-sample leans needed before the meta model speaks
+    top_frac: 0.5                  # top share by trust whose hit rate is compared with the overall hit rate
+  stability:                       # JUDGE-PREREG check 1
+    min_month_rows: 200
+    min_month_share: 0.66          # boost must beat dumb_vol in this share of the months that have enough rows
+  judge:                           # JUDGE-PREREG check 3: strangle / NO TRADE only, real bid/ask, frozen before any result
+    engine: boost                  # carried engine
+    control: dumb_vol              # permanent control
+    top_frac: 0.10                 # daily cross-section share selected
+    iv_cap: 0.5                    # variant boost_top_iv_cheap: ticker IV percentile at or below this
+    variants: [boost_top]          # Amendment 4: the IV-cheap variant is dropped (24 trades in the first run: too thin); the flag column stays for reference
+    carry_sessions: 5              # Amendment 4: a missing exit bid is carried forward from the last real quote up to this many sessions before the exit day
+    min_ticker_coverage: 0.5       # Amendment 4: judge universe = tickers whose ENTRY chain is priceable on at least this share of sessions
+    min_coverage: 0.5              # Amendment 4: NOT ANSWERED if fewer than this share of selected strangles have a real or carried bid on both legs
+    options_dir: options           # under <data_root>/store
+    diagnose_carry_sessions: 5     # step 4 diagnosis only: how far back a last real bid counts as 'carry-forward available' (the amendment freezes its own rule)
+  anchor:                         # anchor-day direction + headline-type study (ANCHOR-PREREG.md, frozen 2026-12-14). Measurement only.
+    primary_start: "2026-01-01"
+    race_start: "2022-11-30"
+    default_grade: 5
+    min_n: 30
+    min_n_type: 10
+    alpha: 0.05
+    targets: 4
+    stack_window: 3
+    big_x: 2.0
+    tiers_bad: [confirmed, watch]
+    tiers_good: [good]
+    # ---- keyword tagging of stored Finnhub headlines (ANCHOR-PREREG Amendment 1, frozen 2026-12-14 before any count). No AI, $0. ----
+    keywords:                       # type: {sign: +1 good / -1 bad / 0 binary (scheduled, direction unknown), patterns (regex, lower case)}
+      downgrade:       {sign: -1, patterns: ["downgrad", "cuts? .{0,20}(price )?target", "lowers? .{0,20}(price )?target"]}
+      upgrade:         {sign: 1,  patterns: ["upgrad", "raises? .{0,20}(price )?target"]}
+      hearing:         {sign: 0,  patterns: ["hearing", "testif", "to testify"]}
+      senators:        {sign: -1, patterns: ["senator", "lawmakers? (demand|urge|call|press)", "(sen\\.?|senator) (elizabeth )?warren", "elizabeth warren", "warren (letter|demand|urge|ask|press|slam|call|wrote|write)"]}
+      demand_letter:   {sign: -1, patterns: ["demand letter", "letter to .{0,40}(ceo|nvidia|microsoft|amd|oracle)", "demands? (answers|that)"]}
+      lockup:          {sign: -1, patterns: ["lock-?up"]}
+      earnings_tonight: {sign: 0, patterns: ["earnings (tonight|today|tomorrow|this week|preview|on)", "to report (earnings|results)", "ahead of (its )?earnings", "earnings (due|set for)"]}
+      investigation:   {sign: -1, patterns: ["investigat", "\\bprobe", "subpoena", "antitrust", "sec (charges|inquiry)"]}
+      guidance_cut:    {sign: -1, patterns: ["(cuts?|lowers?|slashes|reduces?) .{0,20}(guidance|outlook|forecast)", "guidance cut"]}
+      guidance_raise:  {sign: 1,  patterns: ["(raises?|boosts?|lifts?) .{0,20}(guidance|outlook|forecast)"]}
+    market_tz: America/New_York
+    bell_open: "09:30"
+    bell_close: "16:00"
+    news_tag_dose: 0.5              # grade-equivalent for a keyword tag (reader grades 1-10 are /10; a tag has no grade)
+    stack_cap: 1.5                  # saturation: stacked dose = cap * tanh(sum / cap), same cap as graph.spill
+    spill_weight_default: 0.3       # display-scale prior; the direction test reads only the SIGN, never the size
+    spill_edge_status: [verified, reported]   # sourced edges feed spill_dose; unverified edges feed spill_dose_hyp only (labelled hypothesis)
+    near_sessions: 1
+    range_window: 252
+    selectivity:                    # Amendment 2 (frozen 2026-12-14 after the first tag run)
+      min_lift: 1.5
+      bootstrap_reps: 2000
+      alpha_rows: 8                 # pooled row + 7 signed types
+    pillars:                        # structure audit Q7/Q8 (emci 2026-12-14). Candidates named by emci; the ranking is measured, the list is not trusted.
+      named: [NVDA, ORCL, META, TSLA, MSFT, AVGO, ANT]
+      start: "2022-11-30"
+      big_x: 2.0                    # a pillar big day = |abnormal move| >= 2x its own normal (same rule as graph.move_days)
+      min_days: 8                   # a pillar-to-name weight needs 8+ big days
+      top_k: 7
+      drag_top: 5
+      manual_anchors:               # dated forward anchors typed by hand until a free earnings calendar is stored (labelled manual, never a stored fact)
+        - {ticker: ORCL, date: "2026-12-14", timing: after bell, sign: 0, note: "earnings tonight (emci 2026-12-14)"}
+      tonight_names: [ORCL, NVDA, AVGO, MRVL, MSFT]
+      adjust: peer_beta_quiet       # Amendment 6 (primary): beta to layer peers estimated on days the pillar was quiet; old equal-weight kept as capture_peer_equal
+      quiet_x: 1.0                  # 'quiet' = pillar |move| < 1x its normal
+      min_peers: 3                  # Amendment 4: layer peers needed for the leave-one-out adjustment, else SMH fallback (flagged)
+      roles: {hub_min_names: 20, cluster_min_names: 5}   # Amendment 4: rule-based roles from measured reach
+    join_columns:                   # Amendment 5: dial. OFF = league heads read the day-cell table as before
+      enabled: false
+      exclude: [close_loc_proxy, spill_dose_hyp, spill_binary_n_hyp]
+      from: "2022-11-30"
+    calendar:                       # permanent forward earnings source (Finnhub free /calendar/earnings), key in env FINNHUB_API_KEY; no key = no pull
+      days_ahead: 21
+      store: store/calendar/finnhub_earnings.parquet
+    morning:                        # plain-English board read before the bell, logged (no trade call)
+      out_dir: league/morning
+      range_extreme: 0.1            # flag a name within 10% of the bottom/top of its 252-session range
+      range_extreme_show: 8         # list at most this many extremes by name; the rest are counted in one summary line
+      look_back_hours: 24           # headlines newer than this count as today's
+    timeline:                       # Amendment 7 (frozen 2026-12-14): per-stock event timeline + two-door scenarios + stacked range. Descriptive, no AI, never picks a door.
+      min_n: 30                     # headline-type history needs this many cases before its average is more than context
+      min_n_doors: 8                # a stock's own earnings-day history needs this many reports
+      earnings_lookback: 12
+      window_sessions: 5
+      lean_threshold: 0.6           # Amendment 8: a lean is stated only when >= 60% of past cases sit on one side; both doors are always shown
+      door_shrink: {apply: true, k: 0.0}   # dial: stated door chance = 0.5 + k * (counted share - 0.5). k comes from the earnings-day calibration report (fit on the first 60%, checked on the last 40%)
+      linked_events: {enabled: true, skip_info_kinds: [market_recap, analyst_move]}   # DIAL (off, Amendment 14): a pillar's own headline also lands on each linked name's timeline as a size flag (direction 50/50, no sign carried)
+      stack_factor: 0.56            # same-direction stacking is sub-additive (step 0 measured ratio)
+      max_binary_in_stack: 4
+      bottom_third: 0.3333
+      show_names: 25
+      manual_events:                # typed from emci's desk notes 2026-12-14 (manual, NOT source-verified; they carry no weight)
+        - {tickers: [NVDA], date: "2026-12-14", timing: intraday, sign: -1, type: senators, label: "Warren letter on export-license revocation", scope: own}
+        - {tickers: [NVDA], date: "2026-12-15", timing: unknown, sign: -1, type: lockup, label: "Anthropic lock-up expiry (via the ANT investor link)", scope: linked}
+        - {tickers: [NVDA], date: "2026-12-17", timing: unknown, sign: 0, type: hearing, label: "Lutnick hearing Thursday", scope: own}
+    fixture:                        # Amendment 9 (frozen 2026-12-14). Manual event from emci's desk notes, not source-verified.
+      ticker: NVDA
+      asof: "2026-12-09"
+      event: {date: "2026-12-10", timing: intraday, type: hearing, label: "Jensen Huang House Intelligence Committee appearance"}
+      freeze_cutoff_et: "16:00"
+      reliability_buckets: [0.0, 0.4, 0.5, 0.6, 0.7, 1.0]
+      min_n_backtest: 30
+    live:                           # Amendment 13 (emci 2026-12-14 "go, dial off until I check"): live news poll, deal/results types, one dose per headline
+      enabled: true                 # ON (emci 2026-12-14: no off-switches, graded live): the poll runs when the scheduled task asks
+      extra_types: true             # ON: adds `keywords_extra` (contract wins, acquisitions, results beat/miss) to the keyword types
+      cap_one_dose: true            # ON: a headline carries one dose (same-sign types keep one; opposite signs = mixed, no dose)
+      timeline_update: true         # refresh the morning read / timeline file in the same poll cycle when new headlines arrived
+      poll_minutes: 5               # how often the scheduled task asks (the task, not this poll, owns the cadence)
+      hours_et: ["09:25", "16:30"]  # weekdays only, New York time
+      lock_minutes: 10              # a poll still running blocks the next one for this long
+      backfill_days: 2              # first ask for a ticker with no stored headlines
+      info_types: true              # ON: unsigned material headlines (analyst moves, offerings, exec changes, recaps...) get the stamp `info` instead of `untagged`; no dose, no wait flag
+      relevance: true               # ON: a headline that never names the company (or its ticker) gets no dose and the stamp off_topic (Finnhub tags articles to every company they mention)
+      alias_min_chars: 4            # an auto name word shorter than this is not used alone (explicit aliases below cover those)
+      word_tickers: [ON, AI, BE, NOW, NET, APP, IT, ALL, ARE, FOR, CAN, SO, LOW, WELL, FLEX, PATH, GEN, CORE, ONE, TRUE, NEXT, OPEN, ARM, FIVE, CAR, KEY, FAST, BIG, TECH, AMP]   # tickers that are ordinary English words
+      aliases: {GEV: ["ge vernova"], MKSI: ["mks"], FN: [fabrinet], PWR: ["quanta services", quanta], CLS: [celestica], ICHR: [ichor], NRG: ["nrg energy"], ETN: [eaton], ANET: [arista], HPE: ["hewlett packard", hpe], DDOG: [datadog], PATH: [uipath], LITE: [lumentum], COHR: [coherent], CIEN: [ciena], CRWV: [coreweave], NBIS: [nebius], APLD: ["applied digital"], OKLO: [oklo], CRDO: [credo], ALAB: ["astera labs"], DOCN: [digitalocean], SNOW: [snowflake], MDB: [mongodb], KLAC: ["kla"], LRCX: ["lam research"], AMAT: ["applied materials"], MRVL: [marvell], MPWR: ["monolithic power"], STX: [seagate], WDC: ["western digital"], SNDK: [sandisk], VRT: [vertiv], VST: [vistra], CEG: [constellation], DELL: [dell], SMCI: ["super micro"], INTC: [intel], QCOM: [qualcomm], TXN: ["texas instruments"], NXPI: [nxp], TER: [teradyne], ADBE: [adobe], CRM: [salesforce], ON: ["on semiconductor", onsemi], NOW: [servicenow], NET: [cloudflare], APP: [applovin], BE: ["bloom energy"], AI: ["c3.ai", "c3 ai"], GOOGL: [google, alphabet], GOOG: [google, alphabet], META: [meta, facebook, instagram], AMD: [amd, advanced micro], AVGO: [broadcom], TSM: [tsmc, taiwan semiconductor], MU: [micron], MSFT: [microsoft, azure], AMZN: [amazon, aws], ORCL: [oracle], NVDA: [nvidia], TSLA: [tesla]}
+      rest_per_cycle: 25            # priority names every cycle + this many of the rest in rotation (0 = every name every cycle). About 40 calls = 80 s at 30 a minute
+      pipes: [finnhub, alpaca, sec]  # pipes whose health is shown (a silent one is flagged STALE; the others keep running)
+      stale_minutes: 20             # no successful check for this long during market hours = STALE
+      dedup_hours: 24               # the same story from another pipe inside this window is ONE story (one dose); later copies only add to also_seen_by
+      dedup_jaccard: 0.6            # word overlap that counts as the same story (plus the same opening text)
+      alpaca_url: "wss://stream.data.alpaca.markets/v1beta1/news"   # Benzinga news stream; needs emci's free Alpaca keys in user env ALPACA_KEY_ID / ALPACA_SECRET (never in the repo)
+      alpaca_key_env: ALPACA_KEY_ID
+      alpaca_secret_env: ALPACA_SECRET
+      sec_forms: ["8-K", "10-K", "10-Q", "NT 10-K", "NT 10-Q", "SC 13D", "SC 13G"]   # filings that become paper-tier records
+      sec_item_types:               # 8-K item code -> type. Sign 0 = existence is known, direction unknown until the filing text is read (the daily reader does that) = WAIT
+        "2.02": {type: sec_results, sign: 0}
+        "5.02": {type: sec_leader_change, sign: 0}
+        "1.01": {type: sec_agreement, sign: 0}
+        "2.01": {type: sec_deal_completed, sign: 0}
+        "1.05": {type: sec_cyber_incident, sign: -1}
+        "4.02": {type: sec_nonreliance, sign: -1}
+        "3.01": {type: sec_listing_notice, sign: -1}
+        "1.03": {type: sec_bankruptcy, sign: -1}
+        "2.06": {type: sec_impairment, sign: -1}
+        "2.05": {type: sec_restructuring, sign: 0}
+        "8.01": {type: sec_other_event, sign: 0}
+        "7.01": {type: sec_reg_fd, sign: 0}
+      out_dir: store/talk/live      # classified.parquet (tier, types, stamp, dose per headline), linked_dose.parquet, poll_log.jsonl
+    veto:                           # Amendment 14e: a headline that only LOOKS like the type (found in the 400-row hand-check)
+      - {types: [results_beat, results_miss], patterns: ["\\b(poised|expected|likely|set|ready|can|could|may|might|will|to)\\b.{0,25}\\b(beat|top|miss|exceed)\\b", "\\bnext earnings\\b", "\\?\\s*$", "what determines how much"]}
+      - {types: [upgrade, downgrade], patterns: ["(platform|software|\\bai\\b|data engine|chip|product|system|tool|network|agentic) upgrades?", "unveils .{0,40}upgrades", "rating (upgrade|downgrade)\\)"]}
+      - {types: [hearing], patterns: ["hearing investor", "hearing from"]}
+    list_patterns: ["top upgrades and downgrades", "analyst calls\\)?$", "updated rankings on top", "\\(ws calls\\)"]   # roundups about many companies: no single-company dose
+    info_keywords:                  # Amendment 14: only read when live.info_types is true. Kinds that matter but carry no sign by themselves
+      analyst_move:   ["price target", "(raises|lowers|cuts|boosts|lifts|trims|hikes) .{0,25}target", "(upgrades?|downgrades?|initiates?|initiated|reiterates?|maintains?|reaffirms?) .{0,40}(buy|sell|hold|outperform|underperform|overweight|neutral|rating|coverage)", "analyst", "\\brating\\b"]
+      capital_return: ["buyback", "repurchase", "dividend", "stock split"]
+      financing:      ["(stock|equity|share|public|secondary|debt|bond|note|convertible) (offering|sale|issuance)", "prices .{0,30}offering", "\\bnotes due\\b", "raises .{0,15}(billion|million)", "dilution"]
+      exec_change:    ["\\bceo\\b", "\\bcfo\\b", "appoints", "names .{0,20}(chief|president|chair)", "steps down", "resigns", "retire"]
+      product:        ["launch", "unveils?", "announces .{0,30}(new|chip|model|platform|service|product)", "introduces", "rolls out", "partner(s|ship)? with", "collaborat"]
+      legal_policy:   ["lawsuit", "\\bsues?\\b", "probe", "investigation", "\\bfines?\\b", "settle", "tariff", "export (control|rule|curb|ban)", "regulat", "antitrust", "\\bsec\\b", "congress", "senat"]
+      market_recap:   ["stocks? (to|you)", "why .{0,30}(stock|shares)", "(stock|shares) (is|are) (up|down|moving|rising|falling|soaring|sinking|jumping|dropping)", "(top|best|worst) (stocks|movers|performers)", "movers", "premarket", "pre-market", "after-hours", "\\bthis week\\b", "what to know", "should you", "buy now", "to watch", "mid-?day", "market (update|recap|wrap)", "\\bipo\\b", "spin-?off"]
+      guidance:       ["\\bsees .{0,30}(eps|revenue|sales)", "\\bguides\\b", "\\bguidance\\b", "outlook"]
+      call_coverage:  ["transcript", "earnings call", "call highlights", "conference call", "presentation"]
+      deal_news:      ["announces? .{0,40}(agreement|deal)", "leadership transitions?", "resolution with", "settlement"]
+      ops_risk:       ["outage", "breach", "hack", "recall", "layoffs?", "job cuts", "strike", "shortage", "delay"]
+    keywords_extra:                 # only read when live.extra_types is true. acquisition is binary (target up, buyer unclear) so it stamps WAIT, never a forced sign
+      contract_win:   {sign: 1,  patterns: ["\\b(sign|signs|signed|wins|awarded|lands|secures|inks) .{0,40}(deal|contract|order|agreement|lease|pact)", "(multi-?year|multibillion|billion).{0,20}(deal|contract|order)"]}
+      acquisition:    {sign: 0,  patterns: ["\\b(to acquire|acquires|acquired|agrees to (buy|acquire)|takeover bid|merger)\\b", "\\bsale of .{0,50} to\\b", "completes .{0,25}acquisition"]}
+      results_beat:   {sign: 1,  patterns: ["(beats?|tops?|exceeds?) .{0,20}(estimates|expectations|forecasts)", "\\bbeats? on (earnings|revenue)", "\\bq[1-4] beat\\b", "better-than-expected", "record (revenue|sales|quarter|results|earnings)", "earnings beat", "(raises|lifts) .{0,15}(outlook|forecast)"]}
+      results_miss:   {sign: -1, patterns: ["(misses|missed|falls short|lags) .{0,20}(estimates|expectations|forecasts)", "worse-than-expected", "earnings miss", "(slashes|lowers|cuts) .{0,15}(outlook|forecast)"]}
+    windows:                        # Amendment 14 (frozen 2026-12-14): display-only size flags + state line; no call/put language
+      enabled: true                 # ON: state line + window flags in the morning read
+      iv_cheap_max: 0.30            # IV percentile at or below = cheap
+      iv_rich_min: 0.70             # at or above = rich
+      big_stack: 0.8                # |stacked dose| at or above flags a big-day expectation
+      caution_stack: 0.8            # stacked dose at or below minus this flags the bad-stack caution
+      size_engine_col: p_boost      # column of league_size_preds.parquet used for the state line (offline walk-forward, labelled with its date)
+      grade: {big_x: 2.0, min_flags_for_rate: 30}   # a flagged day is "big" if |market-adjusted move| / the name's own scale >= big_x; hit rate shown only from this many graded flags
+    tiers:                          # Amendment 10 (frozen 2026-12-14): real / reported / rumor. Rules by keyword + outlet, $0. apply = dial.
+      shadow: false                 # display only: the timeline shows each events tier and the dose weight it would get; no number changes
+      apply: true                   # ON (emci 2026-12-14 "tiers on, with fixes"): tag dose x trust knob / 10 of the headline tier; hype/rumor = flag, no dose
+      trust: {real: 10, reported: 5, rumor: 0, untiered: 5}   # emci 2026-12-14: start mid-trust at 5 (the 2.5-10 test was a near tie), adjust by calibration   # emci 2026-12-14: 0-10 trust knob per tier, dose weight = knob / 10. Untiered starts at the value `--task knob` supports on stored 2026 history, then adjusts by calibration (not set by hand after a result)
+      knob: {grid: [0, 2.5, 5, 10], train_end: "2026-07-01", min_days: 200}   # walk-forward test of the untiered knob: pick on days before train_end, score after
+      dedup: {apply: true, key_chars: 60}   # collapse near-identical headlines (same ticker, same day, same first key_chars letters/digits) before dosing
+      primary_sources: [sec, edgar, business wire, businesswire, pr newswire, prnewswire, globenewswire, globe newswire, accesswire, nasdaq, nyse, federal reserve, whitehouse, white house, congress, house.gov, senate.gov, company press release]
+      reputable_sources: [reuters, bloomberg, wall street journal, wsj, financial times, ft.com, cnbc, barron, new york times, nytimes, associated press, ap news, the information, washington post, marketwatch, investopedia, the verge, axios, politico, benzinga, yahoo]
+      social_sources: [reddit, stocktwits, twitter, x.com, tiktok, youtube, telegram, discord, facebook, seeking alpha, seekingalpha, motley fool, fool.com, zerohedge, insider monkey, investorplace]
+      confirm_patterns: ["\\bletter (to|on|from|demanding|urging|asking)\\b", "\\bfiles?\\b", "\\bfiled\\b", "\\bannounc", "\\bconfirm", "will testify", "to testify", "to report .{0,30}(earnings|results)", "lock-?up (expires|expiry|ends)", "\\bsigns? (a|an|the|\\$|\\d|\\w+ (deal|agreement|contract|lease|pact))", "\\bsigns? .{0,40}(deal|agreement|contract|lease|pact)", "\\breports? (first|second|third|fourth|q[1-4]|full|annual).{0,30}(results|quarter)", "\\bcompletes?\\b", "\\b8-k\\b", "\\b10-[qk]\\b", "press release", "\\bsets? (date|meeting)", "scheduled (for|to)", "\\bagreement\\b", "\\bapproves?\\b", "\\bsued?\\b|\\blawsuit"]
+      rumor_patterns: ["rumou?r", "unconfirmed", "speculat", "chatter", "\\bbuzz\\b", "sources? (say|said|tell|told|claim)", "people (familiar|close)", "according to sources", "anonymous", "\\bwhispers?\\b", "\\bcould\\b", "\\bmay\\b.{0,25}\\b(talks|deal|bid|merge)", "\\bmight\\b", "\\breportedly\\b", "(?<!\\bin )(?<!\\bon )(?<!\\bof )(?<!\\bby )\\bmay (?!\\d)", "\\bviral\\b", "going viral"]
+      reporting_patterns: ["\\breports?\\b", "\\breported", "according to", "in talks", "plans? to", "said to", "\\beyes?\\b", "\\bweighs?\\b", "\\bconsider"]
+      date_or_paper_words: ["\\bon (mon|tues|wednes|thurs|fri|satur|sun)day\\b", "\\bon (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", "\\bfiling\\b", "\\bdocument", "\\bletter\\b"]
+      labels: {"1": "real / scheduled", "2": "reported", "3": "hype / rumor", untiered: "untiered"}
+      real_event_patterns: ["\\b(to acquire|acquires?|acquired|acquisition of)\\b", "\\bagrees? to (buy|acquire|sell|merge)", "\\bcompletes? (the )?(acquisition|merger|deal)", "\\b(reports?|reported|posts?) .{0,40}\\b(q[1-4]|quarter|quarterly|financial results|earnings)\\b", "\\b(beat|beats|missed|misses)\\b .{0,25}(estimates|expectations)", "better-than-expected|worse-than-expected", "\\bsees .{0,30}(q[1-4]|eps|revenue|guidance|outlook)", "\\b(raises|lowers|cuts|reaffirms|issues) .{0,20}(guidance|outlook|forecast)"]   # an announced deal or reported results is a filed fact: tier 1 (emci 2026-12-14), unless it rests on unnamed sources or a hedge word
+      not_real_event_patterns: ["\\?\\s*$", "^(should|why|what|is|are|will|can|how|where|when) ", "buy, sell or hold", "buy, hold or sell", "should you", "since (its )?last", "ahead of", "\\bpreview\\b", "what to expect"]   # questions, advice pieces and previews are not the event itself
+      hedge_patterns: ["\\bin talks\\b", "\\beyes?\\b", "\\bweighs?\\b", "\\bconsider(s|ing)\\b", "\\bplans? to\\b", "\\bseeks? to\\b", "\\bwould\\b", "\\bpredict", "\\bwill (report|make)\\b .{0,10}(prediction)"]
+      scheduled_patterns: ["earnings (date|call|report|release)", "(reports?|to report|will report|set to report) .{0,70}(earnings|results)", "\\bearnings (tonight|tomorrow|this week|after the bell)", "hearing (on|is|set|scheduled|next|this|thursday|friday|monday|tuesday|wednesday)", "(house|senate) .{0,30}hearing", "lock-?up (expir|end|period ends)", "ex-dividend date", "annual meeting"]   # scheduled calendar events: tier 1 even when the wording is soft (emci 2026-12-14: date + paper beats wording)
+      unnamed_source_patterns: ["sources? (say|said|tell|told|claim)", "people (familiar|close)", "according to sources", "anonymous", "\\breportedly\\b", "unconfirmed", "rumou?r"]   # a scheduled-event headline that rests on these is rumor, not real
+      not_confirmation_patterns: ["^prediction", "^\\w+ prediction", "\\betfs? to (buy|watch)", "to make announcements", "shares (of .{0,60})?are trading", "busiest week", "week ahead", "\\bsigns\\b .{0,20}(stock|going|swing)", "earnings call summary", "initiat", "price target", "buy, sell or hold", "buy, hold or sell", "should you buy", "\\bpreview\\b", "what to expect"]   # opinion/analyst pieces never count as confirmation wording
+      not_reporting_patterns: ["\\?\\s*$", "^\\d+ ", "here.s what", "\\bweekly\\b", "\\bdecades\\b", "\\bfacts to consider\\b", "market today", "stocks? that (are|could|should)"]   # listicles, questions and recaps are not reporting
+      examples_per_tier: 12
+      top_sources: 40
+

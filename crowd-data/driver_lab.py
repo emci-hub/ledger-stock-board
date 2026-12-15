@@ -1045,6 +1045,12 @@ def cmd_event_objects(cfg, a):
                                                        "timelines": timelines, "charts": charts, "patterns": patterns, "timeline_model": tmodel, "regime_spans": regime_spans, "story": story, "case_paths": case, "magnitude": mag, "integration": integration, "regime_now": (json.loads(reg_df.tail(1).to_json(orient="records", date_format="iso")) if len(reg_df) else None), "tickets": tickets, "map": section_map, "parked": cfg["driver_lab"].get("map_parked", []), "cards": cards, "universe": uni, "graph": gr})
     hidden = UNI.hide_doc(doc_out, cfg) if uni else []
     doc_out["hidden_tickers"] = hidden
+    sp_ = rep / "league_structure.json"                       # Phase 1 board (league_run.py --task morning): pillar map + morning read; absent = section hidden
+    if sp_.exists():
+        try:
+            doc_out["structure"] = json.loads(sp_.read_text())
+        except ValueError:
+            doc_out["structure"] = None
     (rep / "event_cards.json").write_text(json.dumps(doc_out, default=str))
     lines = ["# Event odds (counted, not trained)", "", f"Made {calgary()}. Pools frozen in config before any result. Odds appear only at "
              f"n >= {S['min_n_odds']} events with a closed 5-day outcome; thinner cells say so.", "",

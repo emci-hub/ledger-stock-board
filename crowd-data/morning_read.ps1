@@ -19,7 +19,9 @@ if ($Mode -eq "read") {
     "--- $(Get-Date -Format s) live-poll (forced)" | Out-File -FilePath $log -Append -Encoding utf8
     & $Python crowd-data\league_run.py --task live-poll --force 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
     Step "prop"
+    Step "guess-record"
     Step "morning"
 } else {
     Step "grade"
+    Step "guess-grade"
 }

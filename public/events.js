@@ -470,6 +470,16 @@
       d.flags.forEach(function (f) { ul4.appendChild(el("li", null, f.ticker + " " + f.text)); });
       box.appendChild(ul4);
     }
+    if (d.guess_board) {
+      var gb = d.guess_board;
+      box.appendChild(el("h3", null, "Live guesses, paper loop (every morning size guess is stored and graded when its 5-session answer is known)"));
+      box.appendChild(el("p", "ev-thin", "Graded before-bell guesses: " + gb.graded + ". Waiting for their answer: " + gb.pending + ". Dry runs, never counted: " + gb.dry_run + ". " + gb.verdict + "."));
+      if ((gb.rows || []).length) {
+        var gul = el("ul");
+        gb.rows.forEach(function (r) { gul.appendChild(el("li", null, r.engine + ": skill vs base rate " + (r.skill_vs_base == null ? "n/a" : r.skill_vs_base.toFixed(3)) + (r.skill_vs_dumb_vol == null ? "" : ", vs dumb volatility " + r.skill_vs_dumb_vol.toFixed(3)))); });
+        box.appendChild(gul);
+      }
+    }
     if (d.knobs) {
       var kb = d.knobs;
       box.appendChild(el("p", "ev-thin", "Trust knobs (0 to 10, dose weight = knob / 10): real " + kb.real + ", reported " + kb.reported + ", hype/rumor " + kb.rumor + ", untiered " + kb.untiered +

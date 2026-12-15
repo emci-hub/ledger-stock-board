@@ -1457,6 +1457,10 @@ league:                            # step 1 of linking the engines (emci 2026-12
     bench: dumb_vol                # Amendment 2: the dumb volatility baseline an engine must beat to 'add' anything (emci 2026-12-14)
     engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
     context_engines: [counted]     # Amendment 3 (emci 2026-12-14): demoted to explainer/context, shown but not ranked or carried
+  guesses:                         # Amendment 18 (emci unify steps 4-5): every morning size guess is stored and graded when its 5-session answer is known
+    engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
+    min_graded: 300                # fewer graded before-bell guesses than this = "too few, no verdict"
+    file: guesses.parquet          # under league out_dir, append-only
   referee:                         # Amendment 17 (emci unify step 3): stack the engines' saved walk-forward size predictions; frozen before any referee result
     inputs: [boost, dumb_vol, ridge, iv_pct]   # second-layer inputs (logit of each engine's chance); counted stays context only
     compare: [base_rate, dumb_vol, boost]      # engines scored beside the referee (alpha is split over these plus the referee)

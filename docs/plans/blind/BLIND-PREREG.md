@@ -11,3 +11,11 @@ Requested by emci 2026-12-15: the core training does not wait for anything live.
 
 ## Not in this file
 Both-doors calibration, per-type decay, pillar dose and stacking replays: BLIND-PREREG Amendment 1 (written before those run). Options judge on 2025-26: Amendment 2.
+
+## Amendment 1 (frozen 2026-12-15, BEFORE any door result): blind both-doors calibration
+- Code `crowd_data/league_doors.py`, CLI `league_run.py --task doors`, config `league.blind_doors` (every number there).
+- Event classes: earnings (store/earnings) and 8-K item classes from store/filings (results 2.02; deals 1.01/2.01; leader change 5.02; distress 1.03/2.04/2.06/3.01/4.02; other 7.01/8.01). Landing = first session the event is public at the open (same rule as event_decay). Move = market-adjusted (vs SPY) close-to-close % on the landing session.
+- For each event landing on or after `start`: door chance = share of strictly earlier same-class events (all names pooled) that closed up; expected move each way = mean of earlier up / down moves; needs `min_prior` earlier events or no door is stated.
+- Calibration toward 50/50: stated chance = 0.5 + k (raw - 0.5). k = `k_default` until `k_min_rows` strictly earlier scored events exist, then least squares through the origin on those events only, clipped 0..1. Never fitted on the event being graded or later ones.
+- Score: Brier of the stated chance vs a coin (0.25), skill = 1 - Brier/0.25, lower 90% from a weekly block bootstrap of the paired loss difference. GREEN lower > 0; YELLOW mean > 0 but lower <= 0; RED mean <= 0. A class under `min_n` scored events: "too few, no verdict". Also: reliability table, expected-move error vs a naive same-size guess, middle-half coverage.
+- Headline-type doors (Finnhub keyword tags) cannot be blind-scored over 2025: stored headlines start 2025-12-16. They stay "too few" until Alpaca history lands (B5) or forward days accrue.

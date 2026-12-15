@@ -1464,6 +1464,22 @@ league:                            # step 1 of linking the engines (emci 2026-12
     slices: [year, half]           # descriptive per-period Brier skill vs base rate; verdicts come from the pooled window only
     min_slice_rows: 200            # a slice with fewer scored rows prints "too few, no verdict"
     audit_columns: [good_p, bad_p, net_dose, surprise, iv_pct, iv_runup, pcr, talk_n, buy_pct, filing_burst, cone_p50_d5, mcap_usd_b, spill]   # missing share per year; missing is flagged, never filled
+  blind_doors:                     # BLIND-PREREG Amendment 1 (frozen 2026-12-15 before any door result): blind both-doors calibration per dated event class
+    start: "2025-01-02"            # first scored landing day; earlier events only build the history
+    classes:                       # event class -> source; 8-K classes read the filing's item codes from store/filings, earnings reads store/earnings
+      earnings: {source: earnings}
+      results_8k: {source: items, items: ["2.02"]}
+      deal_8k: {source: items, items: ["1.01", "2.01"]}
+      leader_8k: {source: items, items: ["5.02"]}
+      distress_8k: {source: items, items: ["1.03", "2.04", "2.06", "3.01", "4.02"]}
+      other_8k: {source: items, items: ["7.01", "8.01"]}
+    min_prior: 30                  # prior same-class events needed before a door is stated (else no door, never a default number)
+    min_n: 30                      # scored events a class needs before it gets a verdict, else "too few, no verdict"
+    k_default: 0.5                 # shrink toward 50/50 until k can be fitted on earlier scored events
+    k_min_rows: 100                # earlier scored events needed before k is fitted (all classes pooled, strictly earlier landing days)
+    bootstrap: {reps: 1000, seed: 20261215}
+    buckets: [0.0, 0.4, 0.45, 0.5, 0.55, 0.6, 1.0]
+    open_hm: [9, 30]
   guesses:                         # Amendment 18 (emci unify steps 4-5): every morning size guess is stored and graded when its 5-session answer is known
     engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
     min_graded: 300                # fewer graded before-bell guesses than this = "too few, no verdict"

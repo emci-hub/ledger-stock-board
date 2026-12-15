@@ -175,9 +175,9 @@ def main(argv: list[str]) -> int:
         print(LY.run(root, cfg))
         return 0
     if a.task == "grade":
-        from crowd_data import league_grade as LG
-        g = LG.grade(root, cfg)
-        md = LG.report_md(g)
+        from crowd_data import league_grade as LGR
+        g = LGR.grade(root, cfg)
+        md = LGR.report_md(g)
         (out / "grades_report.md").write_text(md, encoding="utf-8")
         print(md)
         return 0

@@ -143,3 +143,14 @@ def test_decay_measure_and_weight():
     assert r["measured"] and 0.2 < r["factor"] < 0.9
     assert LD.weight({"deal": r}, "deal", 2) == r["factor"] ** 2
     assert LD.weight({"deal": {**r, "measured": False}}, "deal", 3) == 1.0 and LD.weight({}, "x", 3) == 1.0
+
+
+def test_league_run_does_not_shadow_module_names():
+    """A task's local import must not hide a module-level name used by another task (the grade task once made LG local to main)."""
+    import ast
+    import pathlib
+    tree = ast.parse(pathlib.Path(__file__).resolve().parents[1].joinpath("league_run.py").read_text())
+    top = {a.asname or a.name for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    local = {a.asname or a.name for n in ast.walk(main) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    assert not (top & local), top & local

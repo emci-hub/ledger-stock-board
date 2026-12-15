@@ -13,6 +13,10 @@ def _c():
     return c
 
 
+def _morning(t):
+    return (pd.to_datetime(t["date"]).max() + pd.offsets.BDay(1)).tz_localize("UTC") + pd.Timedelta(hours=13)       # 08:00 ET on the session after the table's newest day
+
+
 def test_every_guess_is_stored_append_only_and_unknown_labels_never_used(tmp_path):
     c = _c()
     t = _table()
@@ -31,7 +35,7 @@ def test_every_guess_is_stored_append_only_and_unknown_labels_never_used(tmp_pat
 def test_grade_fills_answers_and_counts_only_before_bell_guesses(tmp_path):
     c = _c()
     t = _table()
-    now = pd.Timestamp("2026-12-15 13:00", tz="UTC")
+    now = _morning(t)
     GS.record(tmp_path, c, t, now, before_bell=True)
     GS.record(tmp_path, c, t, now + pd.Timedelta(hours=8), before_bell=False)       # a dry run
     r = GS.run(tmp_path, c, t, "grade")
@@ -52,7 +56,7 @@ def test_too_few_graded_guesses_gives_no_verdict(tmp_path):
     c = _c()
     c["league"]["guesses"]["min_graded"] = 300
     t = _table()
-    GS.record(tmp_path, c, t, pd.Timestamp("2026-12-15 13:00", tz="UTC"), before_bell=True)
+    GS.record(tmp_path, c, t, _morning(t), before_bell=True)
     t3 = t.copy()
     t3["date"] = pd.to_datetime(t3["date"])
     t3.loc[t3["date"] == t3["date"].max(), "y"] = 1.0
@@ -63,6 +67,22 @@ def test_too_few_graded_guesses_gives_no_verdict(tmp_path):
 def test_before_bell_is_worked_out_from_the_clock_when_not_given(tmp_path):
     c = _c()
     t = _table()
-    pre = GS.record(tmp_path, c, t, pd.Timestamp("2026-12-15 13:00", tz="UTC"))       # 08:00 ET, a Tuesday
-    post = GS.record(tmp_path, c, t, pd.Timestamp("2026-12-15 15:00", tz="UTC"))      # 10:00 ET, after the bell
+    pre = GS.record(tmp_path, c, t, _morning(t))                                       # 08:00 ET on a weekday
+    post = GS.record(tmp_path, c, t, _morning(t) + pd.Timedelta(hours=2))              # 10:00 ET, after the bell
     assert pre["before_bell"].all() and not post["before_bell"].any()
+
+
+def test_guess_on_stale_features_is_stored_but_never_counted(tmp_path):
+    c = _c()
+    t = _table()
+    newest = pd.to_datetime(t["date"]).max()
+    late = pd.Timestamp(newest + pd.offsets.BDay(3)).tz_localize("UTC") + pd.Timedelta(hours=13)       # three sessions after the table's newest day
+    g = GS.record(tmp_path, c, t, late, before_bell=True)
+    assert g["stale"].all()
+    fresh = GS.record(tmp_path, c, t, (pd.Timestamp(newest) + pd.offsets.BDay(1)).tz_localize("UTC") + pd.Timedelta(hours=13), before_bell=True)
+    assert not fresh["stale"].any()
+    t3 = t.copy()
+    t3["date"] = pd.to_datetime(t3["date"])
+    t3.loc[t3["date"] == newest, "y"] = [1.0, 2.0, 3.0]
+    r = GS.run(tmp_path, c, t3, "grade")
+    assert r["board"]["graded"] == 3 and r["board"]["stale"] == 3                           # only the fresh set counts

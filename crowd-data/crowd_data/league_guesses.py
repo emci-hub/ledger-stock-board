@@ -30,6 +30,9 @@ def record(root: Path, cfg: dict, table: pd.DataFrame, now: pd.Timestamp | None 
         return g
     g = g.drop(columns=[c for c in ("y", "abs_y", "big") if c in g], errors="ignore").rename(columns={"date": "feature_date"})
     g["made_at"], g["before_bell"] = str(now), bool(before_bell)
+    day = now.tz_convert(cfg["league"]["anchor"]["market_tz"]).tz_localize(None).normalize()
+    last_closed = day - pd.offsets.BDay(1) if before_bell else day                       # the session whose close the guess may use
+    g["stale"] = pd.to_datetime(g["feature_date"]) < last_closed                           # features older than the last closed session = part of its 5-session window is already over
     g["stack_dose"] = [float((stack or {}).get(t, 0.0)) for t in g["ticker"]]
     for c in ("y", "big"):
         g[c] = np.nan
@@ -69,9 +72,14 @@ def board(g: pd.DataFrame, cfg: dict) -> dict:
     S = settings(cfg)
     if g.empty:
         return {"graded": 0, "pending": 0, "dry_run": 0, "rows": [], "verdict": "no guesses stored yet"}
-    real = g[g["before_bell"].astype(bool)].sort_values("made_at").drop_duplicates(["ticker", "feature_date"], keep="last")
+    g = g.copy()
+    made = pd.to_datetime(g["made_at"], utc=True).dt.tz_convert(cfg["league"]["anchor"]["market_tz"]).dt.tz_localize(None).dt.normalize()
+    last_closed = made - pd.offsets.BDay(1)                                  # recomputed from the clock, so guesses stored before the stale flag existed are judged the same way
+    fresh = pd.to_datetime(g["feature_date"]) >= last_closed.where(g["before_bell"].astype(bool), made)
+    out_stale = int((g["before_bell"].astype(bool) & ~fresh).sum())
+    real = g[g["before_bell"].astype(bool) & fresh].sort_values("made_at").drop_duplicates(["ticker", "feature_date"], keep="last")
     gr = real[real["big"].notna()]
-    out = {"graded": int(len(gr)), "pending": int(real["big"].isna().sum()), "dry_run": int((~g["before_bell"].astype(bool)).sum()), "rows": []}
+    out = {"graded": int(len(gr)), "pending": int(real["big"].isna().sum()), "dry_run": int((~g["before_bell"].astype(bool)).sum()), "stale": out_stale, "rows": []}
     if len(gr) < int(S["min_graded"]):
         out["verdict"] = f"too few graded guesses ({len(gr)} of {int(S['min_graded'])} needed), no verdict"
         return out
@@ -91,7 +99,7 @@ def board(g: pd.DataFrame, cfg: dict) -> dict:
 
 def report_md(b: dict) -> str:
     L = ["# Live guesses, paper loop (every morning guess stored, graded when its 5-session answer is known)", "",
-         f"Graded before-bell guesses: {b['graded']}. Waiting for their answer: {b['pending']}. Dry runs (made after the bell, never counted): {b['dry_run']}.", f"Verdict: {b['verdict']}."]
+         f"Graded before-bell guesses: {b['graded']}. Waiting for their answer: {b['pending']}. Dry runs (made after the bell, never counted): {b['dry_run']}. Stale (made on features older than the last closed session, never counted): {b.get('stale', 0)}.", f"Verdict: {b['verdict']}."]
     if b.get("rows"):
         L += ["", "| engine | skill vs base rate | skill vs dumb volatility |", "|---|---|---|"]
         for r in b["rows"]:

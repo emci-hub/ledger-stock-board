@@ -21,7 +21,12 @@ if ($Mode -eq "read") {
     "--- $(Get-Date -Format s) stock prices (newest bars, incl. every league name)" | Out-File -FilePath $log -Append -Encoding utf8
     & $Python crowd-data\fetch.py stocks 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
     "--- $(Get-Date -Format s) rebuild the day table (so the guesses use the last closed session)" | Out-File -FilePath $log -Append -Encoding utf8
+    # The reader dials (driver_lab.* in config.local.yaml) live in the sibling crowd-work clone, the same one the 17:30 reader chain runs from, so the table is rebuilt there (same code, same dials).
+    $tableRepo = Join-Path (Split-Path -Parent (Get-Location).Path) "crowd-work"
+    if (-not (Test-Path (Join-Path $tableRepo "crowd-data\driver_lab.py"))) { $tableRepo = (Get-Location).Path }
+    Push-Location $tableRepo
     & $Python crowd-data\driver_lab.py event-objects 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    Pop-Location
     Step "prop"
     Step "guess-record"
     Step "morning"

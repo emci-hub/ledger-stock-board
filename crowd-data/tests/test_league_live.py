@@ -160,12 +160,12 @@ def test_alpaca_stream_reads_for_our_tickers_only_and_failures_flag_the_pipe(tmp
                 return self.msgs.pop(0)
             raise TimeoutError
         def close(self): pass
-    good = WS([_j.dumps([{"T": "success", "msg": "authenticated"}]), _j.dumps([{"T": "subscription", "news": ["*"]}]),
+    good = WS([_j.dumps([{"T": "success", "msg": "connected"}]), _j.dumps([{"T": "success", "msg": "authenticated"}]), _j.dumps([{"T": "subscription", "news": ["*"]}]),
                _j.dumps([{"T": "n", "id": 7, "headline": "AAA beats estimates, raises outlook", "created_at": "2026-12-14T15:59:30Z", "url": "https://b/7", "symbols": ["AAA", "ZZZ"]}])])
     r = LV.alpaca_listen(tmp_path, c, lambda u: good, "k", "s", 1.0, now=now, update_timeline=False)
     assert r["new_headlines"] == 1 and r["new"].iloc[0]["stamp"] == "good" and r["new"].iloc[0]["pipe"] == "alpaca"
     assert LV.health(tmp_path, c, now)["alpaca"]["status"] == "ok"
-    bad = WS([_j.dumps([{"T": "error", "code": 402, "msg": "auth failed"}])])
+    bad = WS([_j.dumps([{"T": "success", "msg": "connected"}]), _j.dumps([{"T": "error", "code": 402, "msg": "auth failed"}])])
     r2 = LV.alpaca_listen(tmp_path, c, lambda u: bad, "k", "s", 1.0, now=now + pd.Timedelta(minutes=1), update_timeline=False)
     assert r2["n_errors"] == 1 and LV.health(tmp_path, c, now)["alpaca"]["last_error"]
     h = LV.health(tmp_path, c, now + pd.Timedelta(minutes=60))
@@ -210,3 +210,192 @@ def test_relevance_is_not_fooled_by_tickers_that_are_english_words():
     assert LV.relevance("NVDA", "NVDA stock gains", al, wt) is True and LV.relevance("NVDA", "Apple signs wind deal", al, wt) is False
     assert LV.relevance("ZZZ", "anything", al, wt) is False                                      # unknown company name: only the written symbol counts
     assert LV.relevance("ZZZ", "ZZZ jumps", al, wt) is True
+
+
+def test_alpaca_greeting_alone_is_not_a_login(tmp_path):
+    c = _on()
+    _world(tmp_path)
+    import json as _j
+
+    class WS:
+        def __init__(self): self.msgs = [_j.dumps([{"T": "success", "msg": "connected"}])]
+        def send(self, s): pass
+        def recv(self, timeout=None):
+            if self.msgs:
+                return self.msgs.pop(0)
+            raise TimeoutError
+        def close(self): pass
+    r = LV.alpaca_listen(tmp_path, c, lambda u: WS(), "k", "s", 1.0, now=pd.Timestamp("2026-12-14 16:00", tz="UTC"), update_timeline=False)
+    assert r["n_errors"] == 1
+
+
+def test_alpaca_rest_poll_is_incremental_and_dedups_against_finnhub(tmp_path):
+    c = _on()
+    _world(tmp_path)
+    now = pd.Timestamp("2026-12-14 16:00", tz="UTC")
+    calls = []
+    page1 = {"news": [{"id": 1, "headline": "AAA beats estimates, raises outlook", "created_at": "2026-12-14T15:50:00Z", "url": "https://b/1", "symbols": ["AAA", "ZZZ"]}], "next_page_token": "t2"}
+    page2 = {"news": [{"id": 2, "headline": "Quiet note", "created_at": "2026-12-14T15:55:00Z", "url": "https://b/2", "symbols": ["AAA"]}], "next_page_token": None}
+
+    def get(url):
+        calls.append(url)
+        return page2 if "page_token=t2" in url else page1
+    r = LV.alpaca_poll(tmp_path, c, get, now=now, update_timeline=False)
+    assert r["new_headlines"] == 2 and r["pages"] == 2 and len(calls) == 2
+    assert LV.health(tmp_path, c, now)["alpaca"]["status"] == "ok"
+    calls.clear()
+    LV.alpaca_poll(tmp_path, c, lambda u: calls.append(u) or {"news": []}, now=now + pd.Timedelta(minutes=5), update_timeline=False)
+    assert "start=2026-12-14T15:55:01Z" in calls[0]                       # incremental: asks only for what is newer than the last article
+
+
+def test_live_cycle_one_pipe_failing_does_not_stop_the_rest(tmp_path):
+    c = _on()
+    _world(tmp_path)
+
+    def boom():
+        raise RuntimeError("down")
+    ok = lambda: {"new": pd.DataFrame(columns=["stamp"]), "new_headlines": 0}
+    res = LV.live_cycle(tmp_path, c, {"finnhub": boom, "sec": ok})
+    assert "down" in res["finnhub"]["error"] and res["sec"]["new_headlines"] == 0 and res["timeline_ms"] is None
+    assert LV.health(tmp_path, c)["finnhub"]["status"] != "ok"
+
+
+# ---- Amendment 16: Alpaca push stream -----------------------------------------------------------------------------------------------
+class _Clock:
+    def __init__(self): self.t = pd.Timestamp("2026-12-14 16:00", tz="UTC")
+    def __call__(self):
+        self.t += pd.Timedelta(seconds=1)
+        return self.t
+
+
+def _scripted(frames, drops_after=None):
+    """A fake socket: greeting, auth ack, then the given frames (a str frame is raw, an Exception is raised), then idle timeouts."""
+    import json as _j
+    q = [_j.dumps([{"T": "success", "msg": "connected"}]), _j.dumps([{"T": "success", "msg": "authenticated"}])] + list(frames)
+
+    class WS:
+        closed = False
+        def send(self, s): pass
+        def recv(self, timeout=None):
+            if q:
+                x = q.pop(0)
+                if isinstance(x, Exception):
+                    raise x
+                return x
+            raise TimeoutError
+        def close(self): WS.closed = True
+    return WS()
+
+
+def _art(i, head, syms=("AAA",)):
+    import json as _j
+    return _j.dumps([{"T": "n", "id": i, "headline": head, "created_at": "2026-12-14T15:59:00Z", "url": f"https://b/{i}", "symbols": list(syms)}])
+
+
+def test_stream_pushes_dose_dedups_against_finnhub_and_throttles_timeline(tmp_path, monkeypatch):
+    c = _on()
+    _world(tmp_path)
+    calls = []
+    monkeypatch.setattr(LV, "refresh_timeline", lambda root, cfg: calls.append(1) or 5)
+    frames = [_art(1, "AAA beats estimates, raises outlook"), _art(2, "AAA signs $1 billion contract with Meta"), _art(3, "Quiet note about ZZZ", ("ZZZ",))]
+    ws = _scripted(frames)
+    clock = _Clock()
+    n = {"i": 0}
+
+    def stop():
+        n["i"] += 1
+        return n["i"] > 12
+    r = LV.alpaca_stream(tmp_path, c, lambda u: ws, "k", "s", now_fn=clock, sleep=lambda s: None, stop=stop)
+    assert r["connects"] == 1 and r["articles_for_us"] == 2                  # ZZZ is not ours
+    assert r["new_headlines"] == 2 and r["stamped"] >= 1
+    assert len(calls) <= 2                                                    # throttled, never one refresh per article
+    assert not (tmp_path / c["league"]["anchor"]["live"]["out_dir"] / "alpaca_stream.lock").exists()   # heartbeat removed on a clean stop
+    cl = pd.read_parquet(tmp_path / c["league"]["anchor"]["live"]["out_dir"] / "classified.parquet")
+    assert set(cl[cl["pipe"] == "alpaca"]["ticker"]) == {"AAA"}
+
+
+def test_stream_reconnects_after_a_drop_and_refused_second_connection_waits_longer(tmp_path, monkeypatch):
+    c = _on()
+    _world(tmp_path)
+    monkeypatch.setattr(LV, "refresh_timeline", lambda root, cfg: 1)
+    socks = [_scripted([ConnectionError("dropped")]), _scripted([_art(5, "AAA beats estimates, raises outlook")])]
+    waits = []
+
+    def connect(u):
+        return socks.pop(0)
+    n = {"i": 0}
+
+    def stop():
+        n["i"] += 1
+        return n["i"] > 14
+    r = LV.alpaca_stream(tmp_path, c, connect, "k", "s", now_fn=_Clock(), sleep=waits.append, stop=stop)
+    assert r["connects"] == 2 and r["new_headlines"] == 1 and len(r["errors"]) == 1
+    assert waits and waits[0] == float(c["league"]["anchor"]["live"]["stream_backoff_start"])
+    # a refused connection (Alpaca: one per key) waits the long time
+    waits.clear()
+    refused = {"n": 0}
+
+    def connect2(u):
+        refused["n"] += 1
+        if refused["n"] == 1:
+            raise RuntimeError("server rejected WebSocket connection: HTTP 406")
+        return _scripted([])
+    n["i"] = 0
+    LV.alpaca_stream(tmp_path, c, connect2, "k", "s", now_fn=_Clock(), sleep=waits.append, stop=lambda: (n.__setitem__("i", n["i"] + 1) or n["i"] > 8))
+    assert waits[0] == float(c["league"]["anchor"]["live"]["stream_limit_wait"])
+
+
+def test_only_one_stream_runs_and_keepalive_sees_the_heartbeat(tmp_path):
+    c = _on()
+    _world(tmp_path)
+    clock = _Clock()
+    out = tmp_path / c["league"]["anchor"]["live"]["out_dir"]
+    out.mkdir(parents=True, exist_ok=True)
+    assert LV.stream_alive(tmp_path, c, clock()) is False
+    LV._beat(out / "alpaca_stream.lock", clock())
+    assert LV.stream_alive(tmp_path, c, clock()) is True
+    r = LV.alpaca_stream(tmp_path, c, lambda u: (_ for _ in ()).throw(AssertionError("must not connect")), "k", "s", now_fn=clock, sleep=lambda s: None)
+    assert "already running" in r["skipped"]
+    stale = clock() + pd.Timedelta(seconds=int(c["league"]["anchor"]["live"]["stream_dead_seconds"]) + 5)
+    assert LV.stream_alive(tmp_path, c, stale) is False                        # a crashed stream's old heartbeat does not block a restart
+
+
+def test_stream_hours_are_weekdays_in_new_york_time():
+    c = _on()
+    assert LV.stream_hours(pd.Timestamp("2026-12-15 14:00", tz="UTC"), c) is True      # Tue 09:00 ET
+    assert LV.stream_hours(pd.Timestamp("2026-12-15 02:00", tz="UTC"), c) is False     # Mon 21:00 ET
+    assert LV.stream_hours(pd.Timestamp("2026-12-12 16:00", tz="UTC"), c) is False     # Saturday
+
+
+def test_stream_catches_up_once_per_connection(tmp_path, monkeypatch):
+    c = _on()
+    _world(tmp_path)
+    monkeypatch.setattr(LV, "refresh_timeline", lambda root, cfg: 1)
+    got = []
+    r = LV.alpaca_stream(tmp_path, c, lambda u: _scripted([]), "k", "s", now_fn=_Clock(), sleep=lambda s: None, catchup=lambda: got.append(1) or {"new_headlines": 3},
+                         stop=(lambda n=iter(range(99)): next(n) > 5))
+    assert got == [1] and r["catchup_new"] == 3
+
+
+def test_config_ticker_names_are_strings_not_yaml_booleans():
+    L = CFG["league"]["anchor"]["live"]
+    assert all(isinstance(x, str) for x in L["word_tickers"]) and all(isinstance(k, str) for k in L["aliases"])      # YAML reads an unquoted ON as true
+    assert "ON" in L["aliases"] and "ON" in L["word_tickers"]
+
+
+def test_alpaca_headlines_reach_the_morning_news_and_a_finnhub_copy_is_not_counted_twice(tmp_path):
+    from crowd_data import league_live as LVm
+    c = _on()
+    _world(tmp_path)
+    now = pd.Timestamp("2026-12-14 16:00", tz="UTC")
+    LV.ingest(tmp_path, c, [{"ticker": "AAA", "time": now - pd.Timedelta(minutes=2), "headline": "AAA wins $2 billion contract from Meta", "source": "Benzinga (Alpaca)", "url": "alpaca:9"},
+                            {"ticker": "AAA", "time": now - pd.Timedelta(minutes=1), "headline": "Wells Fargo Upgrades AAA to Overweight", "source": "Benzinga (Alpaca)", "url": "alpaca:10"}], "alpaca", now)
+    base = LT.load_news(tmp_path)
+    allnews = LV.load_news_all(tmp_path, c)
+    assert len(allnews) >= len(base) + 2 and allnews["headline"].str.contains("Wells Fargo Upgrades AAA").any()
+    dup = pd.DataFrame([{"ticker": "AAA", "time": now, "headline": "Wells Fargo Upgrades AAA To Overweight", "source": "Yahoo", "url": "u"}])      # Finnhub's copy of the same story
+    p = tmp_path / "store" / "talk" / "finnhub_news" / "AAA.parquet"
+    pd.concat([pd.read_parquet(p), dup], ignore_index=True).to_parquet(p, index=False)
+    again = LV.load_news_all(tmp_path, c)
+    assert again["headline"].str.lower().str.contains("wells fargo upgrades aaa to overweight").sum() == 1
+    assert LV.health(tmp_path, c, now)["alpaca"].get("stream") is None                  # no stream running: no stream block

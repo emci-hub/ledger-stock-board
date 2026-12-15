@@ -3,6 +3,7 @@ WebSocket (needs emci's free Alpaca keys), SEC EDGAR submissions poll (paper tie
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -150,6 +151,13 @@ def health(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
             continue
         age = (now - pd.Timestamp(e["last_ok"])).total_seconds() / 60
         out[pipe] = {"status": "ok" if age <= float(S["stale_minutes"]) or not in_hours(now, cfg) else "STALE", "last_ok_minutes_ago": round(age, 1), "last_new": e.get("last_new"), "last_error": e.get("last_error")}
+    lock = _out(root, cfg) / "alpaca_stream.lock"
+    if "alpaca" in out and lock.exists():                      # a quiet stream (no article for our names) is not a dead one: show when ANY message last arrived
+        try:
+            b = json.loads(lock.read_text())
+            out["alpaca"]["stream"] = {"state": b.get("state"), "connects": b.get("connects"), "messages": b.get("messages"), "last_message_any_ticker": b.get("last_message_any_ticker") or None, "heartbeat": b.get("beat")}
+        except ValueError:
+            pass
     return out
 
 
@@ -380,6 +388,64 @@ def alpaca_rows(msg: dict, tickers: set) -> list[dict]:
     return [{"ticker": s, "time": ts, "headline": msg.get("headline", ""), "source": "Benzinga (Alpaca)", "url": msg.get("url") or f"alpaca:{msg.get('id')}"} for s in msg.get("symbols", []) if s in tickers]
 
 
+def alpaca_poll(root: Path, cfg: dict, get_json, now: pd.Timestamp | None = None, force: bool = False, update_timeline: bool | None = None) -> dict:
+    """Pipe 2 for the scheduled cycle: Alpaca/Benzinga news over REST, incremental from the newest article seen (no long-lived connection, so it never collides with a stream; 200 calls a minute allowed, a cycle uses a few).
+    `get_json(url)` returns the parsed JSON (keys never leave the callable)."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else (now if now.tzinfo else now.tz_localize("UTC"))
+    skip, lock = _gate(root, cfg, now, force, "alpaca")
+    if skip:
+        return skip
+    S = settings(cfg)
+    t_all = time.perf_counter()
+    errors, rows, pages = [], [], 0
+    try:
+        out = _out(root, cfg)
+        sp = out / "alpaca_since.json"
+        since = pd.Timestamp(json.loads(sp.read_text())["since"]) if sp.exists() else now - pd.Timedelta(days=int(S["backfill_days"]))
+        tickers = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
+        newest, token = since, None
+        for _ in range(int(S["alpaca_max_pages"])):                       # newest first: the latest articles are never the ones left behind by the page cap
+            url = f"{S['alpaca_rest']}?start={since.strftime('%Y-%m-%dT%H:%M:%SZ')}&limit=50&sort=desc" + (f"&page_token={token}" if token else "")
+            js = get_json(url) or {}
+            pages += 1
+            for art in js.get("news", []):
+                rows.extend(alpaca_rows({"T": "n", **art}, tickers))
+                ts = pd.Timestamp(art.get("created_at"))
+                newest = max(newest, ts if ts.tzinfo else ts.tz_localize("UTC"))
+            token = js.get("next_page_token")
+            if not token:
+                break
+        health_update(root, cfg, "alpaca", True, len(rows), now)
+        if newest > since:
+            sp.write_text(json.dumps({"since": str(newest + pd.Timedelta(seconds=1))}))
+    except Exception as e:
+        errors.append(str(e))
+        health_update(root, cfg, "alpaca", False, 0, now, str(e))
+    finally:
+        lock.unlink(missing_ok=True)
+    new = ingest(root, cfg, rows, "alpaca", now)
+    return _finish(root, cfg, now, "alpaca", new, t_all, {"pages": pages, "rows_for_our_tickers": len(rows)}, update_timeline, errors)
+
+
+def live_cycle(root: Path, cfg: dict, pipes: dict, now: pd.Timestamp | None = None, force: bool = False) -> dict:
+    """One scheduled cycle: every pipe in turn (Finnhub, SEC, Alpaca REST), cross-pipe dedup in the shared intake, ONE timeline refresh at the end if any pipe brought a stamped headline.
+    `pipes` maps name -> callable(update_timeline=False) returning that pipe's result dict. A pipe that raises or is skipped never stops the others."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
+    res, stamped = {}, False
+    for name, fn in pipes.items():
+        try:
+            r = fn()
+        except Exception as e:
+            r = {"error": f"{type(e).__name__}: {e}"}
+            health_update(root, cfg, name, False, 0, now, r["error"])
+        res[name] = r
+        n = r.get("new")
+        if n is not None and len(n) and n["stamp"].isin(["good", "bad", "mixed", "wait"]).any():
+            stamped = True
+    res["timeline_ms"] = refresh_timeline(root, cfg) if (stamped and settings(cfg).get("timeline_update", True)) else None
+    return res
+
+
 def alpaca_listen(root: Path, cfg: dict, connect, key: str, secret: str, seconds: float, now: pd.Timestamp | None = None, update_timeline: bool | None = None, force: bool = False) -> dict:
     """Pipe 2: Alpaca news WebSocket for `seconds` (one connection; a second one is refused by Alpaca). `connect(url)` returns an object with send(str), recv(timeout) -> str, close()."""
     now = pd.Timestamp.now(tz="UTC") if now is None else now
@@ -394,9 +460,17 @@ def alpaca_listen(root: Path, cfg: dict, connect, key: str, secret: str, seconds
         ws = connect(S["alpaca_url"])
         try:
             ws.send(json.dumps({"action": "auth", "key": key, "secret": secret}))
-            auth = ws.recv(10)
-            if '"success"' not in auth and "authenticated" not in auth:
-                raise RuntimeError(f"auth refused: {str(auth)[:200]}")
+            ok = False                                            # Alpaca first sends "connected" (not a login); only msg "authenticated" proves the key worked
+            for _ in range(3):
+                first = ws.recv(10)
+                msgs = json.loads(first) if first else []
+                if any(m.get("T") == "error" for m in msgs):
+                    raise RuntimeError(f"auth refused: {str(first)[:200]}")
+                if any(m.get("msg") == "authenticated" for m in msgs):
+                    ok = True
+                    break
+            if not ok:
+                raise RuntimeError("auth not confirmed: no 'authenticated' message")
             ws.send(json.dumps({"action": "subscribe", "news": ["*"]}))
             end = time.monotonic() + float(seconds)
             while time.monotonic() < end:
@@ -419,6 +493,181 @@ def alpaca_listen(root: Path, cfg: dict, connect, key: str, secret: str, seconds
         lock.unlink(missing_ok=True)
     new = ingest(root, cfg, rows, "alpaca", now)
     return _finish(root, cfg, now, "alpaca", new, t_all, {"messages_seen": got, "rows_for_our_tickers": len(rows)}, update_timeline, errors)
+
+
+def _beat(lock: Path, now: pd.Timestamp, extra: dict | None = None) -> None:
+    lock.write_text(json.dumps({"beat": str(now), "pid": os.getpid(), **(extra or {})}))
+
+
+def stream_alive(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> bool:
+    """True when a stream process has written its heartbeat recently (the keep-alive task uses this to decide whether to start one)."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
+    lock = _out(root, cfg) / "alpaca_stream.lock"
+    if not lock.exists():
+        return False
+    try:
+        beat = pd.Timestamp(json.loads(lock.read_text())["beat"])
+    except Exception:
+        return False
+    return (now - beat).total_seconds() < float(settings(cfg)["stream_dead_seconds"])
+
+
+def alpaca_stream(root: Path, cfg: dict, connect, key: str, secret: str, now_fn=None, sleep=time.sleep, max_seconds: float | None = None, stop=None, catchup=None) -> dict:
+    """Pipe 2, push: ONE long-lived Alpaca news WebSocket (Alpaca allows one connection per key). Each pushed article is classified, dosed, linked to follower names and, when stamped,
+    the timeline is refreshed (at most once per `stream_timeline_min_seconds`; a stamped headline that arrives inside the gap is picked up at the next quiet moment).
+    Drops reconnect with backoff; a refused extra connection (406 / connection limit) waits longer. A heartbeat file lets the keep-alive task see the stream is up and never start a second one.
+    `connect(url)` returns an object with send(str), recv(timeout) -> str, close()."""
+    S = settings(cfg)
+    now_fn = now_fn or (lambda: pd.Timestamp.now(tz="UTC"))
+    started = now_fn()
+    out = _out(root, cfg)
+    lock = out / "alpaca_stream.lock"
+    if stream_alive(root, cfg, started):
+        return {"skipped": "another stream is already running (heartbeat is fresh)"}
+    tickers = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
+    stats = {"connects": 0, "messages": 0, "articles_for_us": 0, "new_headlines": 0, "stamped": 0, "timeline_refreshes": 0, "errors": [], "started": str(started)}
+    backoff = float(S["stream_backoff_start"])
+    last_tl, pending_tl, last_msg = None, False, ""
+    mono0 = time.monotonic()
+
+    def done() -> bool:
+        if stop is not None and stop():
+            return True
+        if max_seconds is not None and time.monotonic() - mono0 >= max_seconds:
+            return True
+        return not stream_hours(now_fn(), cfg)
+
+    def maybe_timeline(force: bool = False) -> None:
+        nonlocal last_tl, pending_tl
+        if not pending_tl:
+            return
+        t = time.monotonic()
+        if force or last_tl is None or t - last_tl >= float(S["stream_timeline_min_seconds"]):
+            refresh_timeline(root, cfg)
+            last_tl, pending_tl = time.monotonic(), False
+            stats["timeline_refreshes"] += 1
+
+    try:
+        while not done():
+            ws = None
+            try:
+                _beat(lock, now_fn(), {"state": "connecting"})
+                ws = connect(S["alpaca_url"])
+                ws.send(json.dumps({"action": "auth", "key": key, "secret": secret}))
+                ok = False
+                for _ in range(3):
+                    first = ws.recv(10)
+                    msgs = json.loads(first) if first else []
+                    if any(m.get("T") == "error" for m in msgs):
+                        raise RuntimeError(f"auth refused: {str(first)[:200]}")
+                    if any(m.get("msg") == "authenticated" for m in msgs):
+                        ok = True
+                        break
+                if not ok:
+                    raise RuntimeError("auth not confirmed: no 'authenticated' message")
+                ws.send(json.dumps({"action": "subscribe", "news": ["*"]}))
+                stats["connects"] += 1
+                backoff = float(S["stream_backoff_start"])
+                if catchup is not None:                                    # whatever was published while no stream was up (start of day, a drop, a restart) is fetched once, newest first
+                    try:
+                        c = catchup()
+                        stats["catchup_new"] = stats.get("catchup_new", 0) + int(c.get("new_headlines", 0))
+                        nn = c.get("new")
+                        if nn is not None and len(nn) and nn["stamp"].isin(["good", "bad", "mixed", "wait"]).any():
+                            pending_tl = True
+                    except Exception as e:
+                        stats["errors"].append(f"catchup {type(e).__name__}: {e}"[:200])
+                health_update(root, cfg, "alpaca", True, 0, now_fn())
+                while not done():
+                    _beat(lock, now_fn(), {"state": "streaming", "connects": stats["connects"], "articles_for_us": stats["articles_for_us"], "messages": stats["messages"], "timeline_refreshes": stats["timeline_refreshes"], "last_message_any_ticker": last_msg})
+                    try:
+                        raw = ws.recv(float(S["stream_idle_seconds"]))
+                        if raw:
+                            last_msg = str(now_fn())
+                    except TimeoutError:
+                        maybe_timeline()
+                        health_update(root, cfg, "alpaca", True, 0, now_fn())
+                        continue
+                    msgs = json.loads(raw) if raw else []
+                    rows = []
+                    for m in msgs:
+                        if m.get("T") == "error":
+                            raise RuntimeError(f"stream error: {m}")
+                        stats["messages"] += 1
+                        rows.extend(alpaca_rows(m, tickers))
+                    if not rows:
+                        maybe_timeline()
+                        continue
+                    stats["articles_for_us"] += len(rows)
+                    now = now_fn()
+                    t_all = time.perf_counter()
+                    new = ingest(root, cfg, rows, "alpaca", now)
+                    r = _finish(root, cfg, now, "alpaca", new, t_all, {"mode": "push", "rows_for_our_tickers": len(rows)}, False, [])
+                    stats["new_headlines"] += int(r["new_headlines"])
+                    if len(new) and new["stamp"].isin(["good", "bad", "mixed", "wait"]).any():
+                        stats["stamped"] += int(new["stamp"].isin(["good", "bad", "mixed", "wait"]).sum())
+                        pending_tl = True
+                    health_update(root, cfg, "alpaca", True, len(rows), now)
+                    maybe_timeline()
+            except Exception as e:
+                msg = f"{type(e).__name__}: {e}"
+                stats["errors"].append(msg[:200])
+                health_update(root, cfg, "alpaca", False, 0, now_fn(), msg)
+                wait = float(S["stream_limit_wait"]) if ("406" in msg or "limit" in msg.lower()) else backoff
+                backoff = min(backoff * 2, float(S["stream_backoff_max"]))
+                maybe_timeline(force=True)
+                if not done():
+                    sleep(wait)
+            finally:
+                if ws is not None:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+        maybe_timeline(force=True)
+    finally:
+        lock.unlink(missing_ok=True)
+    stats["finished"] = str(now_fn())
+    stats["errors"] = stats["errors"][-10:]
+    return stats
+
+
+def stream_hours(now: pd.Timestamp, cfg: dict) -> bool:
+    """The stream runs weekdays inside `stream_hours_et` (wider than the poll window: pre-market and after-hours news count for the morning read)."""
+    et = now.tz_convert("America/New_York")
+    if et.weekday() >= 5:
+        return False
+    a, b = settings(cfg)["stream_hours_et"]
+    return a <= et.strftime("%H:%M") <= b
+
+
+def load_news_all(root: Path, cfg: dict) -> pd.DataFrame:
+    """Everything the morning read and the timeline may see: the stored Finnhub headlines PLUS the live pipes that Finnhub does not carry (Alpaca push, SEC). Before this the Alpaca
+    headlines were dosed and stored but never reached the timeline. A live row that Finnhub also has (same ticker, same story inside `dedup_hours`) is dropped, so one story = one row."""
+    base = LT.load_news(root)
+    f = _out(root, cfg) / "classified.parquet"
+    if not f.exists():
+        return base
+    live = pd.read_parquet(f)
+    live = live[live["pipe"].isin([p for p in settings(cfg)["pipes"] if p != "finnhub"])] if "pipe" in live else live.iloc[0:0]
+    if live.empty:
+        return base
+    S = settings(cfg)
+    keep = []
+    bt = pd.to_datetime(base["time"], utc=True) if len(base) else pd.Series([], dtype="datetime64[ns, UTC]")
+    by = {t: g for t, g in base.assign(_t=bt).groupby("ticker")} if len(base) else {}
+    for r in live.itertuples():
+        g = by.get(r.ticker)
+        dup = False
+        if g is not None:
+            t = pd.Timestamp(r.time)
+            t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+            near = g[(g["_t"] - t).abs() <= pd.Timedelta(hours=float(S["dedup_hours"]))]
+            dup = any(same_story(r.headline, h, int(cfg["league"]["anchor"]["tiers"]["dedup"]["key_chars"]), float(S["dedup_jaccard"])) for h in near["headline"])
+        keep.append(not dup)
+    live = live[keep]
+    cols = [c for c in base.columns if c in live.columns] or ["ticker", "time", "headline"]
+    return pd.concat([base, live[cols]], ignore_index=True)
 
 
 def report_md(r: dict, n_show: int = 12) -> str:

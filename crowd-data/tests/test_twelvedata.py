@@ -255,3 +255,32 @@ def test_override_added_after_a_run_redoes_that_ticker_from_saved_raw(tmp_path):
     assert pd.Timestamp(df["date"].min()) == pd.Timestamp(first)
     again = td.run(cfg, tmp_path, series, **kw)
     assert again["results"]["AAA"].get("skipped")                       # done once, then left alone
+
+
+def test_daily_price_run_also_covers_the_league_names_outside_the_ticker_table():
+    from crowd_data.config import load_config
+    from crowd_data.tickers import build_ticker_table
+    cfg = load_config()
+    extra = {t.upper() for t in cfg["twelvedata"]["daily_extra"]}
+    table = set(build_ticker_table(cfg)[0]["ticker"])
+    assert extra and not (extra & table)                       # only names the ticker table does not already carry
+
+
+def test_http_series_asks_past_the_exclusive_end_date_and_keeps_only_closed_sessions(monkeypatch):
+    from datetime import date
+    from crowd_data.config import load_config
+    cfg = load_config()
+    seen = {}
+
+    class R:
+        def json(self):
+            return {"status": "ok", "values": [{"datetime": "2026-12-11"}, {"datetime": "2026-12-14"}, {"datetime": "2026-12-15"}]}
+
+    def fake_get(url, timeout=None, params=None):
+        seen.update(params)
+        return R()
+    monkeypatch.setenv(cfg["twelvedata"]["key_env"], "x")
+    monkeypatch.setattr(td.requests, "get", fake_get)
+    body = td.http_series(cfg)("AMD", date(2026, 12, 8), date(2026, 12, 15))
+    assert seen["end_date"] == "2026-12-16"                                           # one day past today
+    assert [v["datetime"] for v in body["values"]] == ["2026-12-11", "2026-12-14"]     # today's unfinished bar is dropped

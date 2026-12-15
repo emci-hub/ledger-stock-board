@@ -69,6 +69,7 @@ twelvedata:              # main stock-price source (fast: one request per ticker
   outputsize: 5000        # max bars per request (2017 to today is ~2,500)
   max_per_minute: 8       # free plan limit (lib/dataSources.js)
   daily_budget: 300       # research slice of the 800/day plan, so the site keeps the rest (rev 18)
+  daily_extra: ["ACLS", "ADI", "AEIS", "AI", "ALGM", "BE", "CLS", "CRUS", "CSCO", "DDOG", "DOCN", "EME", "ENTG", "FLEX", "FORM", "HUBB", "HUT", "IBM", "ICHR", "JBL", "KLIC", "LSCC", "MCHP", "MDB", "MKSI", "MTSI", "NET", "NRG", "NTAP", "NVT", "NXPI", "OKLO", "ON", "ONTO", "PATH", "POWL", "RMBS", "SNOW", "TER", "TLN", "TXN"]   # unify fix 2026-12-15: league names not in the ticker table also get the daily price update (their bars had stopped at 12-09, so the day table lost 41 of 93 names)
   fresh_days: 4           # a saved raw download this recent is reused instead of downloaded again
   update_after_days: 1    # library older than this many days -> fetch just the newest days (1 credit)
   tail_overlap_days: 10   # ...starting this many days before the last stored day
@@ -1457,6 +1458,18 @@ league:                            # step 1 of linking the engines (emci 2026-12
     bench: dumb_vol                # Amendment 2: the dumb volatility baseline an engine must beat to 'add' anything (emci 2026-12-14)
     engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
     context_engines: [counted]     # Amendment 3 (emci 2026-12-14): demoted to explainer/context, shown but not ranked or carried
+  guesses:                         # Amendment 18 (emci unify steps 4-5): every morning size guess is stored and graded when its 5-session answer is known
+    engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
+    min_graded: 300                # fewer graded before-bell guesses than this = "too few, no verdict"
+    file: guesses.parquet          # under league out_dir, append-only
+  referee:                         # Amendment 17 (emci unify step 3): stack the engines' saved walk-forward size predictions; frozen before any referee result
+    inputs: [boost, dumb_vol, ridge, iv_pct]   # second-layer inputs (logit of each engine's chance); counted stays context only
+    compare: [base_rate, dumb_vol, boost]      # engines scored beside the referee (alpha is split over these plus the referee)
+    bar: boost                     # the referee must beat this engine, lower end of its range above 0
+    C: 1.0                         # logistic regularisation (fixed, never tuned on a result)
+    eps: 0.001                     # probabilities are clipped to [eps, 1 - eps] before the logit
+    warmup_sessions: 60            # first sessions of the test year are only training for the referee, never scored
+    min_rows: 2000                 # fewer earlier rows than this and the referee does not speak
   trust:                           # Amendment 1: meta-label, when is our own lean right
     lean: ridge                    # direction engine whose lean is judged (its out-of-sample predictions only)
     min_meta_rows: 500             # earlier out-of-sample leans needed before the meta model speaks
@@ -1526,8 +1539,8 @@ league:                            # step 1 of linking the engines (emci 2026-12
       quiet_x: 1.0                  # 'quiet' = pillar |move| < 1x its normal
       min_peers: 3                  # Amendment 4: layer peers needed for the leave-one-out adjustment, else SMH fallback (flagged)
       roles: {hub_min_names: 20, cluster_min_names: 5}   # Amendment 4: rule-based roles from measured reach
-    join_columns:                   # Amendment 5: dial. OFF = league heads read the day-cell table as before
-      enabled: false
+    join_columns:                   # Amendment 5. ON (emci 2026-12-14 no off-switches; the size re-check compares with and without on the PC): league heads read the joined anchor/news columns
+      enabled: true
       exclude: [close_loc_proxy, spill_dose_hyp, spill_binary_n_hyp]
       from: "2022-11-30"
     calendar:                       # permanent forward earnings source (Finnhub free /calendar/earnings), key in env FINNHUB_API_KEY; no key = no pull
@@ -1573,14 +1586,23 @@ league:                            # step 1 of linking the engines (emci 2026-12
       info_types: true              # ON: unsigned material headlines (analyst moves, offerings, exec changes, recaps...) get the stamp `info` instead of `untagged`; no dose, no wait flag
       relevance: true               # ON: a headline that never names the company (or its ticker) gets no dose and the stamp off_topic (Finnhub tags articles to every company they mention)
       alias_min_chars: 4            # an auto name word shorter than this is not used alone (explicit aliases below cover those)
-      word_tickers: [ON, AI, BE, NOW, NET, APP, IT, ALL, ARE, FOR, CAN, SO, LOW, WELL, FLEX, PATH, GEN, CORE, ONE, TRUE, NEXT, OPEN, ARM, FIVE, CAR, KEY, FAST, BIG, TECH, AMP]   # tickers that are ordinary English words
-      aliases: {GEV: ["ge vernova"], MKSI: ["mks"], FN: [fabrinet], PWR: ["quanta services", quanta], CLS: [celestica], ICHR: [ichor], NRG: ["nrg energy"], ETN: [eaton], ANET: [arista], HPE: ["hewlett packard", hpe], DDOG: [datadog], PATH: [uipath], LITE: [lumentum], COHR: [coherent], CIEN: [ciena], CRWV: [coreweave], NBIS: [nebius], APLD: ["applied digital"], OKLO: [oklo], CRDO: [credo], ALAB: ["astera labs"], DOCN: [digitalocean], SNOW: [snowflake], MDB: [mongodb], KLAC: ["kla"], LRCX: ["lam research"], AMAT: ["applied materials"], MRVL: [marvell], MPWR: ["monolithic power"], STX: [seagate], WDC: ["western digital"], SNDK: [sandisk], VRT: [vertiv], VST: [vistra], CEG: [constellation], DELL: [dell], SMCI: ["super micro"], INTC: [intel], QCOM: [qualcomm], TXN: ["texas instruments"], NXPI: [nxp], TER: [teradyne], ADBE: [adobe], CRM: [salesforce], ON: ["on semiconductor", onsemi], NOW: [servicenow], NET: [cloudflare], APP: [applovin], BE: ["bloom energy"], AI: ["c3.ai", "c3 ai"], GOOGL: [google, alphabet], GOOG: [google, alphabet], META: [meta, facebook, instagram], AMD: [amd, advanced micro], AVGO: [broadcom], TSM: [tsmc, taiwan semiconductor], MU: [micron], MSFT: [microsoft, azure], AMZN: [amazon, aws], ORCL: [oracle], NVDA: [nvidia], TSLA: [tesla]}
+      word_tickers: ["ON", AI, BE, NOW, NET, APP, IT, ALL, ARE, FOR, CAN, SO, LOW, WELL, FLEX, PATH, GEN, CORE, ONE, "TRUE", NEXT, OPEN, ARM, FIVE, CAR, KEY, FAST, BIG, TECH, AMP]   # tickers that are ordinary English words
+      aliases: {GEV: ["ge vernova"], MKSI: ["mks"], FN: [fabrinet], PWR: ["quanta services", quanta], CLS: [celestica], ICHR: [ichor], NRG: ["nrg energy"], ETN: [eaton], ANET: [arista], HPE: ["hewlett packard", hpe], DDOG: [datadog], PATH: [uipath], LITE: [lumentum], COHR: [coherent], CIEN: [ciena], CRWV: [coreweave], NBIS: [nebius], APLD: ["applied digital"], OKLO: [oklo], CRDO: [credo], ALAB: ["astera labs"], DOCN: [digitalocean], SNOW: [snowflake], MDB: [mongodb], KLAC: ["kla"], LRCX: ["lam research"], AMAT: ["applied materials"], MRVL: [marvell], MPWR: ["monolithic power"], STX: [seagate], WDC: ["western digital"], SNDK: [sandisk], VRT: [vertiv], VST: [vistra], CEG: [constellation], DELL: [dell], SMCI: ["super micro"], INTC: [intel], QCOM: [qualcomm], TXN: ["texas instruments"], NXPI: [nxp], TER: [teradyne], ADBE: [adobe], CRM: [salesforce], "ON": ["on semiconductor", onsemi], NOW: [servicenow], NET: [cloudflare], APP: [applovin], BE: ["bloom energy"], AI: ["c3.ai", "c3 ai"], GOOGL: [google, alphabet], GOOG: [google, alphabet], META: [meta, facebook, instagram], AMD: [amd, advanced micro], AVGO: [broadcom], TSM: [tsmc, taiwan semiconductor], MU: [micron], MSFT: [microsoft, azure], AMZN: [amazon, aws], ORCL: [oracle], NVDA: [nvidia], TSLA: [tesla]}
       rest_per_cycle: 25            # priority names every cycle + this many of the rest in rotation (0 = every name every cycle). About 40 calls = 80 s at 30 a minute
-      pipes: [finnhub, alpaca, sec]  # pipes whose health is shown (a silent one is flagged STALE; the others keep running)
+      pipes: [finnhub, alpaca, sec]  # pipes whose health is shown (Alpaca = push stream, Finnhub + SEC = polled backup) (a silent one is flagged STALE; the others keep running)
       stale_minutes: 20             # no successful check for this long during market hours = STALE
       dedup_hours: 24               # the same story from another pipe inside this window is ONE story (one dose); later copies only add to also_seen_by
       dedup_jaccard: 0.6            # word overlap that counts as the same story (plus the same opening text)
       alpaca_url: "wss://stream.data.alpaca.markets/v1beta1/news"   # Benzinga news stream; needs emci's free Alpaca keys in user env ALPACA_KEY_ID / ALPACA_SECRET (never in the repo)
+      alpaca_rest: https://data.alpaca.markets/v1beta1/news   # REST news for the scheduled cycle (incremental from the newest article seen)
+      alpaca_max_pages: 12          # 50 articles a page, newest first: the one catch-up at stream start/reconnect never asks for more than this many (limit is 200 calls a minute)
+      stream_hours_et: ["04:00", "20:00"]   # Amendment 16: the Alpaca push stream stays connected weekdays in this window (New York time)
+      stream_dead_seconds: 120      # heartbeat older than this = no stream running; the keep-alive task starts one
+      stream_idle_seconds: 20       # how long one wait for a pushed message lasts before the heartbeat is rewritten
+      stream_timeline_min_seconds: 120   # a timeline refresh takes ~40 s: at most one per this many seconds while headlines push in
+      stream_backoff_start: 5       # seconds before reconnecting after a drop, doubling each failure
+      stream_backoff_max: 120
+      stream_limit_wait: 90         # a refused extra connection (Alpaca allows one per key) waits this long
       alpaca_key_env: ALPACA_KEY_ID
       alpaca_secret_env: ALPACA_SECRET
       sec_forms: ["8-K", "10-K", "10-Q", "NT 10-K", "NT 10-Q", "SC 13D", "SC 13G"]   # filings that become paper-tier records
@@ -1602,7 +1624,14 @@ league:                            # step 1 of linking the engines (emci 2026-12
       - {types: [results_beat, results_miss], patterns: ["\\b(poised|expected|likely|set|ready|can|could|may|might|will|to)\\b.{0,25}\\b(beat|top|miss|exceed)\\b", "\\bnext earnings\\b", "\\?\\s*$", "what determines how much"]}
       - {types: [upgrade, downgrade], patterns: ["(platform|software|\\bai\\b|data engine|chip|product|system|tool|network|agentic) upgrades?", "unveils .{0,40}upgrades", "rating (upgrade|downgrade)\\)"]}
       - {types: [hearing], patterns: ["hearing investor", "hearing from"]}
-    list_patterns: ["top upgrades and downgrades", "analyst calls\\)?$", "updated rankings on top", "\\(ws calls\\)"]   # roundups about many companies: no single-company dose
+    decay:                          # Amendment 15 (2026-12-15): per-type fade of a dose, measured from stored headlines (ON; types with too few cases keep factor 1.0 and say so)
+      max_lag: 5                    # sessions after landing that are measured
+      scale_window: 250             # the name's own usual size = rolling median |market-adjusted move| over this many sessions
+      min_n: 30                     # fewer cases than this = not measured
+      min_day0_excess: 0.15         # a type whose day 0 is not even this much bigger than an ordinary day has nothing to fade
+      factor_floor: 0.1
+    analyst_types: [upgrade, downgrade]   # a stamp made only of these is an analyst-note stamp (target / rating moves); everything else is an event stamp
+    list_patterns: ["top upgrades and downgrades", "analyst calls\\)?$", "updated rankings on top", "\\(ws calls\\)", "market (forecast|size|report)\\b.{0,40}(to grow|to reach|cagr|by 20\\d\\d)", "\\$\\d[\\d.,]* (billion|million) \\(20\\d\\d\\)"]   # roundups about many companies: no single-company dose
     info_keywords:                  # Amendment 14: only read when live.info_types is true. Kinds that matter but carry no sign by themselves
       analyst_move:   ["price target", "(raises|lowers|cuts|boosts|lifts|trims|hikes) .{0,25}target", "(upgrades?|downgrades?|initiates?|initiated|reiterates?|maintains?|reaffirms?) .{0,40}(buy|sell|hold|outperform|underperform|overweight|neutral|rating|coverage)", "analyst", "\\brating\\b"]
       capital_return: ["buyback", "repurchase", "dividend", "stock split"]

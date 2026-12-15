@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from . import league_anchor as LA
+from . import league_live as LV
 from . import league_audit as AU
 from . import league_calendar as LC
 from . import league_prop as LP
@@ -64,13 +65,12 @@ def items_today(cal: pd.DataFrame, tags: pd.DataFrame, idx_by: dict, cfg: dict) 
 
 def recent_tags(root: Path, cfg: dict, bars: dict, now: pd.Timestamp, keep: set[str]) -> pd.DataFrame:
     s = cfg["league"]["anchor"]
-    news = LT.load_news(root)
+    news = LV.load_news_all(root, cfg)
     if news.empty:
         return pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing", "headline"])
     news = news[news["ticker"].isin(keep)]
     news = news[pd.to_datetime(news["time"], utc=True) >= now - pd.Timedelta(hours=int(cfg["league"]["anchor"]["morning"]["look_back_hours"]))]
     rules = LT.compile_rules(cfg)
-    from . import league_live as LV
     al = LV.aliases(root, cfg)                                    # None unless live.relevance (dial): then a headline that never names the company is dropped
     wt = set(s["live"].get("word_tickers", []))
     rows = []
@@ -102,6 +102,14 @@ def sentence(name: str, r: dict) -> str:
     return f"**{name}**: " + "; ".join(bits) + "."
 
 
+def _guess_board(root: Path, cfg: dict) -> dict | None:
+    f = root / cfg["league"]["out_dir"] / "guess_board.json"
+    try:
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+    except ValueError:
+        return None
+
+
 def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     from . import universe as UNI
     now = now if now is not None else pd.Timestamp.now(tz="UTC")
@@ -120,6 +128,11 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     cal = LC.upcoming(root, cfg, keep, today_et, days=2)
     tags = recent_tags(root, cfg, bars, now, keep)
     items = items_today(cal, tags, idx_by, cfg)
+    from . import league_decay as LD
+    dec = LD.load(root, cfg)                                       # measured per-type fade (league --task decay); no file or too few cases = factor 1.0
+    if dec and len(items):
+        ages = [max(int(np.busday_count(pd.Timestamp(d).date(), today_et.date())), 0) for d in items["day0"]]
+        items["dose"] = [float(dose) * LD.weight(dec, k, a) for dose, k, a in zip(items["dose"], items["kind"], ages)]
     prop = LP.propagate(items[items["ticker"].isin(pillars)][["ticker", "day0", "sign", "dose"]], wts, bars)
     cap = float(S["stack_cap"])
     iv = tdf[tdf["iv_missing"] == 0].sort_values("date").groupby("ticker").last()
@@ -176,7 +189,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     try:
         from . import league_timeline as TL
         from .clean_options import read_options
-        news_all0 = LT.load_news(root)
+        news_all0 = LV.load_news_all(root, cfg)
         tags_all = LT.tag_news(news_all0, bars, cfg) if len(news_all0) else pd.DataFrame(columns=["ticker", "day0", "type", "sign", "timing"])
         spy_b = LA._bars(root, "SPY")
         timeline = TL.build_timeline(root, cfg, now, {**bars, **({"SPY": spy_b} if spy_b is not None else {})}, wts, pillars, cal, tags_all, tags, read_options)
@@ -185,11 +198,18 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     state_lines, window_flags = {}, []
     if S.get("windows", {}).get("enabled", False):                       # dial (off): state line + display-only window flags per stock
         from . import league_windows as LW
-        for t, x in out.items():
+        for t in sorted(set(out) | (set(bars) & UNI.shown(cfg))):          # EVERY name on the board gets a state line, with or without news today
+            x = out.get(t)
+            if x is None:
+                b = bars[t]
+                hi, lo = b["high"].rolling(int(S["range_window"]), min_periods=60).max().iloc[-1], b["low"].rolling(int(S["range_window"]), min_periods=60).min().iloc[-1]
+                x = {"stack": 0.0, "range_pos": float((b["close"].iloc[-1] - lo) / (hi - lo)) if hi > lo else None,
+                     "iv_pct": float(iv.loc[t, "iv_pct"]) if t in iv.index else None, "iv_date": str(pd.Timestamp(iv.loc[t, "date"]).date()) if t in iv.index else None}
             state_lines[t] = LW.state_line(t, x, LW.size_row(root, cfg, t), cfg)
-            window_flags += LW.flags(t, x, ((timeline or {}).get("by_ticker") or {}).get(t), cfg, str(today_et.date()))
+            if t in out:
+                window_flags += LW.flags(t, x, ((timeline or {}).get("by_ticker") or {}).get(t), cfg, str(today_et.date()))
     last_bar = max((b.index[-1] for b in bars.values()), default=None)
-    news_all = LT.load_news(root)
+    news_all = LV.load_news_all(root, cfg)
     news_end = pd.to_datetime(news_all["time"], utc=True).max() if len(news_all) else None
     et_now = now.tz_convert(S["market_tz"])
     before_bell = et_now.strftime("%H:%M") < S["bell_open"] and et_now.weekday() < 5
@@ -197,7 +217,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
              f"Newest stored headline: {str(news_end)[:16] if news_end is not None else 'none'} UTC" + (" (STALE: today's headlines are not in this read, so a quiet tag list means nothing)" if news_end is None or (now - news_end) > pd.Timedelta(hours=int(M["look_back_hours"]) + 24) else "") + "."]
     return {"made_at": str(now), "made_et": et_now.strftime("%H:%M"), "before_bell": bool(before_bell), "freshness": fresh,
             "breadth": {"names_checked": len(bars), "near_52w_low": int(lows), "near_52w_high": int(highs)}, "other_extremes_not_listed": max(len(extremes) - len(show), 0), "board_date": str(today_et.date()), "universe": len(keep), "pillars": ro, "anchors": anchors, "headline_tags_24h": len(tags),
-            "timeline": timeline, "pipes": __import__("crowd_data.league_live", fromlist=["health"]).health(root, cfg, now), "knobs": __import__("crowd_data.league_tiers", fromlist=["knobs"]).knobs(cfg), "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True, "state_lines": state_lines, "flags": window_flags,
+            "timeline": timeline, "pipes": __import__("crowd_data.league_live", fromlist=["health"]).health(root, cfg, now), "knobs": __import__("crowd_data.league_tiers", fromlist=["knobs"]).knobs(cfg), "names": {t: out[t] for t in order}, "order": order, "no_trade_call": True, "state_lines": state_lines, "flags": window_flags, "guess_board": _guess_board(root, cfg),
             "read": [out[t]["text"] for t in order][:40],
             "notes": ["Binary anchors dose SIZE; direction abstains (never forced to a sign).", "Weights are measured on each pillar's big days, adjusted against the name's layer peers excluding the pillar.",
                       "Manual anchors are typed by hand and labelled; the Finnhub earnings calendar fills in once its key is set."]}

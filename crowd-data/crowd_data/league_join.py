@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-JOINED = ["anchor_dose", "anchor_binary_n", "stack_dose", "stack_n", "spill_dose", "prop_dose", "prop_binary", "close_loc_proxy_lag1", "range_pos_252", "tag_missing"]
+JOINED = ["anchor_dose", "anchor_binary_n", "stack_dose", "stack_n", "spill_dose", "prop_dose", "prop_binary", "close_loc_proxy_lag1", "range_pos_252", "tag_missing", "news_event_n_lag1", "news_analyst_n_lag1", "news_info_n_lag1"]
 
 
 def settings(cfg: dict) -> dict:
@@ -21,7 +21,7 @@ def join(table: pd.DataFrame, cols: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     t = table.copy()
     t["date"] = pd.to_datetime(t["date"])
     out = t.merge(c, on=["ticker", "date"], how="left")
-    zero = [k for k in ("anchor_dose", "anchor_binary_n", "stack_dose", "stack_n", "spill_dose", "prop_dose", "prop_binary") if k in out]
+    zero = [k for k in ("news_event_n_lag1", "news_analyst_n_lag1", "news_info_n_lag1", "anchor_dose", "anchor_binary_n", "stack_dose", "stack_n", "spill_dose", "prop_dose", "prop_binary") if k in out]
     out[zero] = out[zero].fillna(0.0)                    # no recorded anchor = zero dose, but tag_missing says when the tags could not exist
     if "tag_missing" in out:
         out["tag_missing"] = out["tag_missing"].fillna(1).astype(int)

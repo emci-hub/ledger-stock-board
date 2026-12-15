@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "live-health", "types-mine", "grade"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
@@ -112,6 +112,45 @@ def main(argv: list[str]) -> int:
         ciks = {t: v["cik"] for t, v in audit.items() if v.get("cik") and t in have}
         print(LV.report_md(LV.sec_poll(root, cfg, get_json, ciks, force=a.force)))
         return 0
+    if a.task in ("guess-record", "guess-grade"):
+        from crowd_data import league_guesses as GS
+        res = GS.run(root, cfg, table, "record" if a.task == "guess-record" else "grade")
+        print(res["md"])
+        return 0
+    if a.task == "referee":
+        from crowd_data import league_referee as RF
+        f = out / "league_size_preds.parquet"
+        if not f.exists():
+            print(f"referee needs the saved size predictions at {f}: run --task size first")
+            return 4
+        res = RF.run(pd.read_parquet(f), cfg)
+        md = RF.report_md(res)
+        (out / "league_report_referee.md").write_text(md, encoding="utf-8")
+        print(md)
+        return 0
+    if a.task in ("alpaca-stream", "stream-alive"):
+        import os
+        import json as _json
+        from crowd_data import league_live as LV
+        S = cfg["league"]["anchor"]["live"]
+        if a.task == "stream-alive":
+            print("alive" if LV.stream_alive(root, cfg) else "down")
+            return 0
+        key, sec = os.environ.get(S["alpaca_key_env"], ""), os.environ.get(S["alpaca_secret_env"], "")
+        if not key or not sec:
+            print("Alpaca keys not set: no stream.")
+            return 2
+        from websockets.sync.client import connect
+        import requests
+
+        def alp_get(url):
+            rr = requests.get(url, headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": sec}, timeout=30)
+            rr.raise_for_status()
+            return rr.json()
+        res = LV.alpaca_stream(root, cfg, lambda u: connect(u, open_timeout=15), key, sec, max_seconds=a.seconds if a.seconds != 240.0 else None,
+                               catchup=lambda: LV.alpaca_poll(root, cfg, alp_get, force=True, update_timeline=False))
+        print(_json.dumps(res, indent=1, default=str))
+        return 0
     if a.task == "alpaca-listen":
         import os
         from crowd_data import league_live as LV
@@ -129,20 +168,47 @@ def main(argv: list[str]) -> int:
         print(_json.dumps(LV.health(root, cfg), indent=1, default=str))
         return 0
     if a.task == "live-poll":
+        import json as _json
+        import os
         import driver_lab as DL
         from crowd_data import league_live as LV, talk_sources as TS
+        from crowd_data.sources import sec_filings
+        L = cfg["league"]["anchor"]["live"]
         get, F = DL._finnhub_get(cfg)
-        res = LV.poll(root, cfg, get, TS.Limiter(F["per_minute"]), force=a.force)
-        print(LV.report_md(res))
+        lim = TS.Limiter(F["per_minute"])
+        pipes = {"finnhub": lambda: LV.poll(root, cfg, get, lim, force=a.force, update_timeline=False)}
+        if "sec" in L.get("pipes", []):
+            get_json, _ = sec_filings.http_pair(cfg)
+            audit = _json.loads((root / cfg["driver_lab"]["universe"]["audit_report"]).read_text())["tickers"]
+            have = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
+            ciks = {t: v["cik"] for t, v in audit.items() if v.get("cik") and t in have}
+            pipes["sec"] = lambda: LV.sec_poll(root, cfg, get_json, ciks, force=a.force, update_timeline=False)
+        # Alpaca is NOT polled here: it arrives by push (task alpaca-stream), Finnhub + SEC are the polled backup
+        res = LV.live_cycle(root, cfg, pipes, force=a.force)
+        for name, r in res.items():
+            if isinstance(r, dict) and ("new_headlines" in r or "skipped" in r or "error" in r):
+                print(f"## {name}")
+                print(LV.report_md(r) if "new_headlines" in r else str(r.get("skipped") or r.get("error")))
+        print(f"timeline refresh: {res['timeline_ms']} ms")
+        return 0
+    if a.task == "news-columns":
+        from crowd_data import league_types as LY
+        print(LY.run_columns(root, cfg))
+        return 0
+    if a.task == "decay":
+        from crowd_data import league_decay as LD
+        md = LD.run(root, cfg)
+        (out / "type_decay.md").write_text(md, encoding="utf-8")
+        print(md)
         return 0
     if a.task == "types-mine":
         from crowd_data import league_types as LY
         print(LY.run(root, cfg))
         return 0
     if a.task == "grade":
-        from crowd_data import league_grade as LG
-        g = LG.grade(root, cfg)
-        md = LG.report_md(g)
+        from crowd_data import league_grade as LGR
+        g = LGR.grade(root, cfg)
+        md = LGR.report_md(g)
         (out / "grades_report.md").write_text(md, encoding="utf-8")
         print(md)
         return 0

@@ -5,6 +5,8 @@ SAME rows and the SAME outcome (the table's forward 5-session move y: up = y > 0
 Amendment 1 adds two more questions in the same replay: SIZE (is the next 5-day move big or quiet?) and TRUST (is our own lean right today?)."""
 from __future__ import annotations
 
+import copy
+
 import numpy as np
 import pandas as pd
 from scipy.stats import rankdata
@@ -124,6 +126,32 @@ def walk_forward_size(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         return pd.DataFrame(columns=["ticker", "date", label])
     res = pd.concat(parts, ignore_index=True).rename(columns={label: "y"})
     return res[[c for c in ["ticker", "date", "y", "abs_y", "big", "thr", "last_key"] if c in res] + [c for c in res.columns if c.startswith("p_")] + (["abstain_counted"] if "abstain_counted" in res else [])]
+
+
+def live_size(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Amendment 18: size guesses for the rows whose answer is NOT known yet (the newest feature dates). Trained only on rows whose 5-session answer is known and ended at least
+    `horizon` sessions before the newest date; the unknown rows' own labels are never read (they are set to a dummy so the same code path predicts them, then dropped)."""
+    L = settings(cfg)
+    label = L["label"]
+    t = table.copy()
+    t["date"] = pd.to_datetime(t["date"])
+    unknown = t[label].isna()
+    if not unknown.any():
+        return pd.DataFrame()
+    newest = t.loc[unknown, "date"].max()
+    t.loc[unknown, label] = 0.0
+    sessions = sorted(t["date"].unique())
+    start = sessions[max(len(sessions) - int(L["refit_every"]) - int(L["horizon"]) - 1, 0)]
+    c2 = copy.deepcopy(cfg)
+    c2["league"]["start"] = str(pd.Timestamp(start).date())
+    c2["league"]["size"]["engines"] = list(L["guesses"]["engines"])
+    preds = walk_forward_size(t, c2)
+    if preds.empty:
+        return preds
+    preds["date"] = pd.to_datetime(preds["date"])
+    key = t.loc[unknown, ["ticker", "date"]]
+    out = preds.merge(key, on=["ticker", "date"], how="inner")
+    return out[out["date"] == newest].reset_index(drop=True)
 
 
 def walk_forward_trust(table: pd.DataFrame, dir_preds: pd.DataFrame, cfg: dict) -> pd.DataFrame:

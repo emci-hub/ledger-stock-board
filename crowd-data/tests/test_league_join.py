@@ -21,6 +21,8 @@ def _cols():
     for k in ("anchor_dose", "anchor_binary_n", "stack_dose", "stack_n", "spill_dose", "prop_dose", "prop_binary", "close_loc_proxy_lag1", "range_pos_252", "close_loc_proxy", "spill_dose_hyp", "spill_binary_n_hyp"):
         c[k] = np.linspace(0, 1, 30)
     c["tag_missing"] = 0
+    for k in ("news_event_n_lag1", "news_analyst_n_lag1", "news_info_n_lag1"):
+        c[k] = 1
     return c
 
 
@@ -36,8 +38,10 @@ def test_every_joined_column_is_read_and_excluded_ones_are_absent():
 
 def test_dial_off_changes_nothing_and_missing_is_flagged_not_guessed(tmp_path):
     t = _table()
-    assert LJ.with_columns(t, CFG, tmp_path).equals(t)                              # dial off by default
+    off = copy.deepcopy(CFG)
+    off["league"]["anchor"]["join_columns"]["enabled"] = False
+    assert LJ.with_columns(t, off, tmp_path).equals(t)                              # explicit off copy (the app ships ON)
     c = _cols().iloc[:10]
     j = LJ.join(t, c, CFG)
     assert j["tag_missing"].iloc[-1] == 1 and j["close_loc_proxy_lag1"].iloc[-1] != j["close_loc_proxy_lag1"].iloc[-1]   # price columns stay NaN, tag part flagged
-    assert not CFG["league"]["anchor"]["join_columns"]["enabled"]
+    assert CFG["league"]["anchor"]["join_columns"]["enabled"]

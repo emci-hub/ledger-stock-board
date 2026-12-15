@@ -122,3 +122,24 @@ def test_hand_check_false_positives_fixed():
     assert st("MU", "Will Micron (MU) Beat Estimates Again in Its Next Earnings Report?") == "untagged"
     assert st("AVGO", "Watching Broadcom; Hearing Investor Business Daily SwingTrader Buys Stock") != "wait"
     assert st("AVGO", "NetApp Unveils Novus, AI Data Engine Upgrades, says Broadcom") != "good"
+
+
+def test_decay_measure_and_weight():
+    import numpy as np
+    from crowd_data import league_decay as LD
+    c = load_config()
+    idx = pd.bdate_range("2023-01-02", periods=700)
+    rng = np.random.default_rng(3)
+    spy = pd.DataFrame({"close": 100 + rng.normal(0, 0.5, len(idx)).cumsum()}, index=idx)
+    ret = rng.normal(0, 0.01, len(idx))
+    days = list(range(300, 640, 5))
+    for i in days:                                   # a big move on day 0 that fades by half each session
+        ret[i] += 0.06
+        ret[i + 1] += 0.03
+        ret[i + 2] += 0.015
+    px = pd.DataFrame({"close": 50 * np.cumprod(1 + ret)}, index=idx)
+    tags = pd.DataFrame({"ticker": "AAA", "day0": [idx[i] for i in days], "type": "deal"})
+    r = LD.measure(tags, {"AAA": px, "SPY": spy}, spy, c)["types"]["deal"]
+    assert r["measured"] and 0.2 < r["factor"] < 0.9
+    assert LD.weight({"deal": r}, "deal", 2) == r["factor"] ** 2
+    assert LD.weight({"deal": {**r, "measured": False}}, "deal", 3) == 1.0 and LD.weight({}, "x", 3) == 1.0

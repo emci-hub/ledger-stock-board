@@ -380,6 +380,64 @@ def alpaca_rows(msg: dict, tickers: set) -> list[dict]:
     return [{"ticker": s, "time": ts, "headline": msg.get("headline", ""), "source": "Benzinga (Alpaca)", "url": msg.get("url") or f"alpaca:{msg.get('id')}"} for s in msg.get("symbols", []) if s in tickers]
 
 
+def alpaca_poll(root: Path, cfg: dict, get_json, now: pd.Timestamp | None = None, force: bool = False, update_timeline: bool | None = None) -> dict:
+    """Pipe 2 for the scheduled cycle: Alpaca/Benzinga news over REST, incremental from the newest article seen (no long-lived connection, so it never collides with a stream; 200 calls a minute allowed, a cycle uses a few).
+    `get_json(url)` returns the parsed JSON (keys never leave the callable)."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else (now if now.tzinfo else now.tz_localize("UTC"))
+    skip, lock = _gate(root, cfg, now, force, "alpaca")
+    if skip:
+        return skip
+    S = settings(cfg)
+    t_all = time.perf_counter()
+    errors, rows, pages = [], [], 0
+    try:
+        out = _out(root, cfg)
+        sp = out / "alpaca_since.json"
+        since = pd.Timestamp(json.loads(sp.read_text())["since"]) if sp.exists() else now - pd.Timedelta(days=int(S["backfill_days"]))
+        tickers = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
+        newest, token = since, None
+        for _ in range(int(S["alpaca_max_pages"])):
+            url = f"{S['alpaca_rest']}?start={since.strftime('%Y-%m-%dT%H:%M:%SZ')}&limit=50&sort=asc" + (f"&page_token={token}" if token else "")
+            js = get_json(url) or {}
+            pages += 1
+            for art in js.get("news", []):
+                rows.extend(alpaca_rows({"T": "n", **art}, tickers))
+                ts = pd.Timestamp(art.get("created_at"))
+                newest = max(newest, ts if ts.tzinfo else ts.tz_localize("UTC"))
+            token = js.get("next_page_token")
+            if not token:
+                break
+        health_update(root, cfg, "alpaca", True, len(rows), now)
+        if newest > since:
+            sp.write_text(json.dumps({"since": str(newest + pd.Timedelta(seconds=1))}))
+    except Exception as e:
+        errors.append(str(e))
+        health_update(root, cfg, "alpaca", False, 0, now, str(e))
+    finally:
+        lock.unlink(missing_ok=True)
+    new = ingest(root, cfg, rows, "alpaca", now)
+    return _finish(root, cfg, now, "alpaca", new, t_all, {"pages": pages, "rows_for_our_tickers": len(rows)}, update_timeline, errors)
+
+
+def live_cycle(root: Path, cfg: dict, pipes: dict, now: pd.Timestamp | None = None, force: bool = False) -> dict:
+    """One scheduled cycle: every pipe in turn (Finnhub, SEC, Alpaca REST), cross-pipe dedup in the shared intake, ONE timeline refresh at the end if any pipe brought a stamped headline.
+    `pipes` maps name -> callable(update_timeline=False) returning that pipe's result dict. A pipe that raises or is skipped never stops the others."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
+    res, stamped = {}, False
+    for name, fn in pipes.items():
+        try:
+            r = fn()
+        except Exception as e:
+            r = {"error": f"{type(e).__name__}: {e}"}
+            health_update(root, cfg, name, False, 0, now, r["error"])
+        res[name] = r
+        n = r.get("new")
+        if n is not None and len(n) and n["stamp"].isin(["good", "bad", "mixed", "wait"]).any():
+            stamped = True
+    res["timeline_ms"] = refresh_timeline(root, cfg) if (stamped and settings(cfg).get("timeline_update", True)) else None
+    return res
+
+
 def alpaca_listen(root: Path, cfg: dict, connect, key: str, secret: str, seconds: float, now: pd.Timestamp | None = None, update_timeline: bool | None = None, force: bool = False) -> dict:
     """Pipe 2: Alpaca news WebSocket for `seconds` (one connection; a second one is refused by Alpaca). `connect(url)` returns an object with send(str), recv(timeout) -> str, close()."""
     now = pd.Timestamp.now(tz="UTC") if now is None else now

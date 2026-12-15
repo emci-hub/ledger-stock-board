@@ -227,3 +227,34 @@ def test_alpaca_greeting_alone_is_not_a_login(tmp_path):
         def close(self): pass
     r = LV.alpaca_listen(tmp_path, c, lambda u: WS(), "k", "s", 1.0, now=pd.Timestamp("2026-12-14 16:00", tz="UTC"), update_timeline=False)
     assert r["n_errors"] == 1
+
+
+def test_alpaca_rest_poll_is_incremental_and_dedups_against_finnhub(tmp_path):
+    c = _on()
+    _world(tmp_path)
+    now = pd.Timestamp("2026-12-14 16:00", tz="UTC")
+    calls = []
+    page1 = {"news": [{"id": 1, "headline": "AAA beats estimates, raises outlook", "created_at": "2026-12-14T15:50:00Z", "url": "https://b/1", "symbols": ["AAA", "ZZZ"]}], "next_page_token": "t2"}
+    page2 = {"news": [{"id": 2, "headline": "Quiet note", "created_at": "2026-12-14T15:55:00Z", "url": "https://b/2", "symbols": ["AAA"]}], "next_page_token": None}
+
+    def get(url):
+        calls.append(url)
+        return page2 if "page_token=t2" in url else page1
+    r = LV.alpaca_poll(tmp_path, c, get, now=now, update_timeline=False)
+    assert r["new_headlines"] == 2 and r["pages"] == 2 and len(calls) == 2
+    assert LV.health(tmp_path, c, now)["alpaca"]["status"] == "ok"
+    calls.clear()
+    LV.alpaca_poll(tmp_path, c, lambda u: calls.append(u) or {"news": []}, now=now + pd.Timedelta(minutes=5), update_timeline=False)
+    assert "start=2026-12-14T15:55:01Z" in calls[0]                       # incremental: asks only for what is newer than the last article
+
+
+def test_live_cycle_one_pipe_failing_does_not_stop_the_rest(tmp_path):
+    c = _on()
+    _world(tmp_path)
+
+    def boom():
+        raise RuntimeError("down")
+    ok = lambda: {"new": pd.DataFrame(columns=["stamp"]), "new_headlines": 0}
+    res = LV.live_cycle(tmp_path, c, {"finnhub": boom, "sec": ok})
+    assert "down" in res["finnhub"]["error"] and res["sec"]["new_headlines"] == 0 and res["timeline_ms"] is None
+    assert LV.health(tmp_path, c)["finnhub"]["status"] != "ok"

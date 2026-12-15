@@ -120,6 +120,11 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     cal = LC.upcoming(root, cfg, keep, today_et, days=2)
     tags = recent_tags(root, cfg, bars, now, keep)
     items = items_today(cal, tags, idx_by, cfg)
+    from . import league_decay as LD
+    dec = LD.load(root, cfg)                                       # measured per-type fade (league --task decay); no file or too few cases = factor 1.0
+    if dec and len(items):
+        ages = [max(int(np.busday_count(pd.Timestamp(d).date(), today_et.date())), 0) for d in items["day0"]]
+        items["dose"] = [float(dose) * LD.weight(dec, k, a) for dose, k, a in zip(items["dose"], items["kind"], ages)]
     prop = LP.propagate(items[items["ticker"].isin(pillars)][["ticker", "day0", "sign", "dose"]], wts, bars)
     cap = float(S["stack_cap"])
     iv = tdf[tdf["iv_missing"] == 0].sort_values("date").groupby("ticker").last()

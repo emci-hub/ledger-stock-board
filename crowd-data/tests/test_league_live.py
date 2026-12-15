@@ -375,3 +375,9 @@ def test_stream_catches_up_once_per_connection(tmp_path, monkeypatch):
     r = LV.alpaca_stream(tmp_path, c, lambda u: _scripted([]), "k", "s", now_fn=_Clock(), sleep=lambda s: None, catchup=lambda: got.append(1) or {"new_headlines": 3},
                          stop=(lambda n=iter(range(99)): next(n) > 5))
     assert got == [1] and r["catchup_new"] == 3
+
+
+def test_config_ticker_names_are_strings_not_yaml_booleans():
+    L = CFG["league"]["anchor"]["live"]
+    assert all(isinstance(x, str) for x in L["word_tickers"]) and all(isinstance(k, str) for k in L["aliases"])      # YAML reads an unquoted ON as true
+    assert "ON" in L["aliases"] and "ON" in L["word_tickers"]

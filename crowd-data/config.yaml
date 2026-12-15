@@ -69,6 +69,7 @@ twelvedata:              # main stock-price source (fast: one request per ticker
   outputsize: 5000        # max bars per request (2017 to today is ~2,500)
   max_per_minute: 8       # free plan limit (lib/dataSources.js)
   daily_budget: 300       # research slice of the 800/day plan, so the site keeps the rest (rev 18)
+  daily_extra: [ACLS, ADI, AEIS, AI, ALGM, BE, CLS, CRUS, CSCO, DDOG, DOCN, EME, ENTG, FLEX, FORM, HUBB, HUT, IBM, ICHR, JBL, KLIC, LSCC, MCHP, MDB, MKSI, MTSI, NET, NRG, NTAP, NVT, NXPI, OKLO, ON, ONTO, PATH, POWL, RMBS, SNOW, TER, TLN, TXN]   # unify fix 2026-12-15: league names not in the ticker table also get the daily price update (their bars had stopped at 12-09, so the day table lost 41 of 93 names)
   fresh_days: 4           # a saved raw download this recent is reused instead of downloaded again
   update_after_days: 1    # library older than this many days -> fetch just the newest days (1 credit)
   tail_overlap_days: 10   # ...starting this many days before the last stored day

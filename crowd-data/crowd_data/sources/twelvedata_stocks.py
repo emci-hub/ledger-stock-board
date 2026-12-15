@@ -176,7 +176,7 @@ def run(cfg: dict, data_root: Path, series, only: list[str] | None = None, log=p
         fallbacks: list[Vendor] = (), out_dir: Path | None = None) -> dict:
     """out_dir: where the library files go (default store/stocks; a vendor test writes a backup copy instead)."""
     today = today or date.today()
-    tickers = sorted({t.upper() for t in only}) if only else sorted(build_ticker_table(cfg)[0]["ticker"])
+    tickers = sorted({t.upper() for t in only}) if only else sorted(set(build_ticker_table(cfg)[0]["ticker"]) | {t.upper() for t in cfg["twelvedata"].get("daily_extra", [])})
     start = date.fromisoformat(cfg["training"]["stock_history_start"])
     out_dir = out_dir or data_root / "store" / "stocks"
     out_dir.mkdir(parents=True, exist_ok=True)

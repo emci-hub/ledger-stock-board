@@ -255,3 +255,12 @@ def test_override_added_after_a_run_redoes_that_ticker_from_saved_raw(tmp_path):
     assert pd.Timestamp(df["date"].min()) == pd.Timestamp(first)
     again = td.run(cfg, tmp_path, series, **kw)
     assert again["results"]["AAA"].get("skipped")                       # done once, then left alone
+
+
+def test_daily_price_run_also_covers_the_league_names_outside_the_ticker_table():
+    from crowd_data.config import load_config
+    from crowd_data.tickers import build_ticker_table
+    cfg = load_config()
+    extra = {t.upper() for t in cfg["twelvedata"]["daily_extra"]}
+    table = set(build_ticker_table(cfg)[0]["ticker"])
+    assert extra and not (extra & table)                       # only names the ticker table does not already carry

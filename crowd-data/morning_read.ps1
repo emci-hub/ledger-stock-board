@@ -5,7 +5,7 @@
 param([string]$Python = "python", [ValidateSet("read", "grade")][string]$Mode = "read")
 $ErrorActionPreference = "Continue"
 Set-Location (Split-Path -Parent $PSScriptRoot)
-foreach ($name in @("CROWD_DATA_ROOT", "FINNHUB_API_KEY", "SEC_USER_AGENT")) {
+foreach ($name in @("CROWD_DATA_ROOT", "FINNHUB_API_KEY", "SEC_USER_AGENT", "TWELVE_DATA_API_KEY", "FMP_API_KEY")) {
     if (-not [Environment]::GetEnvironmentVariable($name, "Process")) {
         $v = [Environment]::GetEnvironmentVariable($name, "User")
         if ($v) { [Environment]::SetEnvironmentVariable($name, $v, "Process") }
@@ -18,6 +18,10 @@ function Step($t) { "--- $(Get-Date -Format s) $t" | Out-File -FilePath $log -Ap
 if ($Mode -eq "read") {
     "--- $(Get-Date -Format s) live-poll (forced)" | Out-File -FilePath $log -Append -Encoding utf8
     & $Python crowd-data\league_run.py --task live-poll --force 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    "--- $(Get-Date -Format s) stock prices (newest bars, incl. every league name)" | Out-File -FilePath $log -Append -Encoding utf8
+    & $Python crowd-data\fetch.py stocks 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    "--- $(Get-Date -Format s) rebuild the day table (so the guesses use the last closed session)" | Out-File -FilePath $log -Append -Encoding utf8
+    & $Python crowd-data\driver_lab.py event-objects 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
     Step "prop"
     Step "guess-record"
     Step "morning"

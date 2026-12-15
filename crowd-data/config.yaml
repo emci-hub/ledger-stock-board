@@ -1576,13 +1576,20 @@ league:                            # step 1 of linking the engines (emci 2026-12
       word_tickers: [ON, AI, BE, NOW, NET, APP, IT, ALL, ARE, FOR, CAN, SO, LOW, WELL, FLEX, PATH, GEN, CORE, ONE, TRUE, NEXT, OPEN, ARM, FIVE, CAR, KEY, FAST, BIG, TECH, AMP]   # tickers that are ordinary English words
       aliases: {GEV: ["ge vernova"], MKSI: ["mks"], FN: [fabrinet], PWR: ["quanta services", quanta], CLS: [celestica], ICHR: [ichor], NRG: ["nrg energy"], ETN: [eaton], ANET: [arista], HPE: ["hewlett packard", hpe], DDOG: [datadog], PATH: [uipath], LITE: [lumentum], COHR: [coherent], CIEN: [ciena], CRWV: [coreweave], NBIS: [nebius], APLD: ["applied digital"], OKLO: [oklo], CRDO: [credo], ALAB: ["astera labs"], DOCN: [digitalocean], SNOW: [snowflake], MDB: [mongodb], KLAC: ["kla"], LRCX: ["lam research"], AMAT: ["applied materials"], MRVL: [marvell], MPWR: ["monolithic power"], STX: [seagate], WDC: ["western digital"], SNDK: [sandisk], VRT: [vertiv], VST: [vistra], CEG: [constellation], DELL: [dell], SMCI: ["super micro"], INTC: [intel], QCOM: [qualcomm], TXN: ["texas instruments"], NXPI: [nxp], TER: [teradyne], ADBE: [adobe], CRM: [salesforce], ON: ["on semiconductor", onsemi], NOW: [servicenow], NET: [cloudflare], APP: [applovin], BE: ["bloom energy"], AI: ["c3.ai", "c3 ai"], GOOGL: [google, alphabet], GOOG: [google, alphabet], META: [meta, facebook, instagram], AMD: [amd, advanced micro], AVGO: [broadcom], TSM: [tsmc, taiwan semiconductor], MU: [micron], MSFT: [microsoft, azure], AMZN: [amazon, aws], ORCL: [oracle], NVDA: [nvidia], TSLA: [tesla]}
       rest_per_cycle: 25            # priority names every cycle + this many of the rest in rotation (0 = every name every cycle). About 40 calls = 80 s at 30 a minute
-      pipes: [finnhub, alpaca, sec]  # pipes whose health is shown (a silent one is flagged STALE; the others keep running)
+      pipes: [finnhub, alpaca, sec]  # pipes whose health is shown (Alpaca = push stream, Finnhub + SEC = polled backup) (a silent one is flagged STALE; the others keep running)
       stale_minutes: 20             # no successful check for this long during market hours = STALE
       dedup_hours: 24               # the same story from another pipe inside this window is ONE story (one dose); later copies only add to also_seen_by
       dedup_jaccard: 0.6            # word overlap that counts as the same story (plus the same opening text)
       alpaca_url: "wss://stream.data.alpaca.markets/v1beta1/news"   # Benzinga news stream; needs emci's free Alpaca keys in user env ALPACA_KEY_ID / ALPACA_SECRET (never in the repo)
       alpaca_rest: https://data.alpaca.markets/v1beta1/news   # REST news for the scheduled cycle (incremental from the newest article seen)
       alpaca_max_pages: 6           # 50 articles a page: a cycle never asks for more than this many (limit is 200 calls a minute)
+      stream_hours_et: ["04:00", "20:00"]   # Amendment 16: the Alpaca push stream stays connected weekdays in this window (New York time)
+      stream_dead_seconds: 120      # heartbeat older than this = no stream running; the keep-alive task starts one
+      stream_idle_seconds: 20       # how long one wait for a pushed message lasts before the heartbeat is rewritten
+      stream_timeline_min_seconds: 120   # a timeline refresh takes ~40 s: at most one per this many seconds while headlines push in
+      stream_backoff_start: 5       # seconds before reconnecting after a drop, doubling each failure
+      stream_backoff_max: 120
+      stream_limit_wait: 90         # a refused extra connection (Alpaca allows one per key) waits this long
       alpaca_key_env: ALPACA_KEY_ID
       alpaca_secret_env: ALPACA_SECRET
       sec_forms: ["8-K", "10-K", "10-Q", "NT 10-K", "NT 10-Q", "SC 13D", "SC 13G"]   # filings that become paper-tier records

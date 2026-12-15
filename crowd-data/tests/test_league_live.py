@@ -258,3 +258,110 @@ def test_live_cycle_one_pipe_failing_does_not_stop_the_rest(tmp_path):
     res = LV.live_cycle(tmp_path, c, {"finnhub": boom, "sec": ok})
     assert "down" in res["finnhub"]["error"] and res["sec"]["new_headlines"] == 0 and res["timeline_ms"] is None
     assert LV.health(tmp_path, c)["finnhub"]["status"] != "ok"
+
+
+# ---- Amendment 16: Alpaca push stream -----------------------------------------------------------------------------------------------
+class _Clock:
+    def __init__(self): self.t = pd.Timestamp("2026-12-14 16:00", tz="UTC")
+    def __call__(self):
+        self.t += pd.Timedelta(seconds=1)
+        return self.t
+
+
+def _scripted(frames, drops_after=None):
+    """A fake socket: greeting, auth ack, then the given frames (a str frame is raw, an Exception is raised), then idle timeouts."""
+    import json as _j
+    q = [_j.dumps([{"T": "success", "msg": "connected"}]), _j.dumps([{"T": "success", "msg": "authenticated"}])] + list(frames)
+
+    class WS:
+        closed = False
+        def send(self, s): pass
+        def recv(self, timeout=None):
+            if q:
+                x = q.pop(0)
+                if isinstance(x, Exception):
+                    raise x
+                return x
+            raise TimeoutError
+        def close(self): WS.closed = True
+    return WS()
+
+
+def _art(i, head, syms=("AAA",)):
+    import json as _j
+    return _j.dumps([{"T": "n", "id": i, "headline": head, "created_at": "2026-12-14T15:59:00Z", "url": f"https://b/{i}", "symbols": list(syms)}])
+
+
+def test_stream_pushes_dose_dedups_against_finnhub_and_throttles_timeline(tmp_path, monkeypatch):
+    c = _on()
+    _world(tmp_path)
+    calls = []
+    monkeypatch.setattr(LV, "refresh_timeline", lambda root, cfg: calls.append(1) or 5)
+    frames = [_art(1, "AAA beats estimates, raises outlook"), _art(2, "AAA signs $1 billion contract with Meta"), _art(3, "Quiet note about ZZZ", ("ZZZ",))]
+    ws = _scripted(frames)
+    clock = _Clock()
+    n = {"i": 0}
+
+    def stop():
+        n["i"] += 1
+        return n["i"] > 12
+    r = LV.alpaca_stream(tmp_path, c, lambda u: ws, "k", "s", now_fn=clock, sleep=lambda s: None, stop=stop)
+    assert r["connects"] == 1 and r["articles_for_us"] == 2                  # ZZZ is not ours
+    assert r["new_headlines"] == 2 and r["stamped"] >= 1
+    assert len(calls) <= 2                                                    # throttled, never one refresh per article
+    assert not (tmp_path / c["league"]["anchor"]["live"]["out_dir"] / "alpaca_stream.lock").exists()   # heartbeat removed on a clean stop
+    cl = pd.read_parquet(tmp_path / c["league"]["anchor"]["live"]["out_dir"] / "classified.parquet")
+    assert set(cl[cl["pipe"] == "alpaca"]["ticker"]) == {"AAA"}
+
+
+def test_stream_reconnects_after_a_drop_and_refused_second_connection_waits_longer(tmp_path, monkeypatch):
+    c = _on()
+    _world(tmp_path)
+    monkeypatch.setattr(LV, "refresh_timeline", lambda root, cfg: 1)
+    socks = [_scripted([ConnectionError("dropped")]), _scripted([_art(5, "AAA beats estimates, raises outlook")])]
+    waits = []
+
+    def connect(u):
+        return socks.pop(0)
+    n = {"i": 0}
+
+    def stop():
+        n["i"] += 1
+        return n["i"] > 14
+    r = LV.alpaca_stream(tmp_path, c, connect, "k", "s", now_fn=_Clock(), sleep=waits.append, stop=stop)
+    assert r["connects"] == 2 and r["new_headlines"] == 1 and len(r["errors"]) == 1
+    assert waits and waits[0] == float(c["league"]["anchor"]["live"]["stream_backoff_start"])
+    # a refused connection (Alpaca: one per key) waits the long time
+    waits.clear()
+    refused = {"n": 0}
+
+    def connect2(u):
+        refused["n"] += 1
+        if refused["n"] == 1:
+            raise RuntimeError("server rejected WebSocket connection: HTTP 406")
+        return _scripted([])
+    n["i"] = 0
+    LV.alpaca_stream(tmp_path, c, connect2, "k", "s", now_fn=_Clock(), sleep=waits.append, stop=lambda: (n.__setitem__("i", n["i"] + 1) or n["i"] > 8))
+    assert waits[0] == float(c["league"]["anchor"]["live"]["stream_limit_wait"])
+
+
+def test_only_one_stream_runs_and_keepalive_sees_the_heartbeat(tmp_path):
+    c = _on()
+    _world(tmp_path)
+    clock = _Clock()
+    out = tmp_path / c["league"]["anchor"]["live"]["out_dir"]
+    out.mkdir(parents=True, exist_ok=True)
+    assert LV.stream_alive(tmp_path, c, clock()) is False
+    LV._beat(out / "alpaca_stream.lock", clock())
+    assert LV.stream_alive(tmp_path, c, clock()) is True
+    r = LV.alpaca_stream(tmp_path, c, lambda u: (_ for _ in ()).throw(AssertionError("must not connect")), "k", "s", now_fn=clock, sleep=lambda s: None)
+    assert "already running" in r["skipped"]
+    stale = clock() + pd.Timedelta(seconds=int(c["league"]["anchor"]["live"]["stream_dead_seconds"]) + 5)
+    assert LV.stream_alive(tmp_path, c, stale) is False                        # a crashed stream's old heartbeat does not block a restart
+
+
+def test_stream_hours_are_weekdays_in_new_york_time():
+    c = _on()
+    assert LV.stream_hours(pd.Timestamp("2026-12-15 14:00", tz="UTC"), c) is True      # Tue 09:00 ET
+    assert LV.stream_hours(pd.Timestamp("2026-12-15 02:00", tz="UTC"), c) is False     # Mon 21:00 ET
+    assert LV.stream_hours(pd.Timestamp("2026-12-12 16:00", tz="UTC"), c) is False     # Saturday

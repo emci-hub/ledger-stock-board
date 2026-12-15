@@ -66,6 +66,7 @@ def test_end_to_end_binary_anchor_doses_size_on_followers_and_logs(tmp_path):
     assert a["prop_binary"] > 0 and a["prop_dose"] == 0.0 and a["lands"] == ["2026-12-15"] and "direction abstains" in a["text"]
     assert doc["pillars"][0]["ticker"] == "HUB" and doc["no_trade_call"] and doc["anchors"][0]["binary"]
     assert doc["timeline"].get("error") is None, doc["timeline"]
+    assert set(doc["state_lines"]) >= set(doc["names"])      # every name with news has a state line (quiet board names get one too, see league_morning.build)
     tl = doc["timeline"]["by_ticker"]
     assert "A0" in tl and "pillar event" in tl["A0"]["events"][0]["label"] and "Both doors are shown" not in tl["A0"]["events"][0]["text"] and tl["A0"]["events"][0]["state"] == "wait"   # thin history in this world: no doors shown
     assert "NVDA" in tl and any(e["kind"] == "signed" and "Warren" in e["label"] for e in tl["NVDA"]["events"]) and "never invented" in tl["NVDA"]["events"][0]["text"] + tl["NVDA"]["events"][1]["text"]

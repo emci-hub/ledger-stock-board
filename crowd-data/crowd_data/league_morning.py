@@ -190,9 +190,16 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     state_lines, window_flags = {}, []
     if S.get("windows", {}).get("enabled", False):                       # dial (off): state line + display-only window flags per stock
         from . import league_windows as LW
-        for t, x in out.items():
+        for t in sorted(set(out) | (set(bars) & UNI.shown(cfg))):          # EVERY name on the board gets a state line, with or without news today
+            x = out.get(t)
+            if x is None:
+                b = bars[t]
+                hi, lo = b["high"].rolling(int(S["range_window"]), min_periods=60).max().iloc[-1], b["low"].rolling(int(S["range_window"]), min_periods=60).min().iloc[-1]
+                x = {"stack": 0.0, "range_pos": float((b["close"].iloc[-1] - lo) / (hi - lo)) if hi > lo else None,
+                     "iv_pct": float(iv.loc[t, "iv_pct"]) if t in iv.index else None, "iv_date": str(pd.Timestamp(iv.loc[t, "date"]).date()) if t in iv.index else None}
             state_lines[t] = LW.state_line(t, x, LW.size_row(root, cfg, t), cfg)
-            window_flags += LW.flags(t, x, ((timeline or {}).get("by_ticker") or {}).get(t), cfg, str(today_et.date()))
+            if t in out:
+                window_flags += LW.flags(t, x, ((timeline or {}).get("by_ticker") or {}).get(t), cfg, str(today_et.date()))
     last_bar = max((b.index[-1] for b in bars.values()), default=None)
     news_all = LT.load_news(root)
     news_end = pd.to_datetime(news_all["time"], utc=True).max() if len(news_all) else None

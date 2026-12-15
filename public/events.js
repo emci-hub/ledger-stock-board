@@ -456,6 +456,20 @@
     (d.read || []).forEach(function (line) { ul2.appendChild(el("li", null, String(line).replace(/\*\*/g, ""))); });
     box.appendChild(ul2);
     (d.notes || []).forEach(function (n) { box.appendChild(el("p", "ev-thin", n)); });
+    var sl = d.state_lines || {};
+    var slk = Object.keys(sl).sort();
+    if (slk.length) {
+      box.appendChild(el("h3", null, "State of every stock on the board (" + slk.length + "; display only, size first, direction 50/50)"));
+      var ul3 = el("ul");
+      slk.forEach(function (k) { ul3.appendChild(el("li", null, String(sl[k]))); });
+      box.appendChild(ul3);
+    }
+    if ((d.flags || []).length) {
+      box.appendChild(el("h3", null, "Window flags (display only, paper only, graded at the close)"));
+      var ul4 = el("ul");
+      d.flags.forEach(function (f) { ul4.appendChild(el("li", null, f.ticker + " " + f.text)); });
+      box.appendChild(ul4);
+    }
     if (d.knobs) {
       var kb = d.knobs;
       box.appendChild(el("p", "ev-thin", "Trust knobs (0 to 10, dose weight = knob / 10): real " + kb.real + ", reported " + kb.reported + ", hype/rumor " + kb.rumor + ", untiered " + kb.untiered +

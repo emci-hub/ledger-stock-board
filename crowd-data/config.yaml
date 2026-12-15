@@ -1458,6 +1458,12 @@ league:                            # step 1 of linking the engines (emci 2026-12
     bench: dumb_vol                # Amendment 2: the dumb volatility baseline an engine must beat to 'add' anything (emci 2026-12-14)
     engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
     context_engines: [counted]     # Amendment 3 (emci 2026-12-14): demoted to explainer/context, shown but not ranked or carried
+  blind:                           # BLIND-PREREG.md (frozen 2026-12-15 before any result): same walk-forward, test window starts a year earlier. Measurement only.
+    start: "2025-01-02"            # first blind test session; earlier rows train only
+    out_dir: league/blind          # under data_root; the 2026 league files are never overwritten
+    slices: [year, half]           # descriptive per-period Brier skill vs base rate; verdicts come from the pooled window only
+    min_slice_rows: 200            # a slice with fewer scored rows prints "too few, no verdict"
+    audit_columns: [good_p, bad_p, net_dose, surprise, iv_pct, iv_runup, pcr, talk_n, buy_pct, filing_burst, cone_p50_d5, mcap_usd_b, spill]   # missing share per year; missing is flagged, never filled
   guesses:                         # Amendment 18 (emci unify steps 4-5): every morning size guess is stored and graded when its 5-session answer is known
     engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
     min_graded: 300                # fewer graded before-bell guesses than this = "too few, no verdict"

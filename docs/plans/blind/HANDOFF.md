@@ -4,3 +4,6 @@
 - 2026-12-15 Alpaca streaming and tiers already ship in PR 85, so B5 is a verify-and-pilot step, not a rebuild. Reason: code present (league_live.py, alpaca_stream.ps1).
 - 2026-12-15 2025 headlines: Finnhub store only starts 2025-12-16. Pick: run 2025 blind with headline columns flagged missing (never guessed), and pilot Alpaca news history in B5 (free data plan, emci already said yes to data-only). Not a fork: $0.
 ## Later
+## B1 (built, run pending)
+- Code: crowd_data/league_blind.py, `league_run.py --task blind`, config `league.blind`, tests/test_league_blind.py (4 pass, Python 3.13 sandbox; PC has 3.11 only).
+- Run on PC (crowd-work-followup, PowerShell): `python crowd-data\league_run.py --task blind` -> data\league\blind\blind_report.md + blind_*_preds.parquet. Refits the full 2025-26 window; expect minutes-to-tens-of-minutes, no network, no spend.

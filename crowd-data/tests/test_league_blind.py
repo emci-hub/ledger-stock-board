@@ -167,3 +167,11 @@ def test_pillar_weights_are_measured_only_from_before_the_month(tmp_path):
         d.to_parquet(f)
     t2, _ = LB.asof_prop(tmp_path, cfg, tab)
     pd.testing.assert_frame_equal(t1.sort_values(["ticker", "date"]).reset_index(drop=True), t2.sort_values(["ticker", "date"]).reset_index(drop=True))
+
+
+def test_audit_reads_missing_and_have_flags_not_nan():
+    cfg = _cfg()
+    cfg["league"]["blind"]["audit_columns"] = ["talk_missing", "fil_have"]
+    t = pd.DataFrame({"date": pd.to_datetime(["2025-01-02", "2025-01-03", "2026-01-02", "2026-01-05"]), "talk_missing": [1.0, 1.0, 0.0, 1.0], "fil_have": [0.0, 1.0, 1.0, 1.0]})
+    av = LB.availability(t, cfg)["missing_share"]
+    assert av["talk_missing"] == {"2025": 1.0, "2026": 0.5} and av["fil_have"] == {"2025": 0.5, "2026": 0.0}

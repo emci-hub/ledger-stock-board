@@ -81,3 +81,89 @@ def test_thin_slice_says_too_few():
     preds = pd.DataFrame({"date": pd.bdate_range("2025-01-02", periods=30), "y": np.arange(30) - 10.0, "p_base_rate": 0.5, "p_ridge": 0.6})
     rows = LB.slices(preds, cfg, "direction")
     assert all(r.get("note") == "too few, no verdict" for r in rows)
+
+
+# ---- resume, speed, as-of (emci 2026-12-16 fix plan) ----
+from crowd_data import league as LG  # noqa: E402
+from crowd_data import paper_models as PM  # noqa: E402
+from crowd_data import timeline_model as TMOD  # noqa: E402
+
+
+def _small_cfg():
+    cfg = _cfg()
+    cfg["league"]["start"] = "2025-01-02"
+    cfg["league"]["engines"] = ["base_rate", "ridge"]
+    cfg["league"]["size"]["engines"] = ["base_rate", "ridge"]
+    return cfg
+
+
+def test_finished_sections_are_reused_on_restart_and_a_changed_config_starts_clean(tmp_path, monkeypatch):
+    cfg, t = _small_cfg(), _table(n_days=420)
+    key = LB.table_key(t, cfg)
+    p0 = LG.walk_forward(t, cfg, LG.Ckpt(tmp_path, key))
+    ck2 = LG.Ckpt(tmp_path, key)
+    monkeypatch.setattr(PM, "fit_one", lambda *a, **k: (_ for _ in ()).throw(AssertionError("a finished section was refit")))
+    p1 = LG.walk_forward(t, cfg, ck2)
+    pd.testing.assert_frame_equal(p0.reset_index(drop=True), p1.reset_index(drop=True))
+    assert ck2.loaded > 0 and ck2.fitted == 0
+    assert (tmp_path / "status.json").exists() and '"of"' in (tmp_path / "status.json").read_text()
+    ck3 = LG.Ckpt(tmp_path, "another-key")
+    assert not list(tmp_path.rglob("s*.parquet")) and ck3.loaded == 0
+
+
+def test_a_half_written_section_is_refit_not_trusted(tmp_path):
+    cfg, t = _small_cfg(), _table(n_days=420)
+    key = LB.table_key(t, cfg)
+    LG.walk_forward(t, cfg, LG.Ckpt(tmp_path, key))
+    f = sorted((tmp_path / "direction").glob("s*.parquet"))[0]
+    f.write_bytes(b"not a parquet file")
+    ck = LG.Ckpt(tmp_path, key)
+    p = LG.walk_forward(t, cfg, ck)
+    assert len(p) > 0 and ck.fitted == 1
+
+
+def test_hist_booster_fits_without_fingerprint_and_exact_booster_is_the_default():
+    rng = np.random.default_rng(0)
+    d = pd.DataFrame({"ticker": "A", "date": pd.bdate_range("2024-01-02", periods=300), "y": rng.normal(size=300), "x1": rng.normal(size=300)})
+    spec = {"id": "b", "kind": "boosting", "n_estimators": 20, "max_depth": 2, "learning_rate": 0.1, "subsample": 0.8, "seed": 1}
+    m = PM.fit_one({**spec, "impl": "hist"}, d, ["x1"], "y", fingerprint=False)
+    assert m.train_hash == "walk-forward" and len(m.predict(d)) == 300
+    assert type(PM.fit_one(spec, d, ["x1"], "y").est).__name__ == "GradientBoostingClassifier"
+    cfg = _cfg()
+    assert LG._specs(cfg)["boost"].get("impl") is None
+    assert LG._specs(LB.blind_cfg(cfg))["boost"]["impl"] == "hist"
+
+
+def test_asof_move_scale_never_reads_the_open_label_window_or_later():
+    days = pd.DataFrame({"date": pd.bdate_range("2024-01-02", periods=200)})
+    q = pd.Series(np.abs(np.random.default_rng(1).normal(size=200)), index=pd.DatetimeIndex(days["date"]))
+    a = TMOD.asof_base(days, q, 5, 20)
+    q2 = q.copy()
+    q2.iloc[100:] *= 50.0
+    b = TMOD.asof_base(days, q2, 5, 20)
+    pd.testing.assert_series_equal(a.iloc[:105], b.iloc[:105])       # day 100 is first seen by the scale at session 105 (horizon 5)
+    assert a.iloc[:24].isna().all() and a.iloc[30:].notna().all()    # too few earlier quiet days = missing, never filled
+
+
+def test_pillar_weights_are_measured_only_from_before_the_month(tmp_path):
+    from test_league_morning import _world
+    cfg = _world(tmp_path)
+    cfg["league"]["horizon"] = 5
+    st = tmp_path / "store" / "stocks"
+    idx = pd.read_parquet(st / "HUB.parquet")["date"]
+    day0 = pd.Timestamp(idx.iloc[-3])
+    lg = tmp_path / cfg["league"]["out_dir"]
+    lg.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame([{"ticker": "HUB", "day0": day0, "sign": 1.0, "trust": 1.0}]).to_parquet(lg / "anchor_tags.parquet")
+    names = [p.stem for p in st.glob("*.parquet") if p.stem not in ("SPY", "SMH", "HUB")]
+    tab = pd.DataFrame([{"ticker": t, "date": d, "y": 0.0, "prop_dose": 9.0, "prop_binary": 9.0} for t in names for d in pd.to_datetime(idx.iloc[-6:])])
+    t1, info = LB.asof_prop(tmp_path, cfg, tab)
+    assert info["months"] == 1 and (t1["prop_dose"] != 9.0).all()           # the all-years numbers are replaced
+    cut = pd.Timestamp(day0.year, day0.month, 1)
+    for f in st.glob("*.parquet"):                                           # poison every price from the month's start on
+        d = pd.read_parquet(f)
+        m = pd.to_datetime(d["date"]) >= cut
+        d.loc[m, ["open", "high", "low", "close"]] = d.loc[m, ["open", "high", "low", "close"]] * np.random.default_rng(5).uniform(0.5, 2.0, (int(m.sum()), 4))
+        d.to_parquet(f)
+    t2, _ = LB.asof_prop(tmp_path, cfg, tab)
+    pd.testing.assert_frame_equal(t1.sort_values(["ticker", "date"]).reset_index(drop=True), t2.sort_values(["ticker", "date"]).reset_index(drop=True))

@@ -49,8 +49,10 @@ def train_hash(train: pd.DataFrame, features: list[str], spec: dict) -> str:
     return h.hexdigest()[:16]
 
 
-def fit_one(spec: dict, train: pd.DataFrame, features: list[str], label: str) -> SeedModel:
-    from sklearn.ensemble import GradientBoostingClassifier
+def fit_one(spec: dict, train: pd.DataFrame, features: list[str], label: str, fingerprint: bool = True) -> SeedModel:
+    """fingerprint=False skips the train-table hash (walk-forward refits never use it: ~780 hashes of the whole table were most of the wasted time).
+    spec["impl"] == "hist" fits sklearn's histogram booster (same depth / rounds / rate, no row subsample): ~100x faster than the exact booster."""
+    from sklearn.ensemble import GradientBoostingClassifier, HistGradientBoostingClassifier
     from sklearn.linear_model import LogisticRegression
     X = train.reindex(columns=features).fillna(0.0).to_numpy(dtype="float64")
     mu, sd = X.mean(0), X.std(0)
@@ -60,12 +62,15 @@ def fit_one(spec: dict, train: pd.DataFrame, features: list[str], label: str) ->
     est = None
     if spec["kind"] == "logistic":
         est = LogisticRegression(C=spec["C"], max_iter=2000).fit((X - mu) / sd, y)
+    elif spec["kind"] == "boosting" and spec.get("impl") == "hist":
+        est = HistGradientBoostingClassifier(max_iter=spec["n_estimators"], max_depth=spec["max_depth"], learning_rate=spec["learning_rate"],
+                                             random_state=spec["seed"], early_stopping=False).fit((X - mu) / sd, y)
     elif spec["kind"] == "boosting":
         est = GradientBoostingClassifier(n_estimators=spec["n_estimators"], max_depth=spec["max_depth"], learning_rate=spec["learning_rate"],
                                          subsample=spec["subsample"], random_state=spec["seed"]).fit((X - mu) / sd, y)
     elif spec["kind"] != "base_rate":
         raise ValueError(f"unknown model kind {spec['kind']}")
-    return SeedModel(spec, features, mu, sd, est, base, train_hash(train, features, spec))
+    return SeedModel(spec, features, mu, sd, est, base, train_hash(train, features, spec) if fingerprint else "walk-forward")
 
 
 def fit_seed(table: pd.DataFrame, cfg: dict, folder: Path, ledger=None, now=None) -> list[SeedModel]:

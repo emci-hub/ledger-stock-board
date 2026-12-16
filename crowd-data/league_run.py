@@ -99,7 +99,14 @@ def main(argv: list[str]) -> int:
         return 0
     if a.task == "blind":
         from crowd_data import league_blind as LB
-        res = LB.run(table, cfg)
+        if cfg["league"]["blind"].get("asof_table", True):
+            ap = root / cfg["paper_desk"]["day"]["table_file_asof"]
+            if not ap.exists():
+                print(f"blind needs the as-of table {ap} (move scale and news decay measured only from earlier rows). Run driver_lab.py event-objects to write it. Refusing to run on the full-sample table.")
+                return 2
+            from crowd_data import league_join as LJ2
+            table = LJ2.with_columns(pd.read_parquet(ap), cfg, root)
+        res = LB.run(table, cfg, root)
         bout = root / cfg["league"]["blind"]["out_dir"]
         bout.mkdir(parents=True, exist_ok=True)
         for k in ("direction", "size", "trust"):

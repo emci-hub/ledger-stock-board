@@ -30,3 +30,21 @@ def export(prep: pd.DataFrame, cfg: dict, root: Path) -> dict:
     today = df[(df["date"] == newest) & df["y"].isna()]
     today.to_parquet(today_f, index=False)
     return {"table": int(len(df)), "today": int(len(today)), "table_file": str(full), "cells_file": str(today_f)}
+
+
+def export_asof(prep: pd.DataFrame, cfg: dict, root: Path) -> dict:
+    """The as-of twin of the table (per-ticker move scale expanding from earlier quiet days only, news decay at the frozen priors). Whole table only: nothing scores today's rows from it."""
+    f = Path(root) / cfg["paper_desk"]["day"]["table_file_asof"]
+    if prep is None or prep.empty:
+        return {"table": 0}
+    f.parent.mkdir(parents=True, exist_ok=True)
+    df = prep.copy()
+    df["date"] = pd.to_datetime(df["date"])
+    for c in df.columns:
+        if df[c].dtype == object and c not in ("ticker", "layer", "last_key", "era"):
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+    for c in ("last_key", "layer", "era"):
+        if c in df:
+            df[c] = df[c].astype(str)
+    df.to_parquet(f, index=False)
+    return {"table": int(len(df)), "table_file": str(f)}

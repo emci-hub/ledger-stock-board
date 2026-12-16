@@ -525,6 +525,7 @@ def cmd_event_objects(cfg, a):
     macro, R, M, C = load_macro(cfg), reg_settings(cfg), MR.settings(cfg), DR.settings(cfg)
     bench = _rets(store, C["benchmark"])
     objs, gaps, frames, aux = [], [], {}, {}
+    quiet_ = {}                                      # per-ticker |abnormal move| on QUIET days: the as-of move scale reads only the earlier part of this
     for t, rows in feed.groupby("ticker"):
         sp = store / "stocks" / f"{t}.parquet"
         if not sp.exists():
@@ -545,6 +546,7 @@ def cmd_event_objects(cfg, a):
         q = q[q["regime"] == "QUIET"]
         base = float(q["abn"].abs().mean()) if len(q) else np.nan
         frames[t] = (day, base)
+        quiet_[t] = pd.Series(q["abn"].abs().to_numpy(), index=pd.DatetimeIndex(q["date"]))
         if (cfg["driver_lab"].get("chart_view") or {}).get("enabled") or (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
             from crowd_data import chart_data as CH
             CV = CH.settings(cfg)
@@ -835,6 +837,13 @@ def cmd_event_objects(cfg, a):
         prep_ = TM4.prepare_cells(raw_, cfg)
         from crowd_data import paper_export as PEX
         print("PAPER DESK EXPORT " + str(PEX.export(prep_, cfg, root)))     # the paper desk reads exactly this table (C7)
+        # the same table with the move scale and news decay measured only from EARLIER rows (blind training reads this one; the live paper desk keeps the table above)
+        TMc = TM4.settings(cfg)
+        frames_a = {t_: (d_, TM4.asof_base(d_, quiet_[t_], int(TMc["horizon"]), int(TMc["asof"]["min_quiet_days"]))) for t_, (d_, _b) in frames.items() if t_ in quiet_}
+        raw_a, _bca = TM4.build_table(cfg, frames_a, aux, objs, reg_df, None, blk_, cellx, asof=True)
+        if uni:
+            raw_a = raw_a[raw_a["ticker"].isin(UNI.shown(cfg))]
+        print("PAPER DESK EXPORT AS-OF " + str(PEX.export_asof(TM4.prepare_cells(raw_a, cfg), cfg, root)))
         inputs_ = set(TM4.OTHER) | set(TM4.MOOD) | set(TM4.TALK) | set(T4["mood"]["interactions"]) | {"good_p", "bad_p", "net_dose", "storm"} | \
             set(c for c in prep_.columns if c in T4["cells"]["features"] or c.startswith("layer_") or c in T4["cells"]["interactions"])
         integration = DC.audit(raw_, inputs_, cfg)

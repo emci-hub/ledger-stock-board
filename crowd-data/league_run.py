@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
@@ -97,6 +97,16 @@ def main(argv: list[str]) -> int:
         res = LJ.check(base, j, feats, cfg)
         print(res)
         return 0
+    if a.task == "coverage":
+        from crowd_data import league_coverage as CV
+        ap_ = root / cfg["paper_desk"]["day"]["table_file_asof"]
+        tab_ = pd.read_parquet(ap_ if ap_.exists() else src)
+        res = CV.run(root, cfg, tab_)
+        bout = root / cfg["league"]["blind"]["out_dir"]
+        bout.mkdir(parents=True, exist_ok=True)
+        (bout / "coverage_report.md").write_text(res["md"], encoding="utf-8")
+        print(res["md"])
+        return 0 if res["pass"] else 5
     if a.task == "blind":
         from crowd_data import league_blind as LB
         if cfg["league"]["blind"].get("asof_table", True):
@@ -106,6 +116,12 @@ def main(argv: list[str]) -> int:
                 return 2
             from crowd_data import league_join as LJ2
             table = LJ2.with_columns(pd.read_parquet(ap), cfg, root)
+            from crowd_data import league_coverage as CV2
+            gate_ = CV2.run(root, cfg, table)
+            print(gate_["md"])
+            if not gate_["pass"]:
+                print("COVERAGE GATE FAILED: a source has data in a year the table does not carry. Refusing to run blind.")
+                return 5
         res = LB.run(table, cfg, root)
         bout = root / cfg["league"]["blind"]["out_dir"]
         bout.mkdir(parents=True, exist_ok=True)

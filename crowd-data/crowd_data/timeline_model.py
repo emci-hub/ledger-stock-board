@@ -189,7 +189,8 @@ def build_table(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.
         if t not in aux:
             continue
         d = dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg, cfg, aux[t][1],
-                    {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3] if len(aux[t]) > 3 else None, "filed": aux[t][4] if len(aux[t]) > 4 else None}, asof=asof)
+                    {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3] if len(aux[t]) > 3 else None, "filed": aux[t][4] if len(aux[t]) > 4 else None,
+                     "talk": aux[t][5] if len(aux[t]) > 5 else None}, asof=asof)      # headlines + analyst Buy %: this key was missing, so every table row had talk_missing=1 / reco_missing=1
         if len(d):
             if cellx and t in cellx:
                 d = d.merge(cellx[t], on="date", how="left")

@@ -1468,6 +1468,20 @@ league:                            # step 1 of linking the engines (emci 2026-12
     slices: [year, half]           # descriptive per-period Brier skill vs base rate; verdicts come from the pooled window only
     min_slice_rows: 200            # a slice with fewer scored rows prints "too few, no verdict"
     audit_columns: [talk_missing, reco_missing, iv_missing, iv_runup_missing, pcr_missing, surprise_missing, size_missing, cone_missing, tag_missing, fil_have, mcap_usd_b, spill]   # missing share per year; missing is flagged, never filled
+  coverage:                        # BLIND-PREREG step 1c (emci 2026-12-16): per-input coverage gate. A source with data in a year must reach the table in that year or the blind run refuses to start.
+    gate: [headline, analyst]      # inputs whose absence from the table, in a year the source has data, FAILS the gate
+    inputs:
+      headline: {column: talk_missing, source: news}          # 1 = no headline cache for that day
+      analyst: {column: reco_missing, source: reco}           # 1 = no analyst recommendation old enough (31-day lag)
+      putcall: {column: pcr_missing, source: options_volume}  # dropped and listed when the stored options carry no volume
+      iv: {column: iv_missing, source: none}                  # reported only
+      surprise: {column: surprise_missing, source: none}      # reported only
+      cone: {column: cone_missing, source: none}              # reported only
+    news_dir: store/talk/finnhub_news
+    reco_dir: store/talk/finnhub_reco
+    reco_lag_days: 31
+    options_sample: [NVDA, AMD, MSFT]   # tickers whose stored options are probed for a non-empty volume column (per year)
+    options_years: [2022, 2023, 2024, 2025, 2026]
   blind_doors:                     # BLIND-PREREG Amendment 1 (frozen 2026-12-15 before any door result): blind both-doors calibration per dated event class
     start: "2025-01-02"            # first scored landing day; earlier events only build the history
     classes:                       # event class -> source; 8-K classes read the filing's item codes from store/filings, earnings reads store/earnings

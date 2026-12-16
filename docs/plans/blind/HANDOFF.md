@@ -28,3 +28,10 @@ Found by timing here: exact booster 94 s on 60k x 70 in this sandbox vs 0.7 s fo
 
 ## Blind results in (2026-12-16): see BLIND-RESULTS.md. Direction no edge, size GREEN (boost +0.093 beats dumb vol +0.062 in every half-year), trust nothing, doors no class GREEN. Walk-forward took 242 s on the PC with the fixes.
 - Run it again (resumes nothing, new settings key): `powershell -ExecutionPolicy Bypass -File crowd-data\setup_blind_task.ps1 -NoTask` after `git pull` in crowd-work-followup.
+
+## Follow-up 2 (emci Dec 16 spec), branch claude/project-thread-j4inwl restarted from main dbc7bd8 (#86 merged)
+### Step 1 news wiring
+- 1a BREAK: `crowd-data/crowd_data/timeline_model.py` `build_table` (the `dataset(...)` call, ~line 191) built its extras dict from aux[t][3] (pcr) and aux[t][4] (filed) but never passed aux[t][5] (the talk frame), while the older model path (driver_lab.py:622) did. `dataset` then read `ex.get("talk")` = None and filled talk_missing=1, reco_missing=1 on every row. FIX: pass `"talk": aux[t][5]`. Put/call: `pcr` is built only from the options `volume` column; whether the stored options carry volume is checked per year by the coverage gate on the PC (dropped and listed if empty, never imputed).
+- 1b TEST: `test_table_carries_headline_and_analyst_columns_on_the_right_dates_asof` (fails before the fix, passes after; later headlines moved 40 days change nothing earlier).
+- 1c GATE: `league_coverage.py`, `league_run.py --task coverage`; the blind task refuses to run when a source has data in a year the table does not carry (exit 5). Needs a table rebuild on the PC to show real numbers.
+- 1d LIVE: the live day table is written by the same `build_table` (introduced in #82, 2026-12-11; `talk` frame added to the older model path in #81, same day), so the live table's headline and analyst columns have been empty since the table first existed, 2026-12-11. The live paper desk's feature set is every numeric non-meta column (`paper_models.feature_columns`), so those two flags were constants. Report only: no live change here; the same fix will reach the live table on its next rebuild (it adds real values from 2025-12-16 on).

@@ -175,3 +175,17 @@ def test_audit_reads_missing_and_have_flags_not_nan():
     t = pd.DataFrame({"date": pd.to_datetime(["2025-01-02", "2025-01-03", "2026-01-02", "2026-01-05"]), "talk_missing": [1.0, 1.0, 0.0, 1.0], "fil_have": [0.0, 1.0, 1.0, 1.0]})
     av = LB.availability(t, cfg)["missing_share"]
     assert av["talk_missing"] == {"2025": 1.0, "2026": 0.5} and av["fil_have"] == {"2025": 0.5, "2026": 0.0}
+
+
+def test_coverage_gate_fails_when_the_source_has_data_but_the_table_is_empty_and_lists_dropped_inputs():
+    from crowd_data import league_coverage as CV
+    cfg = _cfg()
+    t = pd.DataFrame({"date": pd.to_datetime(["2025-06-02", "2025-06-03", "2026-06-01", "2026-06-02"]), "talk_missing": [1.0, 1.0, 1.0, 1.0], "reco_missing": [1.0, 1.0, 0.0, 0.0],
+                      "pcr_missing": 1.0, "iv_missing": 0.0, "surprise_missing": 0.0, "cone_missing": 1.0})
+    src = {"news": {2026: 500}, "reco": {2025: 40, 2026: 40}, "options_volume": {2025: 0.0, 2026: None}}
+    r = CV.check(t, src, cfg)
+    assert not r["pass"] and ("headline", 2026) in r["failed"] and ("analyst", 2025) in r["failed"]
+    assert ("headline", 2025) not in r["failed"]                       # no headline source in 2025: not a failure, never imputed
+    assert r["dropped"] == ["putcall"]
+    t2 = t.assign(talk_missing=[1.0, 1.0, 0.0, 0.0], reco_missing=[0.0, 0.0, 0.0, 0.0])
+    assert CV.check(t2, src, cfg)["pass"]

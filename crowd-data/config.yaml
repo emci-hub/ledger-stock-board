@@ -1467,7 +1467,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
     out_dir: league/blind          # under data_root; the 2026 league files are never overwritten
     slices: [year, half]           # descriptive per-period Brier skill vs base rate; verdicts come from the pooled window only
     min_slice_rows: 200            # a slice with fewer scored rows prints "too few, no verdict"
-    audit_columns: [good_p, bad_p, net_dose, surprise, iv_pct, iv_runup, pcr, talk_n, buy_pct, filing_burst, cone_p50_d5, mcap_usd_b, spill]   # missing share per year; missing is flagged, never filled
+    audit_columns: [talk_missing, reco_missing, iv_missing, iv_runup_missing, pcr_missing, surprise_missing, size_missing, cone_missing, tag_missing, fil_have, mcap_usd_b, spill]   # missing share per year; missing is flagged, never filled
   blind_doors:                     # BLIND-PREREG Amendment 1 (frozen 2026-12-15 before any door result): blind both-doors calibration per dated event class
     start: "2025-01-02"            # first scored landing day; earlier events only build the history
     classes:                       # event class -> source; 8-K classes read the filing's item codes from store/filings, earnings reads store/earnings

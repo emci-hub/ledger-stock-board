@@ -116,7 +116,8 @@ def availability(table: pd.DataFrame, cfg: dict) -> dict:
         if c not in df:
             absent.append(c)
             continue
-        out[c] = {y: float(g[c].isna().mean()) for y, g in df.groupby("_yr")}
+        flag = c.endswith("_missing")                       # the table fills a default and sets a *_missing flag: the flag, not NaN, says the value was not there
+        out[c] = {y: float((g[c] > 0).mean() if flag else g[c].isna().mean()) for y, g in df.groupby("_yr")}
     return {"missing_share": out, "no_column": absent}
 
 

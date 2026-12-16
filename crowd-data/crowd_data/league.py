@@ -18,6 +18,48 @@ KIND_TO_ENGINE = {"logistic": "ridge", "boosting": "boost"}
 VERDICT_ORDER = {"GREEN": 0, "YELLOW": 1, "BAR": 2, "UNDECIDED": 3, "RED": 4}
 
 
+class Ckpt:
+    """Resume + live status for a long walk-forward (blind run). Every finished 5-session section is written to disk the moment it is done; a restart with the
+    same config and table skips finished sections, a changed config or table starts clean (the old sections are never reused). status.json shows stage and section N of M."""
+
+    def __init__(self, folder, key: str):
+        import json
+        import time
+        from pathlib import Path
+        self.dir, self.key, self._json, self._time = Path(folder), key, json, time
+        self.dir.mkdir(parents=True, exist_ok=True)
+        man = self.dir / "manifest.json"
+        old = json.loads(man.read_text()).get("key") if man.exists() else None
+        if old != key:
+            for f in self.dir.rglob("*.parquet"):
+                f.unlink()
+            man.write_text(json.dumps({"key": key}))
+        self.t0, self.loaded, self.fitted = time.time(), 0, 0
+
+    def get(self, kind: str, k: int):
+        f = self.dir / kind / f"s{k:05d}.parquet"
+        if f.exists():
+            try:
+                df = pd.read_parquet(f)
+            except Exception:
+                return None                                   # a half-written file from a crash: refit that section
+            self.loaded += 1
+            return df
+        return None
+
+    def put(self, kind: str, k: int, df: pd.DataFrame) -> None:
+        (self.dir / kind).mkdir(exist_ok=True)
+        tmp = self.dir / kind / f"s{k:05d}.tmp"
+        df.to_parquet(tmp, index=False)
+        tmp.replace(self.dir / kind / f"s{k:05d}.parquet")      # atomic: a crash never leaves a section that looks finished
+        self.fitted += 1
+
+    def status(self, kind: str, k: int, total: int, note: str = "") -> None:
+        now = self._time.time()
+        (self.dir / "status.json").write_text(self._json.dumps({"stage": kind, "section": k + 1, "of": total, "loaded_from_disk": self.loaded, "fitted_now": self.fitted, "elapsed_s": round(now - self.t0),
+                                                                "updated_utc": pd.Timestamp.now(tz="UTC").isoformat(), "note": note}))
+
+
 def settings(cfg: dict) -> dict:
     return cfg["league"]
 
@@ -27,7 +69,7 @@ def _specs(cfg: dict) -> dict:
     for s in cfg["paper_desk"]["models"]["specs"]:
         e = KIND_TO_ENGINE.get(s["kind"])
         if e and e not in out:
-            out[e] = s
+            out[e] = {**s, "impl": cfg["league"]["boost_impl"]} if (e == "boost" and cfg["league"].get("boost_impl")) else s
     return out
 
 
@@ -63,15 +105,22 @@ def _counted_predict(train: pd.DataFrame, rows: pd.DataFrame, label: str, base: 
     return p, ab
 
 
-def walk_forward(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+def walk_forward(table: pd.DataFrame, cfg: dict, ckpt: "Ckpt | None" = None) -> pd.DataFrame:
     """DIRECTION: predictions for every scored row (test window, outcome known), one column p_<engine> each, plus abstain_counted."""
     L = settings(cfg)
     label, h = L["label"], int(L["horizon"])
     df, known, test, test_sessions, feats, specs = _setup(table, cfg)
     engines = list(L["engines"])
     parts = []
-    for b in range(0, len(test_sessions), int(L["refit_every"])):
+    total = (len(test_sessions) + int(L["refit_every"]) - 1) // int(L["refit_every"])
+    for bi, b in enumerate(range(0, len(test_sessions), int(L["refit_every"]))):
         block = test_sessions[b:b + int(L["refit_every"])]
+        if ckpt is not None:
+            hit = ckpt.get("direction", bi)
+            if hit is not None:
+                parts.append(hit)
+                ckpt.status("direction", bi, total, "from disk")
+                continue
         train = known[known["_i"] <= block[0] - h]                    # outcome already over before the block began
         rows = test[test["_i"].isin(block)].copy()
         up = (train[label] > 0).astype(float)
@@ -81,17 +130,20 @@ def walk_forward(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         out["p_base_rate"] = base
         for e in engines:
             if e in ("ridge", "boost"):
-                out[f"p_{e}"] = PM.fit_one(specs[e], train, feats, label).predict(rows) if enough else base
+                out[f"p_{e}"] = PM.fit_one(specs[e], train, feats, label, fingerprint=False).predict(rows) if enough else base
         if "counted" in engines:
             out["p_counted"], out["abstain_counted"] = _counted_predict(train, rows, label, base, int(L["min_cell_n"]))
         parts.append(out)
+        if ckpt is not None:
+            ckpt.put("direction", bi, out)
+            ckpt.status("direction", bi, total)
     if not parts:
         return pd.DataFrame(columns=["ticker", "date", label])
     res = pd.concat(parts, ignore_index=True).rename(columns={label: "y"})
     return res[[c for c in ["ticker", "date", "y", "last_key"] if c in res] + [c for c in res.columns if c.startswith("p_")] + (["abstain_counted"] if "abstain_counted" in res else [])]
 
 
-def walk_forward_size(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+def walk_forward_size(table: pd.DataFrame, cfg: dict, ckpt: "Ckpt | None" = None) -> pd.DataFrame:
     """SIZE: P(big move). big = |y| above the training rows' |y| quantile (cut re-estimated each refit from known rows only)."""
     L = settings(cfg)
     S = L["size"]
@@ -99,8 +151,15 @@ def walk_forward_size(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     df, known, test, test_sessions, feats, specs = _setup(table, cfg)
     vol = S["vol_column"]
     parts = []
-    for b in range(0, len(test_sessions), int(L["refit_every"])):
+    total = (len(test_sessions) + int(L["refit_every"]) - 1) // int(L["refit_every"])
+    for bi, b in enumerate(range(0, len(test_sessions), int(L["refit_every"]))):
         block = test_sessions[b:b + int(L["refit_every"])]
+        if ckpt is not None:
+            hit = ckpt.get("size", bi)
+            if hit is not None:
+                parts.append(hit)
+                ckpt.status("size", bi, total, "from disk")
+                continue
         train = known[known["_i"] <= block[0] - h].copy()
         if train.empty:
             continue
@@ -116,12 +175,15 @@ def walk_forward_size(table: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         for e in S["engines"]:
             if e in ("recent_vol", "iv_pct", "dumb_vol"):                 # the dumb baselines: plain volatility persistence and/or IV percentile only
                 cols = {"recent_vol": [vol], "iv_pct": list(S["iv_columns"]), "dumb_vol": [vol] + list(S["iv_columns"])}[e]
-                out[f"p_{e}"] = PM.fit_one(specs["ridge"], train, cols, "_sz").predict(rows) if (enough and all(c in df for c in cols)) else base
+                out[f"p_{e}"] = PM.fit_one(specs["ridge"], train, cols, "_sz", fingerprint=False).predict(rows) if (enough and all(c in df for c in cols)) else base
             elif e in ("ridge", "boost"):
-                out[f"p_{e}"] = PM.fit_one(specs[e], train, feats, "_sz").predict(rows) if enough else base
+                out[f"p_{e}"] = PM.fit_one(specs[e], train, feats, "_sz", fingerprint=False).predict(rows) if enough else base
         if "counted" in S["engines"]:
             out["p_counted"], out["abstain_counted"] = _counted_predict(train, rows, "_sz", base, int(L["min_cell_n"]))
         parts.append(out)
+        if ckpt is not None:
+            ckpt.put("size", bi, out)
+            ckpt.status("size", bi, total)
     if not parts:
         return pd.DataFrame(columns=["ticker", "date", label])
     res = pd.concat(parts, ignore_index=True).rename(columns={label: "y"})
@@ -182,7 +244,7 @@ def walk_forward_trust(table: pd.DataFrame, dir_preds: pd.DataFrame, cfg: dict) 
             continue                                                     # warm-up: not scored
         rows = d[d["_i"].isin(block)]
         out = rows[["ticker", "date", "right", "dist"]].copy()
-        out["p_meta"] = PM.fit_one(spec, train, meta_feats, "_ok").predict(rows)
+        out["p_meta"] = PM.fit_one(spec, train, meta_feats, "_ok", fingerprint=False).predict(rows)
         parts.append(out)
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["ticker", "date", "right", "dist", "p_meta"])
 
@@ -450,10 +512,10 @@ def _gate(L: dict, require_enabled: bool):
         raise PermissionError("league.enabled is false: flip it in crowd-data/config.local.yaml (measurement only, changes no live number)")
 
 
-def run(table: pd.DataFrame, cfg: dict, require_enabled: bool = False) -> dict:
+def run(table: pd.DataFrame, cfg: dict, require_enabled: bool = False, ckpt: "Ckpt | None" = None) -> dict:
     L = settings(cfg)
     _gate(L, require_enabled)
-    preds = walk_forward(table, cfg)
+    preds = walk_forward(table, cfg, ckpt)
     if preds.empty:
         return {"task": "direction", "table": [], "alpha_each": None, "n_rows": 0, "preds": preds, "overlap": None, "window": None}
     res = score(preds, cfg)
@@ -465,10 +527,10 @@ def run(table: pd.DataFrame, cfg: dict, require_enabled: bool = False) -> dict:
     return res
 
 
-def run_size(table: pd.DataFrame, cfg: dict, require_enabled: bool = False) -> dict:
+def run_size(table: pd.DataFrame, cfg: dict, require_enabled: bool = False, ckpt: "Ckpt | None" = None) -> dict:
     L = settings(cfg)
     _gate(L, require_enabled)
-    preds = walk_forward_size(table, cfg)
+    preds = walk_forward_size(table, cfg, ckpt)
     if preds.empty:
         return {"task": "size", "table": [], "alpha_each": None, "n_rows": 0, "preds": preds, "window": None}
     res = score(preds, cfg, kind="size")

@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
@@ -96,6 +96,33 @@ def main(argv: list[str]) -> int:
         feats = PM.feature_columns(j, cfg["paper_desk"]["models"])
         res = LJ.check(base, j, feats, cfg)
         print(res)
+        return 0
+    if a.task == "blind":
+        from crowd_data import league_blind as LB
+        if cfg["league"]["blind"].get("asof_table", True):
+            ap = root / cfg["paper_desk"]["day"]["table_file_asof"]
+            if not ap.exists():
+                print(f"blind needs the as-of table {ap} (move scale and news decay measured only from earlier rows). Run driver_lab.py event-objects to write it. Refusing to run on the full-sample table.")
+                return 2
+            from crowd_data import league_join as LJ2
+            table = LJ2.with_columns(pd.read_parquet(ap), cfg, root)
+        res = LB.run(table, cfg, root)
+        bout = root / cfg["league"]["blind"]["out_dir"]
+        bout.mkdir(parents=True, exist_ok=True)
+        for k in ("direction", "size", "trust"):
+            if res[k].get("n_rows"):
+                res[k]["preds"].to_parquet(bout / f"blind_{k}_preds.parquet", index=False)
+        (bout / "blind_report.md").write_text(res["md"], encoding="utf-8")
+        print(res["md"])
+        return 0
+    if a.task == "doors":
+        from crowd_data import league_doors as LD
+        res = LD.run(root, cfg)
+        bout = root / cfg["league"]["blind"]["out_dir"]
+        bout.mkdir(parents=True, exist_ok=True)
+        res["res"].to_parquet(bout / "blind_doors.parquet", index=False)
+        (bout / "blind_doors_report.md").write_text(res["md"], encoding="utf-8")
+        print(res["md"])
         return 0
     if a.task == "tiers":
         from crowd_data import league_tiers as LTI

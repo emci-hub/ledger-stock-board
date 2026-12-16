@@ -45,6 +45,7 @@
 
   addLink("/desk", "Stock Desk");
   addLink("/events", "Event Desk");
+  addLink("/calendar", "Critical dates");
   markCurrent();
 
   if (!window.fetch) return;

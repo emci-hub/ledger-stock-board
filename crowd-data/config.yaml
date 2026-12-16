@@ -941,6 +941,7 @@ driver_lab:
     train_start: "2022-11-30"
     train_end: "2024-12-31"
     test_start: "2025-01-01"
+    asof: {min_quiet_days: 60}    # the as-of table's move scale needs this many earlier quiet days, else the row's scaled columns are missing (never filled)
     horizon: 5                    # sessions of abnormal return in the label
     pool_penalty_x: 4.0           # pool columns penalised this much harder than sign columns (partial pooling)
     C: 0.5
@@ -1426,6 +1427,7 @@ paper_desk:
     result_file: paper/retest_result.json   # written once; a second run refuses
   day:                             # C7: the daily run
     cells_file: paper/today_cells.parquet   # today's day-cell rows (ticker, features..., cone_p50_d5), written by driver_lab via paper_export
+    table_file_asof: paper/day_cells_table_asof.parquet   # same table with the per-ticker move scale expanding (earlier quiet days only) and news decay at the prior days; read by the blind run only
     table_file: paper/day_cells_table.parquet   # the whole prepared day-cell table; the seed trains from it (rows up to seed_end only)
     expected_move_column: cone_p50_d5       # counted expected 5-day move in percent; missing = NO TRADE
     max_cells_age_days: 4                   # the newest cells row may be this many calendar days old (weekend + a holiday); older = stale = nothing trades
@@ -1458,6 +1460,30 @@ league:                            # step 1 of linking the engines (emci 2026-12
     bench: dumb_vol                # Amendment 2: the dumb volatility baseline an engine must beat to 'add' anything (emci 2026-12-14)
     engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
     context_engines: [counted]     # Amendment 3 (emci 2026-12-14): demoted to explainer/context, shown but not ranked or carried
+  blind:                           # BLIND-PREREG.md (frozen 2026-12-15 before any result): same walk-forward, test window starts a year earlier. Measurement only.
+    start: "2025-01-02"            # first blind test session; earlier rows train only
+    boost_impl: hist               # the blind run fits boost with the histogram booster (same depth/rounds/rate, no row subsample): the exact booster took ~460 s a refit. Live guesses keep the exact one.
+    asof_table: true               # the blind run reads paper_desk.day.table_file_asof (move scale + decay days measured only from earlier rows); it refuses to run on the full-sample table
+    out_dir: league/blind          # under data_root; the 2026 league files are never overwritten
+    slices: [year, half]           # descriptive per-period Brier skill vs base rate; verdicts come from the pooled window only
+    min_slice_rows: 200            # a slice with fewer scored rows prints "too few, no verdict"
+    audit_columns: [talk_missing, reco_missing, iv_missing, iv_runup_missing, pcr_missing, surprise_missing, size_missing, cone_missing, tag_missing, fil_have, mcap_usd_b, spill]   # missing share per year; missing is flagged, never filled
+  blind_doors:                     # BLIND-PREREG Amendment 1 (frozen 2026-12-15 before any door result): blind both-doors calibration per dated event class
+    start: "2025-01-02"            # first scored landing day; earlier events only build the history
+    classes:                       # event class -> source; 8-K classes read the filing's item codes from store/filings, earnings reads store/earnings
+      earnings: {source: earnings}
+      results_8k: {source: items, items: ["2.02"]}
+      deal_8k: {source: items, items: ["1.01", "2.01"]}
+      leader_8k: {source: items, items: ["5.02"]}
+      distress_8k: {source: items, items: ["1.03", "2.04", "2.06", "3.01", "4.02"]}
+      other_8k: {source: items, items: ["7.01", "8.01"]}
+    min_prior: 30                  # prior same-class events needed before a door is stated (else no door, never a default number)
+    min_n: 30                      # scored events a class needs before it gets a verdict, else "too few, no verdict"
+    k_default: 0.5                 # shrink toward 50/50 until k can be fitted on earlier scored events
+    k_min_rows: 100                # earlier scored events needed before k is fitted (all classes pooled, strictly earlier landing days)
+    bootstrap: {reps: 1000, seed: 20261215}
+    buckets: [0.0, 0.4, 0.45, 0.5, 0.55, 0.6, 1.0]
+    open_hm: [9, 30]
   guesses:                         # Amendment 18 (emci unify steps 4-5): every morning size guess is stored and graded when its 5-session answer is known
     engines: [base_rate, recent_vol, iv_pct, dumb_vol, ridge, boost, counted]
     min_graded: 300                # fewer graded before-bell guesses than this = "too few, no verdict"
@@ -1544,7 +1570,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       exclude: [close_loc_proxy, spill_dose_hyp, spill_binary_n_hyp]
       from: "2022-11-30"
     calendar:                       # permanent forward earnings source (Finnhub free /calendar/earnings), key in env FINNHUB_API_KEY; no key = no pull
-      days_ahead: 21
+      days_ahead: 150
       store: store/calendar/finnhub_earnings.parquet
     morning:                        # plain-English board read before the bell, logged (no trade call)
       out_dir: league/morning
@@ -1559,6 +1585,12 @@ league:                            # step 1 of linking the engines (emci 2026-12
       lean_threshold: 0.6           # Amendment 8: a lean is stated only when >= 60% of past cases sit on one side; both doors are always shown
       door_shrink: {apply: true, k: 0.0}   # dial: stated door chance = 0.5 + k * (counted share - 0.5). k comes from the earnings-day calibration report (fit on the first 60%, checked on the last 40%)
       linked_events: {enabled: true, skip_info_kinds: [market_recap, analyst_move]}   # DIAL (off, Amendment 14): a pillar's own headline also lands on each linked name's timeline as a size flag (direction 50/50, no sign carried)
+      critical:                     # critical-dates board (emci 2026-12-15): next date, days away, stamp, doors, expected move, cluster warning, one combined calendar
+        file: calendars/critical_dates.csv   # manual seeded dates; source + added required per row, labelled manual on screen
+        watch: [NVDA, ORCL, META, MSFT, AMD, AVGO, TSLA]   # the "my calendar" list (held/watched); pillars + any name with a dated row always included. Edit freely.
+        cluster_days: 7             # this many calendar days ...
+        cluster_min: 3              # ... holding this many dated items = stacked-anchor warning
+        show_days: 400              # items further out than this are not listed
       stack_factor: 0.56            # same-direction stacking is sub-additive (step 0 measured ratio)
       max_binary_in_stack: 4
       bottom_third: 0.3333

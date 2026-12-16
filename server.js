@@ -970,6 +970,11 @@ app.get("/events", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "events.html"));
 });
 
+/** Critical dates board (site login like /events); data comes from /api/events structure.calendar. */
+app.get("/calendar", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "calendar.html"));
+});
+
 /** Dial CROWD_SIGNAL_CHART (config/signalsChart.json): each open CALL/PUT ticket gets a `view` block for the pick chart. */
 async function withChartViews(tickets, sample) {
   if (!signalChart.chartOn()) return tickets;

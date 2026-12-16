@@ -24,13 +24,28 @@ def settings(cfg: dict) -> dict:
     return cfg["driver_lab"]["timeline_model"]
 
 
+def asof_base(day: pd.DataFrame, quiet_abs: pd.Series, horizon: int, min_obs: int) -> pd.Series:
+    """Expanding per-ticker move scale: at session j the mean |abnormal move| of QUIET days up to session j - horizon (so a label that is still open never feeds the scale).
+    Fewer than min_obs quiet days = NaN (the row's scaled columns are then missing, never filled)."""
+    dates = pd.DatetimeIndex(day["date"])
+    q = quiet_abs.reindex(dates)
+    cnt = q.notna().astype(float).cumsum().shift(horizon)
+    tot = q.fillna(0.0).cumsum().shift(horizon)
+    out = (tot / cnt).where(cnt >= min_obs)
+    out.index = dates
+    return out
+
+
 def dataset(t: str, day: pd.DataFrame, base: float, objs_t: pd.DataFrame, vx: pd.Series, earn: pd.DataFrame | None,
-            reg: pd.DataFrame, cfg: dict, ivp: pd.Series | None = None, extras: dict | None = None) -> pd.DataFrame:
+            reg: pd.DataFrame, cfg: dict, ivp: pd.Series | None = None, extras: dict | None = None, asof: bool = False) -> pd.DataFrame:
+    """asof=True: base is an expanding Series (earlier quiet days only) and the news decay days are the frozen priors, nothing measured on later years."""
     S, T = settings(cfg), TL.settings(cfg)
     n = len(day)
-    if n < 60 or not base or base <= 0:
+    scalar = not isinstance(base, pd.Series)
+    if n < 60 or base is None or (scalar and not base > 0):
         return pd.DataFrame()
-    dec, extra = T["decay_days"], T["stack_extra"]
+    bvec = np.full(n, float(base)) if scalar else base.reindex(pd.DatetimeIndex(day["date"])).to_numpy(dtype="float64")
+    dec, extra = ({} if asof else T["decay_days"]), T["stack_extra"]
     abn = day["abn"].to_numpy(dtype="float64")
     items, seen = [], {}
     for r in objs_t.sort_values("i").itertuples(index=False):
@@ -123,14 +138,14 @@ def dataset(t: str, day: pd.DataFrame, base: float, objs_t: pd.DataFrame, vx: pd
         out[c] = (tk[c].reindex(dates).fillna(dflt).to_numpy() if tk is not None and len(tk) else np.full(n, dflt))
     out["vol_have"] = np.full(n, 1.0 if len(vx) else 0.0)
     out["paper_vs_talk"] = np.full(n, np.nan)                       # slot for the paper-vs-talk tag; empty until it is built
-    out["recent_move_x"] = (pd.Series(np.abs(abn)).rolling(5, min_periods=3).mean() / base).to_numpy()
+    out["recent_move_x"] = (pd.Series(np.abs(abn)).rolling(5, min_periods=3).mean().to_numpy() / bvec)
     out["volume_x"] = (vx.reindex(dates.values).fillna(1.0).clip(0, 8).to_numpy() if len(vx) else np.ones(n))
     h = S["horizon"]
     fwd = np.full(n, np.nan)
     for j in range(n - h):
         w = abn[j + 1:j + h + 1]
         if np.isfinite(w).all():
-            fwd[j] = w.sum() / base
+            fwd[j] = w.sum() / bvec[j]
     out["y"] = fwd
     df = pd.DataFrame(out)
     if len(reg):
@@ -163,7 +178,7 @@ def _design(df, pool_cols, scale_pool, mu=None, sd=None, extra=()):
 
 
 def build_table(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.DataFrame, names: list[str] | None = None,
-                blocks: pd.DataFrame | None = None, cellx: dict | None = None):
+                blocks: pd.DataFrame | None = None, cellx: dict | None = None, asof: bool = False):
     """The ticker-day cell table: every factor is a column here and the model reads only from it. cellx[t] = per-ticker frame (date + extra
     factor columns from day_cells) merged by date. Returns (df, block column names)."""
     S = settings(cfg)
@@ -174,7 +189,7 @@ def build_table(cfg: dict, frames: dict, aux: dict, objs: pd.DataFrame, reg: pd.
         if t not in aux:
             continue
         d = dataset(t, day, base, objs[(objs["ticker"] == t) & (objs["era"] == "ai_race")], aux[t][0], aux[t][2], reg, cfg, aux[t][1],
-                    {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3] if len(aux[t]) > 3 else None, "filed": aux[t][4] if len(aux[t]) > 4 else None})
+                    {"iv_atm": day.set_index("date")["iv_atm"] if "iv_atm" in day else None, "pcr": aux[t][3] if len(aux[t]) > 3 else None, "filed": aux[t][4] if len(aux[t]) > 4 else None}, asof=asof)
         if len(d):
             if cellx and t in cellx:
                 d = d.merge(cellx[t], on="date", how="left")

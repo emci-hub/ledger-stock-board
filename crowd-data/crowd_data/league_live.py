@@ -151,6 +151,13 @@ def health(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
             continue
         age = (now - pd.Timestamp(e["last_ok"])).total_seconds() / 60
         out[pipe] = {"status": "ok" if age <= float(S["stale_minutes"]) or not in_hours(now, cfg) else "STALE", "last_ok_minutes_ago": round(age, 1), "last_new": e.get("last_new"), "last_error": e.get("last_error")}
+    lock = _out(root, cfg) / "alpaca_stream.lock"
+    if "alpaca" in out and lock.exists():                      # a quiet stream (no article for our names) is not a dead one: show when ANY message last arrived
+        try:
+            b = json.loads(lock.read_text())
+            out["alpaca"]["stream"] = {"state": b.get("state"), "connects": b.get("connects"), "messages": b.get("messages"), "last_message_any_ticker": b.get("last_message_any_ticker") or None, "heartbeat": b.get("beat")}
+        except ValueError:
+            pass
     return out
 
 
@@ -520,7 +527,7 @@ def alpaca_stream(root: Path, cfg: dict, connect, key: str, secret: str, now_fn=
     tickers = {p.stem for p in (root / "store" / "talk" / "finnhub_news").glob("*.parquet")}
     stats = {"connects": 0, "messages": 0, "articles_for_us": 0, "new_headlines": 0, "stamped": 0, "timeline_refreshes": 0, "errors": [], "started": str(started)}
     backoff = float(S["stream_backoff_start"])
-    last_tl, pending_tl = None, False
+    last_tl, pending_tl, last_msg = None, False, ""
     mono0 = time.monotonic()
 
     def done() -> bool:
@@ -572,9 +579,11 @@ def alpaca_stream(root: Path, cfg: dict, connect, key: str, secret: str, now_fn=
                         stats["errors"].append(f"catchup {type(e).__name__}: {e}"[:200])
                 health_update(root, cfg, "alpaca", True, 0, now_fn())
                 while not done():
-                    _beat(lock, now_fn(), {"state": "streaming", "connects": stats["connects"], "articles_for_us": stats["articles_for_us"]})
+                    _beat(lock, now_fn(), {"state": "streaming", "connects": stats["connects"], "articles_for_us": stats["articles_for_us"], "messages": stats["messages"], "timeline_refreshes": stats["timeline_refreshes"], "last_message_any_ticker": last_msg})
                     try:
                         raw = ws.recv(float(S["stream_idle_seconds"]))
+                        if raw:
+                            last_msg = str(now_fn())
                     except TimeoutError:
                         maybe_timeline()
                         health_update(root, cfg, "alpaca", True, 0, now_fn())
@@ -630,6 +639,35 @@ def stream_hours(now: pd.Timestamp, cfg: dict) -> bool:
         return False
     a, b = settings(cfg)["stream_hours_et"]
     return a <= et.strftime("%H:%M") <= b
+
+
+def load_news_all(root: Path, cfg: dict) -> pd.DataFrame:
+    """Everything the morning read and the timeline may see: the stored Finnhub headlines PLUS the live pipes that Finnhub does not carry (Alpaca push, SEC). Before this the Alpaca
+    headlines were dosed and stored but never reached the timeline. A live row that Finnhub also has (same ticker, same story inside `dedup_hours`) is dropped, so one story = one row."""
+    base = LT.load_news(root)
+    f = _out(root, cfg) / "classified.parquet"
+    if not f.exists():
+        return base
+    live = pd.read_parquet(f)
+    live = live[live["pipe"].isin([p for p in settings(cfg)["pipes"] if p != "finnhub"])] if "pipe" in live else live.iloc[0:0]
+    if live.empty:
+        return base
+    S = settings(cfg)
+    keep = []
+    bt = pd.to_datetime(base["time"], utc=True) if len(base) else pd.Series([], dtype="datetime64[ns, UTC]")
+    by = {t: g for t, g in base.assign(_t=bt).groupby("ticker")} if len(base) else {}
+    for r in live.itertuples():
+        g = by.get(r.ticker)
+        dup = False
+        if g is not None:
+            t = pd.Timestamp(r.time)
+            t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+            near = g[(g["_t"] - t).abs() <= pd.Timedelta(hours=float(S["dedup_hours"]))]
+            dup = any(same_story(r.headline, h, int(cfg["league"]["anchor"]["tiers"]["dedup"]["key_chars"]), float(S["dedup_jaccard"])) for h in near["headline"])
+        keep.append(not dup)
+    live = live[keep]
+    cols = [c for c in base.columns if c in live.columns] or ["ticker", "time", "headline"]
+    return pd.concat([base, live[cols]], ignore_index=True)
 
 
 def report_md(r: dict, n_show: int = 12) -> str:

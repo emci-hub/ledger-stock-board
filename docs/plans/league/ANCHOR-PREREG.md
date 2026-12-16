@@ -162,3 +162,9 @@ Finding first (code reading): the app does NOT filter rumor from real today. Sto
 - **Paper loop (step 5):** when a guess's 5-session answer is known (the day-cell table gains y for that row), the grade task fills y, big and the graded-at time. The scoreboard (`league/league_report_guesses.md`, also in the morning read doc and on /events) is graded on before-bell guesses only: Brier skill of every engine vs the base rate and vs dumb_vol, with the count of graded and pending guesses. Fewer than `league.guesses.min_graded` graded guesses = "too few, no verdict". Nothing flips a number or a dial from this board; Boost stays the carried engine until a pre-registered amendment says otherwise.
 - Paper only, display only, no call/put lean, $0, ships ON.
 - **Amendment 18a (same day, found on the first PC run):** the day-cell table can be one session behind (rebuilt by the evening price run), so a morning guess may rest on features older than the last closed session, and part of its 5-session window is then already over. Such a guess is stored with `stale = true` and never counted; the scoreboard shows the stale count. A guess counts only when its feature date is the last closed session before the bell.
+
+## Amendment 19 (2026-12-15, found in the first live day)
+
+- **Live-store headlines now reach the timeline.** The morning read and timeline loaded only the stored Finnhub files, so Alpaca (and SEC) headlines were stamped and dosed but never shown on a stock's timeline. They now load Finnhub files plus the live pipes' rows (`league_live.load_news_all`), with a Finnhub copy of the same story dropped (one story = one row).
+- **Stream health shows a quiet stream apart from a dead one:** the heartbeat carries the time of the last message of ANY ticker, shown beside the pipe's status.
+- `list_patterns` gains market-report spam ("Market Forecast to Grow from $X Billion (2026)"). No other rule moves; no switch.

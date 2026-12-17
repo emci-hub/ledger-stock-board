@@ -132,3 +132,24 @@ def test_signals_universe_is_the_union_of_every_specialists_tickers(tmp_path):
     (tmp_path / "s.json").write_text('{"specialists": [{"tickers": ["A", "B"]}, {"tickers": ["B", "C"]}]}')
     assert LP._read_names(tmp_path / "s.json", "specialists.tickers") == ["A", "B", "C"]
     assert LP._read_names(tmp_path / "missing.json", "specialists.tickers") is None
+
+
+def test_whole_proof_run_on_a_small_synthetic_root(tmp_path):
+    from crowd_data.config import load_config
+    cfg = load_config()
+    dates = pd.bdate_range("2025-06-02", "2026-12-16")
+    rng = np.random.default_rng(1)
+    rows = []
+    for t in ("NVDA", "AMD", "ANET"):
+        rows.append(pd.DataFrame({"ticker": t, "date": dates, "y": rng.normal(size=len(dates)) * 1.5, "talk_n": 5.0, "talk_missing": 0.0, "buy_pct": 0.9,
+                                  "reco_missing": 0.0, "iv_pct": 0.5, "iv_missing": 0.0}))
+    table = pd.concat(rows, ignore_index=True)
+    (tmp_path / "store" / "stocks").mkdir(parents=True)
+    for t in ("NVDA", "AMD", "ANET"):
+        pd.DataFrame({"date": dates}).to_parquet(tmp_path / "store" / "stocks" / f"{t}.parquet")
+    res = LP.run(tmp_path, cfg, table)
+    md = res["md"]
+    assert "Frozen AI-only list" in md and "Move odds" in md and "Relationships" in md
+    assert res["odds"]["NVDA"]["n"] > 100 and res["odds"]["TSM"]["n"] == 0
+    assert any(not x["in_table"] and x["ticker"] == "TSM" for x in res["frozen"])
+    assert "SOURCE NOT FOUND" in md                       # no board / signals files in this root

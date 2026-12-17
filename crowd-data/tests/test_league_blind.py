@@ -215,6 +215,9 @@ def test_unknown_stays_unknown_not_zero_for_the_histogram_booster():
     assert np.isnan(mdl._x(tr)).any()                  # NaN reaches the booster; the exact one would have had 0 here
     ex = PM.fit_one({**spec, "impl": "exact", "subsample": 1.0}, tr, ["a", "b"], "y", fingerprint=False)
     assert not np.isnan(ex._x(tr)).any()
+    tr["c"] = np.nan                                    # a column with no value at all (CI's booster crashed on this): held constant, no crash
+    m3 = PM.fit_one(spec, tr, ["a", "b", "c"], "y", fingerprint=False)
+    assert np.isfinite(m3.predict(tr)).all() and (m3._x(tr)[:, 2] == 0).all()
 
 
 def test_frozen_ai_universe_is_clean_and_thin_names_are_reported_not_hidden():

@@ -33,13 +33,20 @@ class SeedModel:
         return self.spec["id"]
 
     def _x(self, df: pd.DataFrame) -> np.ndarray:
-        X = df.reindex(columns=self.features).fillna(0.0).to_numpy(dtype="float64")
+        X = df.reindex(columns=self.features)
+        X = (X if nan_aware(self.spec) else X.fillna(0.0)).to_numpy(dtype="float64")
         return (X - self.mu) / self.sd
 
     def predict(self, df: pd.DataFrame) -> np.ndarray:
         if self.est is None:
             return np.full(len(df), self.base_rate)
         return self.est.predict_proba(self._x(df))[:, 1]
+
+
+def nan_aware(spec: dict) -> bool:
+    """The histogram booster takes NaN natively: an unknown value stays unknown (emci 2026-12-17: missing is not zero).
+    The other models cannot, so they keep the old fill with 0 (their live numbers do not change)."""
+    return spec.get("kind") == "boosting" and spec.get("impl") == "hist"
 
 
 def train_hash(train: pd.DataFrame, features: list[str], spec: dict) -> str:
@@ -54,8 +61,10 @@ def fit_one(spec: dict, train: pd.DataFrame, features: list[str], label: str, fi
     spec["impl"] == "hist" fits sklearn's histogram booster (same depth / rounds / rate, no row subsample): ~100x faster than the exact booster."""
     from sklearn.ensemble import GradientBoostingClassifier, HistGradientBoostingClassifier
     from sklearn.linear_model import LogisticRegression
-    X = train.reindex(columns=features).fillna(0.0).to_numpy(dtype="float64")
-    mu, sd = X.mean(0), X.std(0)
+    X = train.reindex(columns=features)
+    X = (X if nan_aware(spec) else X.fillna(0.0)).to_numpy(dtype="float64")
+    mu, sd = np.nanmean(X, 0), np.nanstd(X, 0)
+    mu, sd = np.nan_to_num(mu), np.nan_to_num(sd, nan=1.0)             # an all-missing column: centred on 0, scale 1
     sd[sd == 0] = 1.0
     y = (train[label] > 0).astype(int).to_numpy()
     base = float(y.mean())

@@ -26,6 +26,29 @@ def blind_cfg(cfg: dict) -> dict:
     return c
 
 
+MISSING_FLAGS = {"iv_missing": ["iv_pct"], "iv_runup_missing": ["iv_runup"], "surprise_missing": ["surprise"], "pcr_missing": ["pcr"],
+                 "talk_missing": ["talk_n", "talk_only"], "reco_missing": ["buy_pct"], "size_missing": ["mcap_usd_b"],
+                 "cone_missing": ["cone_p50_d5"]}
+
+
+def mask_missing(table: pd.DataFrame) -> pd.DataFrame:
+    """Unknown stays unknown (emci 2026-12-17). The day table fills defaults and sets a flag; here a value whose own flag says
+    missing becomes NaN, so the histogram booster sees 'unknown', not 0 ('calm'). Present values are never touched.
+    Regime has no flag: semis_up == 0.5 is the table's own 'no regime' fill (same rule as day_cells' integration audit)."""
+    t = table.copy()
+    for flag, cols in MISSING_FLAGS.items():                  # the table's own flag -> the columns it fills (names do not always match)
+        if flag in t.columns:
+            for c in cols:
+                if c in t.columns and pd.api.types.is_numeric_dtype(t[c]):
+                    t[c] = t[c].astype("float64").where(t[flag] != 1)
+    if "semis_up" in t.columns:
+        none = t["semis_up"] == 0.5
+        for c in ("semis_up", "rel20"):
+            if c in t.columns:
+                t[c] = t[c].astype("float64").where(~none)
+    return t
+
+
 def table_key(table: pd.DataFrame, cfg: dict) -> str:
     """Resume key: finished sections are reused only for the same settings and the same table."""
     import hashlib
@@ -129,6 +152,7 @@ def run(table: pd.DataFrame, cfg: dict, root: Path | None = None) -> dict:
     asof = {}
     if root is not None and settings(cfg).get("asof_table", True):
         table, asof = asof_prop(Path(root), cfg, table)
+    table = mask_missing(table)
     ck = LG.Ckpt(Path(root) / settings(cfg)["out_dir"] / "sections", table_key(table, c)) if root is not None else None
     d = LG.run(table, c, require_enabled=True, ckpt=ck)
     s = LG.run_size(table, c, require_enabled=True, ckpt=ck)

@@ -189,3 +189,26 @@ def test_coverage_gate_fails_when_the_source_has_data_but_the_table_is_empty_and
     assert r["dropped"] == ["putcall"]
     t2 = t.assign(talk_missing=[1.0, 1.0, 0.0, 0.0], reco_missing=[0.0, 0.0, 0.0, 0.0])
     assert CV.check(t2, src, cfg)["pass"]
+
+
+def test_unknown_stays_unknown_not_zero_for_the_histogram_booster():
+    import numpy as np
+    from crowd_data import league_blind as LB, paper_models as PM
+    t = pd.DataFrame({"iv_pct": [0.9, 0.0, 0.3], "iv_missing": [0.0, 1.0, 0.0], "semis_up": [1.0, 0.5, 0.0], "rel20": [3.0, 0.0, -2.0],
+                      "pcr": [0.1, 0.0, 0.0], "pcr_missing": [0.0, 1.0, 1.0]})
+    m = LB.mask_missing(t)
+    assert m["iv_pct"].isna().tolist() == [False, True, False] and m["iv_pct"].iloc[0] == 0.9      # real value kept, a real 0.0 is not confused with unknown
+    assert m["pcr"].isna().tolist() == [False, True, True]
+    assert m["semis_up"].isna().tolist() == [False, True, False] and m["rel20"].isna().tolist() == [False, True, False]
+    assert t["iv_pct"].iloc[1] == 0.0                                                              # the input table is not changed
+    spec = {"id": "h", "kind": "boosting", "impl": "hist", "n_estimators": 20, "max_depth": 2, "learning_rate": 0.2, "seed": 1}
+    rng = np.random.default_rng(0)
+    tr = pd.DataFrame({"a": rng.normal(size=200), "b": rng.normal(size=200)})
+    tr["y"] = (tr["a"] + rng.normal(size=200) * 0.5)
+    tr.loc[::7, "b"] = np.nan
+    assert PM.nan_aware(spec) and not PM.nan_aware({**spec, "impl": "exact"})
+    mdl = PM.fit_one(spec, tr, ["a", "b"], "y", fingerprint=False)
+    assert np.isfinite(mdl.predict(tr)).all()
+    assert np.isnan(mdl._x(tr)).any()                  # NaN reaches the booster; the exact one would have had 0 here
+    ex = PM.fit_one({**spec, "impl": "exact", "subsample": 1.0}, tr, ["a", "b"], "y", fingerprint=False)
+    assert not np.isnan(ex._x(tr)).any()

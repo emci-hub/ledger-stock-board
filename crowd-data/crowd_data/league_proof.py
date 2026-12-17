@@ -223,6 +223,7 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
         else:
             odds[t] = {"n": 0, "note": "no rows in the table for this name" if not len(d) else "no y column"}
     sessions = pd.DatetimeIndex(sorted(table["date"].unique()))
+    sessions = sessions.append(pd.bdate_range(sessions[-1] + pd.Timedelta(days=1), periods=int(P.get("future_sessions", 130))))   # weekdays after the data end: a landing day is a date, not "beyond data" (holidays not known)
     from .regimes import REPO
     man = pd.read_csv(REPO / P["critical_file"], comment="#", dtype=str).fillna("")
     hl = []

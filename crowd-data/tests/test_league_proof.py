@@ -147,8 +147,13 @@ def test_whole_proof_run_on_a_small_synthetic_root(tmp_path):
     (tmp_path / "store" / "stocks").mkdir(parents=True)
     for t in ("NVDA", "AMD", "ANET"):
         pd.DataFrame({"date": dates}).to_parquet(tmp_path / "store" / "stocks" / f"{t}.parquet")
+    nd = tmp_path / "store" / "talk" / "finnhub_news"
+    nd.mkdir(parents=True)
+    pd.DataFrame([{"ticker": "NVDA", "time": pd.Timestamp("2026-12-16 22:37", tz="UTC"), "headline": "Late Wednesday copy of one story", "source": s, "url": s} for s in ("Yahoo", "Benzinga")]).to_parquet(nd / "NVDA.parquet")
     res = LP.run(tmp_path, cfg, table)
     md = res["md"]
+    late = [r for r in res["timeline"]["NVDA"] if "Late Wednesday" in r["text"]][0]
+    assert late["landing"] == pd.Timestamp("2026-12-17")        # after the bell on the last stored day: the next weekday, a real date
     assert "Frozen AI-only list" in md and "Move odds" in md and "Relationships" in md
     assert res["odds"]["NVDA"]["n"] > 100 and res["odds"]["TSM"]["n"] == 0
     assert any(not x["in_table"] and x["ticker"] == "TSM" for x in res["frozen"])

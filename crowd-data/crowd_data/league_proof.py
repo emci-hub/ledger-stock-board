@@ -173,7 +173,7 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
         odds[t] = move_odds(earlier["y"]) if "y" in earlier else {"n": 0, "note": "no y column"}
     sessions = pd.DatetimeIndex(sorted(table["date"].unique()))
     from .regimes import REPO
-    man = pd.read_csv(REPO / "crowd-data" / P["critical_file"], comment="#", dtype=str).fillna("")
+    man = pd.read_csv(REPO / P["critical_file"], comment="#", dtype=str).fillna("")
     hl = []
     nd = root / cfg["league"]["coverage"]["news_dir"]
     for t in names:

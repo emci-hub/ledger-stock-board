@@ -49,6 +49,27 @@ def mask_missing(table: pd.DataFrame) -> pd.DataFrame:
     return t
 
 
+def frozen_universe(cfg: dict) -> pd.DataFrame:
+    """The frozen AI-only list (calendars/universe_ai.csv, emci 2026-12-17). A `pending` name is NOT in the list until a live exchange check clears it."""
+    from .regimes import REPO
+    U = cfg["league"]["universe_ai"]
+    d = pd.read_csv(REPO / U["file"], comment="#", dtype=str).fillna("")
+    return d[d["status"] != "pending"].reset_index(drop=True)
+
+
+def restrict_universe(table: pd.DataFrame, cfg: dict, start: str) -> tuple[pd.DataFrame, dict]:
+    """Keep the frozen names; drop names with fewer than thin_sessions rows BEFORE the test start (reported, never silently)."""
+    U = cfg["league"]["universe_ai"]
+    f = frozen_universe(cfg)
+    want = set(f["ticker"])
+    t = table[table["ticker"].isin(want)]
+    pre = t[pd.to_datetime(t["date"]) < pd.Timestamp(start)].groupby("ticker").size()
+    thin = sorted(x for x in set(t["ticker"]) if int(pre.get(x, 0)) < int(U["thin_sessions"]))
+    keep = t[~t["ticker"].isin(thin)]
+    return keep, {"frozen": len(want), "in_table": int(t["ticker"].nunique()), "missing_from_table": sorted(want - set(table["ticker"])), "thin_excluded": thin,
+                  "kept": int(keep["ticker"].nunique()), "dropped_rows_vs_input": int(len(table) - len(keep))}
+
+
 def table_key(table: pd.DataFrame, cfg: dict) -> str:
     """Resume key: finished sections are reused only for the same settings and the same table."""
     import hashlib
@@ -152,6 +173,7 @@ def run(table: pd.DataFrame, cfg: dict, root: Path | None = None) -> dict:
     asof = {}
     if root is not None and settings(cfg).get("asof_table", True):
         table, asof = asof_prop(Path(root), cfg, table)
+    table, uni = restrict_universe(table, cfg, c["league"]["blind"]["start"]) if cfg["league"].get("universe_ai") else (table, {})
     table = mask_missing(table)
     ck = LG.Ckpt(Path(root) / settings(cfg)["out_dir"] / "sections", table_key(table, c)) if root is not None else None
     d = LG.run(table, c, require_enabled=True, ckpt=ck)
@@ -159,7 +181,7 @@ def run(table: pd.DataFrame, cfg: dict, root: Path | None = None) -> dict:
     if ck is not None:
         ck.status("trust", 0, 1)
     t = LG.run_trust(table, d["preds"], c, require_enabled=True) if d["n_rows"] else {"task": "trust", "n_rows": 0, "table": [], "preds": pd.DataFrame(), "window": None}
-    res = {"asof_prop": asof, "direction": d, "size": s, "trust": t, "availability": availability(table, c),
+    res = {"universe": uni, "asof_prop": asof, "direction": d, "size": s, "trust": t, "availability": availability(table, c),
            "slices": {"direction": slices(d["preds"], c, "direction") if d["n_rows"] else [], "size": slices(s["preds"], c, "size") if s["n_rows"] else []}}
     res["md"] = report_md(res, c)
     return res
@@ -190,6 +212,9 @@ def report_md(res: dict, cfg: dict) -> str:
     ap = res.get("asof_prop") or {}
     if ap:
         out += [f"Pillar weights re-measured per month from earlier sessions only: {ap.get('months')} months, {ap.get('rows_with_prop', 0)} rows with a pillar dose. {ap.get('note', '')}", ""]
+    u = res.get("universe") or {}
+    if u:
+        out += [f"Frozen AI-only universe: {u['frozen']} names listed, {u['kept']} scored. Thin (under the session rule, shown on the board but not in this model): {', '.join(u['thin_excluded']) or 'none'}. In the list but not in the table: {', '.join(u['missing_from_table']) or 'none'}.", ""]
     av = res["availability"]
     out += ["## Missing-data audit (share of rows missing, per year; missing is flagged, never filled)", ""]
     years = sorted({y for v in av["missing_share"].values() for y in v})

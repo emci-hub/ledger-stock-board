@@ -12,8 +12,11 @@ from crowd_data.config import load_config
 BASE = load_config()
 
 
-def _cfg():
+def _cfg(tmp_csv=None):
     c = copy.deepcopy(BASE)
+    if tmp_csv is not None:                                       # these synthetic names stand in for the frozen list
+        tmp_csv.write_text("ticker,layer,listed,status,source,retrieved,note\n" + "".join(f"{t},x,before,ok,s,2026-12-17,\n" for t in ("AAA", "BBB", "CCC")))
+        c["league"]["universe_ai"]["file"] = str(tmp_csv)
     c["league"]["enabled"] = True
     c["league"]["min_train_rows"] = 60
     c["league"]["bootstrap"] = {"reps": 100, "seed": 1}
@@ -43,8 +46,8 @@ def test_blind_start_applies_and_nothing_else_changes():
     assert b["league"]["engines"] == cfg["league"]["engines"] and b["league"]["horizon"] == cfg["league"]["horizon"]
 
 
-def test_blind_run_scores_only_from_blind_start_and_flags_missing():
-    cfg = _cfg()
+def test_blind_run_scores_only_from_blind_start_and_flags_missing(tmp_path):
+    cfg = _cfg(tmp_path / "u.csv")
     cfg["league"]["blind"]["start"] = "2025-01-02"
     cfg["league"]["blind"]["audit_columns"] = ["talk_n", "not_a_column"]
     t = _table()
@@ -212,3 +215,20 @@ def test_unknown_stays_unknown_not_zero_for_the_histogram_booster():
     assert np.isnan(mdl._x(tr)).any()                  # NaN reaches the booster; the exact one would have had 0 here
     ex = PM.fit_one({**spec, "impl": "exact", "subsample": 1.0}, tr, ["a", "b"], "y", fingerprint=False)
     assert not np.isnan(ex._x(tr)).any()
+
+
+def test_frozen_ai_universe_is_clean_and_thin_names_are_reported_not_hidden():
+    cfg = load_config()
+    f = LB.frozen_universe(cfg)
+    U = cfg["league"]["universe_ai"]
+    names = set(f["ticker"])
+    assert len(f) == len(names) and 35 <= len(names) <= 45
+    assert set(U["must_have"]) <= names                              # TSM, ASML, ARM
+    assert not names & set(U["benchmarks"]) and not names & set(U["cut_examples"])
+    assert "CBRS" not in names                                      # pending the live exchange check
+    assert set(f["status"]) <= {"ok", "thin"} and (f["source"] != "").all() and (f["retrieved"] != "").all()
+    dates = pd.bdate_range("2022-11-30", "2026-12-14")
+    rows = [{"ticker": t, "date": d} for t in ("NVDA", "TSM") for d in dates] + [{"ticker": "ANT", "date": d} for d in dates[-20:]]
+    tab = pd.DataFrame(rows)
+    keep, rep = LB.restrict_universe(tab, cfg, "2025-01-02")
+    assert set(keep["ticker"]) == {"NVDA", "TSM"} and rep["thin_excluded"][:1] == ["ANT"] and "ANT" not in rep["missing_from_table"]

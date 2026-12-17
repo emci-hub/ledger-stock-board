@@ -1489,6 +1489,12 @@ league:                            # step 1 of linking the engines (emci 2026-12
     per_minute: 100                # half the plan limit
     max_pages_per_ticker: 400      # 50 articles a page: a hard stop, reported if hit
     out_dir: store/talk/alpaca_history_pilot
+  universe_ai:                     # frozen AI-only universe v1 (emci 2026-12-17, supersedes D2): one list for the blind model, the board and /signals. Facts per name live in the CSV with source + date.
+    file: calendars/universe_ai.csv
+    benchmarks: [SPY, QQQ, SMH]    # never traded, never in the list
+    thin_sessions: 60              # a name with fewer sessions than this before the test window is shown but kept out of the blind size model
+    must_have: [TSM, ASML, ARM]
+    cut_examples: [TXN, ADI, MCHP, "ON", NXPI, QRVO, SWKS, CORZ, IREN, CIFR, WULF, HUT, CRM, NOW, ADBE, SNOW, PLTR]   # PLTR: software, not hardware/infra (emci 2026-12-17); revisit as an AI-software layer later
   proof:                           # read-only proof report (emci 2026-12-17): universe diff, freshness, 5-day sample on a few names. Pulls nothing, changes nothing.
     tickers: [NVDA, TSM, AMD, ANET]
     timeline_tickers: [NVDA]

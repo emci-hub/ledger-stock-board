@@ -1,0 +1,44 @@
+# Frozen AI-only universe v1 (emci approval 2026-12-17; supersedes D2's 93 names). One row per name.
+# listed = first trade date; only the names with a recent or odd listing were checked live today (source + retrieved given); the rest were listed long before the data starts (2022-11-30) and are marked so.
+# status: ok = enough history | thin = under the thin-name rule (fewer than 60 sessions before the test window: shown on the board, kept out of the blind size model) | pending = frozen only after a live exchange check passes.
+ticker,layer,listed,status,source,retrieved,note
+NVDA,gpu_ai_chips,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+AMD,gpu_ai_chips,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+AVGO,gpu_ai_chips,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+MRVL,gpu_ai_chips,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+ARM,gpu_ai_chips,2023-09-14,ok,https://stockanalysis.com/stocks/arm/,2026-12-17,"Nasdaq; no prices before the listing, so pre-2023-09 rows are absent, not zero"
+TSM,foundry,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,"foreign filer (20-F/6-K): fewer SEC 8-K events"
+INTC,foundry,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+MU,memory_storage,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+SNDK,memory_storage,2025-02-24,ok,https://investor.sandisk.com/news-releases/news-release-details/sandisk-celebrates-nasdaq-listing-after-completing-separation,2026-12-17,"press release says trading was set to begin that day; first-trade not independently confirmed; before this date no SNDK prices exist (WDC history is a different company)"
+WDC,memory_storage,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,"Sandisk separation 2025-02-24 changes the business: flag as a regime break"
+STX,memory_storage,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+ASML,semi_equipment_design,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,"foreign filer"
+AMAT,semi_equipment_design,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+LRCX,semi_equipment_design,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+KLAC,semi_equipment_design,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+SNPS,semi_equipment_design,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+CDNS,semi_equipment_design,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+ANET,networking_optics,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+CRDO,networking_optics,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+ALAB,networking_optics,2024-03-20,ok,https://stockanalysis.com/stocks/alab/,2026-12-17,"Nasdaq; about 2.7 years of history by the test window"
+COHR,networking_optics,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+LITE,networking_optics,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+CIEN,networking_optics,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+SMCI,servers,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+DELL,servers,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+CLS,servers,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,"added by emci as a Google server supplier: the supplier link itself is UNVERIFIED until a filing or release is linked"
+VRT,power_cooling,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+GEV,power_cooling,2024-04-02,ok,not checked today (from memory: spun out of GE April 2024),2026-12-17,"UNVERIFIED date; NYSE; before the spin no GEV prices exist"
+ETN,power_cooling,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+CEG,power_cooling,2022-02-02,ok,not checked today (from memory: spun out of Exelon Feb 2022),2026-12-17,"UNVERIFIED date; before the data start"
+VST,power_cooling,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+MSFT,hyperscaler,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+GOOGL,hyperscaler,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+AMZN,hyperscaler,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+META,hyperscaler,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+ORCL,hyperscaler,before 2022-11-30,ok,long-listed (not individually checked),2026-12-17,
+CRWV,ai_labs_neocloud,2025-03-28,ok,https://stockanalysis.com/stocks/crwv/,2026-12-17,"Nasdaq; about 21 months of history"
+NBIS,ai_labs_neocloud,2024-10-21,thin,https://stockanalysis.com/stocks/nbis/,2026-12-17,"the page shows 2011 (the old Yandex listing). Nebius traded under NBIS only after the Oct 2024 relisting (date from memory, UNVERIFIED): earlier prices are another company and must not be used; check the SEC exchange file"
+ANT,ai_labs_neocloud,2026-11-19,thin,https://massive.com/quote/ant/ipo,2026-12-17,"Nasdaq, IPO $83; the company 8-K says completed Nov 20, so the first-trade day is 11-19 or 11-20 (one source each); about 20 sessions: thin"
+CBRS,ai_labs_neocloud,2026-05-14,pending,https://en.wikipedia.org/wiki/Cerebras,2026-12-17,"one source (Wikipedia: Nasdaq CBRS, first trade 2026-05-14). Not frozen until the SEC exchange-file audit (driver_lab.py universe-audit) lists it on an exchange"

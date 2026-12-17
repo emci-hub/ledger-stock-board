@@ -238,7 +238,12 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
     for g in sorted((root / "store" / "graph").glob("graph_v*.json")) if (root / "store" / "graph").exists() else []:
         edges = edges + json.loads(g.read_text()).get("edges", [])
     rel, conflicts = relation_rows(edges, names)
-    res = {"universe": uni, "freshness": fresh, "coverage": cover, "odds": odds, "timeline": tl, "relations": rel, "relation_conflicts": conflicts}
+    from .league_blind import frozen_universe
+    frz = frozen_universe(cfg)
+    in_table = set(table["ticker"])
+    frozen_check = [{"ticker": r.ticker, "layer": r.layer, "status": r.status, "in_table": r.ticker in in_table, "rows": int((table["ticker"] == r.ticker).sum()),
+                     "price_file": (root / "store" / "stocks" / f"{r.ticker}.parquet").exists()} for r in frz.itertuples()]
+    res = {"frozen": frozen_check, "universe": uni, "freshness": fresh, "coverage": cover, "odds": odds, "timeline": tl, "relations": rel, "relation_conflicts": conflicts}
     res["md"] = report_md(res, cfg)
     return res
 
@@ -262,6 +267,12 @@ def report_md(res: dict, cfg: dict) -> str:
     out += [f"- union {u['union']} names; in all lists: {len(u['in_all'])}", ""]
     for k, v in u["only_in"].items():
         out.append(f"- only in {k}: {', '.join(v) if v else 'none'}")
+    fz = res.get("frozen") or []
+    if fz:
+        miss = [x for x in fz if not x["in_table"]]
+        out += ["", f"Frozen AI-only list: {len(fz)} names, {len(fz) - len(miss)} have rows in the table, {len(miss)} do not.",
+                "Missing from the table (price file on disk?): " + (", ".join(f"{x['ticker']} ({'yes' if x['price_file'] else 'NO'})" for x in miss) or "none"),
+                "Rows per frozen name: " + ", ".join(f"{x['ticker']} {x['rows']}" for x in fz if x["in_table"] and x["rows"] < 900) + " (only names under 900 rows are listed)"]
     out += ["", "## Freshness (one as-of date)", ""]
     if f.get("asof"):
         out += [f"As-of {f['asof']}: {f['fresh']} of {f['n']} names are current; {len(f['stale'])} lag.", f"Lagging (name, sessions behind): {f['stale'][:60]}", f"No price file: {f['no_data']}", f"Note: {f['label']}", ""]

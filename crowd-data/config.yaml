@@ -1482,6 +1482,13 @@ league:                            # step 1 of linking the engines (emci 2026-12
     reco_lag_days: 31
     options_sample: [NVDA, AMD, MSFT]   # tickers whose stored options are probed for a non-empty volume column (per year)
     options_years: [2022, 2023, 2024, 2025, 2026]
+  alpaca_history:                  # Alpaca/Benzinga news history PILOT (emci 2026-12-17): own folder, headlines only, never the live store. Free plan allows 200 calls a minute.
+    tickers: [NVDA, TSM, AMD, ANET]
+    start: "2025-01-01"
+    end: "2025-12-31"
+    per_minute: 100                # half the plan limit
+    max_pages_per_ticker: 400      # 50 articles a page: a hard stop, reported if hit
+    out_dir: store/talk/alpaca_history_pilot
   proof:                           # read-only proof report (emci 2026-12-17): universe diff, freshness, 5-day sample on a few names. Pulls nothing, changes nothing.
     tickers: [NVDA, TSM, AMD, ANET]
     timeline_tickers: [NVDA]

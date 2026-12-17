@@ -65,3 +65,23 @@ def test_relations_keep_fact_and_hypothesis_apart_and_flag_type_conflicts():
 def test_universe_diff_shows_sources_and_missing_ones():
     d = LP.universe_diff({"table": ["A", "B", "C"], "board": ["B", "C", "D"], "signals": None})
     assert d["missing_source"] == ["signals"] and d["in_all"] == ["B", "C"] and d["only_in"]["board"] == ["D"]
+
+
+def test_alpaca_history_pilot_pages_rate_limits_and_reports(tmp_path):
+    from crowd_data import alpaca_history as AH
+    from crowd_data.config import load_config
+    cfg = load_config()
+    cfg["league"]["alpaca_history"].update({"tickers": ["NVDA"], "per_minute": 6000, "start": "2025-01-01", "end": "2025-01-31"})
+    pages = {None: {"news": [{"id": i, "created_at": f"2025-01-0{i}T14:00:00Z", "headline": f"h{i}"} for i in (1, 2)], "next_page_token": "p2"},
+             "p2": {"news": [{"id": 2, "created_at": "2025-01-02T14:00:00Z", "headline": "h2"}, {"id": 3, "created_at": "2025-01-03T14:00:00Z", "headline": "h3"}]}}
+    urls = []
+
+    def get(url):
+        urls.append(url)
+        if "start=2015" in url:
+            return {"news": [{"id": 9, "created_at": "2015-03-01T10:00:00Z", "headline": "old"}]}
+        return pages["p2" if "page_token=p2" in url else None]
+    res = AH.run(tmp_path, cfg, get, sleep=lambda s: None)
+    assert res["probe_2015"]["returns_2015"] and res["tickers"]["NVDA"]["articles"] == 3        # the repeated id is dropped
+    assert res["calls"] == 3 and (tmp_path / "store/talk/alpaca_history_pilot/NVDA.parquet").exists()
+    assert "UNVERIFIED" in res["md"] and "alpaca_history_pilot" not in str(cfg["league"]["anchor"]["live"])

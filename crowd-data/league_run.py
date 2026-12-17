@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage", "proof"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage", "proof", "alpaca-history"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
@@ -96,6 +96,25 @@ def main(argv: list[str]) -> int:
         feats = PM.feature_columns(j, cfg["paper_desk"]["models"])
         res = LJ.check(base, j, feats, cfg)
         print(res)
+        return 0
+    if a.task == "alpaca-history":
+        import os
+        import requests
+        from crowd_data import alpaca_history as AH
+        S_ = cfg["league"]["anchor"]["live"]
+        key, sec = os.environ.get(S_["alpaca_key_env"], ""), os.environ.get(S_["alpaca_secret_env"], "")
+        if not key or not sec:
+            print("Alpaca keys not set: nothing pulled.")
+            return 2
+
+        def alp_get_(url):
+            rr = requests.get(url, headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": sec}, timeout=30)
+            rr.raise_for_status()
+            return rr.json()
+        res = AH.run(root, cfg, alp_get_)
+        (root / cfg["league"]["blind"]["out_dir"]).mkdir(parents=True, exist_ok=True)
+        (root / cfg["league"]["blind"]["out_dir"] / "alpaca_history_pilot.md").write_text(res["md"], encoding="utf-8")
+        print(res["md"])
         return 0
     if a.task == "proof":
         from crowd_data import league_proof as LPF

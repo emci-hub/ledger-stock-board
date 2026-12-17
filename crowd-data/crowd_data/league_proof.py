@@ -223,6 +223,7 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
         else:
             odds[t] = {"n": 0, "note": "no rows in the table for this name" if not len(d) else "no y column"}
     sessions = pd.DatetimeIndex(sorted(table["date"].unique()))
+    real_sessions = sessions                                  # the stored sessions only: "the last 10 sessions" is counted on these, not on the weekdays added after them
     sessions = sessions.append(pd.bdate_range(sessions[-1] + pd.Timedelta(days=1), periods=int(P.get("future_sessions", 130))))   # weekdays after the data end: a landing day is a date, not "beyond data" (holidays not known)
     from .regimes import REPO
     man = pd.read_csv(REPO / P["critical_file"], comment="#", dtype=str).fillna("")
@@ -234,7 +235,7 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
             hl.append(pd.read_parquet(f))
     hl = pd.concat(hl, ignore_index=True) if hl else pd.DataFrame(columns=["ticker", "time", "headline", "source"])
     own = {t: {w.lower() for w in P.get("own_names", {}).get(t, [])} | {t.lower()} for t in P.get("timeline_tickers", [])}
-    tl = {t: compact_timeline(build_timeline(man, hl, sessions, t, own[t]), sessions, int(P["timeline_days"]), int(P["timeline_max_rows"])) for t in P.get("timeline_tickers", [])}
+    tl = {t: compact_timeline(build_timeline(man, hl, sessions, t, own[t]), real_sessions, int(P["timeline_days"]), int(P["timeline_max_rows"])) for t in P.get("timeline_tickers", [])}
     edges = rule_table(cfg)
     for g in sorted((root / "store" / "graph").glob("graph_v*.json")) if (root / "store" / "graph").exists() else []:
         edges = edges + json.loads(g.read_text()).get("edges", [])

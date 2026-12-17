@@ -47,3 +47,15 @@ Plan audit: /mnt/project-files/audit/PLAN-AUDIT-2026-12-17.md. Approved with 4 c
 7. Alberta is on UTC-6 all year since 2026-11-01. `crowd_data/calgary.py` is the one place for shown times; `tz_is_current()` is printed by the proof report (an old time database would show every time an hour off).
 Test status: node 156 pass. Python: all new tests pass; the full sandbox suite shows 18 failures that are identical on main dbc7bd8 (test_checks_report, corpus, dolthub, generic_source, options_sources, schema, thetadata, training look-ahead: environment, Python 3.13 vs CI 3.11). CI on the PR decides.
 STILL OPEN (Phase 1): freshness cause for 52/93 (needs the proof run), event dedupe wired into the live timeline (only the proof path has it), stack range fix, reader states, poison test + frozen blind feature list, Ckpt hash, prereg commit, arms A-E, hist-vs-exact parity, stale MAP text.
+
+## Phase 2 queue (emci 2026-12-17 20:41Z; do NOT start before the PC proof, the Alpaca pilot and the Phase 1 blind run are done)
+**B4 Pre-event Speaker / Witness Card and backtest ($0 only).**
+1. Committed `calendars/speakers.csv`, about 15-25 recurring AI/policy speakers (Jensen Huang, Lisa Su, Hock Tan, Trump, Lutnick, Bessent, Warren, Powell, hyperscaler CEOs). Pre-event fields only: power_level (1 commentator, 2 influencer / committee chair / regulator, 3 decision-maker: President, Cabinet, Fed Chair, CEO); prior_stance (pro / neutral / anti / mixed, dated source set strictly BEFORE the event); style (bold / scripted, a pre-event trait). Live "confidence on tape" is a separate post-event flash tag and is NEVER a pre-event backtest feature.
+2. Past appearance dates for those speakers from the Phase 2 Alpaca backfill (2015+) and critical_dates.csv. Measure 1d and 5d moves minus beta x SMH, strictly as-of.
+3. Pre-register in BLIND-PREREG.md before testing: Test A (Size): does speaker_power beat event-only on paired Brier skill. Test B (Direction): pool (pro + power 3) vs (anti + power 3) across AI names; direction stays 50/50 unless n >= 30 and out-of-sample skill beats 50/50.
+4. Phase 3 UI: Speaker Card on anchor days (Power, Prior Stance, Style, Past Reaction with exact n, "too few cases" if n < 15), as context even if direction stays 50/50.
+
+## PC log, 2026-12-17 (emci ran, outputs pasted in the thread)
+- Follow-up folder on head 4c5e8ac. Table rebuilt with the venv Python (crowd-work\.venv-crowd): 91,090 ticker-days. Data root C:\Users\lil_e\Desktop\stock\data.
+- Coverage gate PASS. Table coverage, 2022-2026: headline 0/0/0/4%/100% (store has no 2022-24 news: NO SOURCE); analyst 0/0/0(a few rows)/1%/23%; put/call 0% every year, no source, DROPPED; IV 22/22/26/40/42%; surprise 51-54%; cone 0/6/7/7/3%.
+- Consequence: 2025 has almost no headlines, so the news arm (D vs A) cannot be judged on 2025 until the Alpaca backfill lands.

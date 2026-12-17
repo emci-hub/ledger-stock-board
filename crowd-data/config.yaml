@@ -1499,6 +1499,8 @@ league:                            # step 1 of linking the engines (emci 2026-12
     tickers: [NVDA, TSM, AMD, ANET]
     timeline_tickers: [NVDA]
     window_days: 5
+    timeline_days: 10               # the proof timeline shows the last 10 sessions and everything after
+    timeline_max_rows: 40
     board_file: reports/league_structure.json
     signals_files: [reports/signals_scoreboard.json, store/signals/scoreboard.json]   # first that exists; the report says SOURCE NOT FOUND if none (the PC run tells me the real path)
     signals_key: tickers

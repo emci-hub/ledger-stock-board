@@ -100,31 +100,61 @@ def build_timeline(manual: pd.DataFrame, headlines: pd.DataFrame, sessions: pd.D
     return out
 
 
+def compact_timeline(rows: list[dict], sessions: pd.DatetimeIndex, days: int, max_rows: int) -> list[dict]:
+    """Keep what a person can read: the last `days` sessions and everything after, only stories that a manual anchor or 2+ news items back, newest-landing first up to max_rows.
+    The full list stays in the store; nothing is deleted."""
+    since = sessions[-days] if len(sessions) >= days else sessions[0]
+    keep = [r for r in rows if (r["landing"] is None or r["landing"] >= since) and (r.get("merged", 1) >= 2 or not r["real_time"] or len(r["sources"]) >= 2)]
+    return sorted(keep, key=lambda r: (r["landing"] is None, r["landing"]), reverse=False)[-max_rows:]
+
+
 # ---- 4. honest odds -----------------------------------------------------------------------------------------------------------------
-def move_odds(y: pd.Series, q: float = 0.75, min_n: int = 30) -> dict:
-    """From EARLIER x-normal 5-day moves of this name only: P(big) = share above the q-quantile of |y|, split 50/50 up/down (no lean earned).
+def pooled_cut(y_all: pd.Series, q: float = 0.75) -> float:
+    """What counts as a big move: the q-quantile of |x-normal 5-day move| over EARLIER rows of ALL names (same rule the size model's label uses).
+    One cut for everyone, so a name that moves more often than the pool shows a higher Big share; with a per-name cut every name is 25% by construction."""
+    return float(pd.to_numeric(y_all, errors="coerce").dropna().abs().quantile(q))
+
+
+def move_odds(y: pd.Series, cut_abs: float, min_n: int = 30) -> dict:
+    """From EARLIER x-normal 5-day moves of this name only: P(big) = share above the pooled cut, split 50/50 up/down (no lean earned).
     Counted, not forecast. n is shown; under min_n it says so."""
     y = pd.to_numeric(y, errors="coerce").dropna()
     n = len(y)
     if n < 5:
         return {"n": n, "note": "too few cases"}
-    cut = float(y.abs().quantile(q))
-    big = float((y.abs() > cut).mean())
-    return {"n": n, "big_up": round(big / 2, 3), "steady": round(1 - big, 3), "big_down": round(big / 2, 3), "cut_abs_x": round(cut, 2),
-            "note": "base rate for this name, up/down 50/50 until a blind test earns a lean" + ("; thin (n < %d)" % min_n if n < min_n else "")}
+    big = float((y.abs() > cut_abs).mean())
+    return {"n": n, "big_up": round(big / 2, 3), "steady": round(1 - big, 3), "big_down": round(big / 2, 3), "cut_abs_x": round(cut_abs, 2),
+            "note": "base rate for this name vs the pooled big-move cut, up/down 50/50 until a blind test earns a lean" + ("; thin (n < %d)" % min_n if n < min_n else "")}
 
 
 # ---- 5. relationships ---------------------------------------------------------------------------------------------------------------
 def relation_rows(edges: list[dict], tickers: list[str]) -> tuple[list[dict], list[str]]:
-    """Edges touching the named tickers, fact vs stat kept apart, plus a conflict list: the same pair typed both competitor and supplier/customer."""
+    """Edges touching the named tickers, duplicates removed, fact kept apart from hypothesis. A SEC-mined type (nearest keyword in a 10-K) that
+    contradicts a hand-mapped one for the same pair is HELD BACK (listed under conflicts, not as a row): a name sitting near the word 'supplier' in
+    a competitor list is not a supplier."""
     ts = set(tickers)
-    rows = [{"src": e.get("src"), "dst": e.get("dst"), "type": e.get("type"), "kind": "documented link (fact)" if e.get("status") in ("verified", "reported") else "unverified hypothesis",
-             "status": e.get("status", "?"), "source": e.get("source") or e.get("note") or "no source stored"} for e in edges if e.get("src") in ts or e.get("dst") in ts]
-    by: dict[frozenset, set] = {}
+    seen, rows = set(), []
+    for e in edges:
+        if e.get("src") not in ts and e.get("dst") not in ts:
+            continue
+        k = (e.get("src"), e.get("dst"), e.get("type"), e.get("source") or e.get("note"))
+        if k in seen:
+            continue
+        seen.add(k)
+        rows.append({"src": e.get("src"), "dst": e.get("dst"), "type": e.get("type"), "kind": "documented link (fact)" if e.get("status") in ("verified", "reported") else "unverified hypothesis",
+                     "status": e.get("status", "?"), "source": e.get("source") or e.get("note") or "no source stored", "mined": str(e.get("source", "")).startswith("https://www.sec.gov/Archives")})
+    by: dict[frozenset, dict] = {}
     for r in rows:
-        by.setdefault(frozenset((r["src"], r["dst"])), set()).add(r["type"])
-    conflicts = [f"{'/'.join(sorted(k))}: typed {sorted(v)}" for k, v in by.items() if "competitor" in v and v & {"supplier", "customer"}]
-    return rows, conflicts
+        by.setdefault(frozenset((r["src"], r["dst"])), {}).setdefault(r["type"], []).append(r)
+    conflicts, held = [], set()
+    for pair, types in by.items():
+        if "competitor" in types and set(types) & {"supplier", "customer"}:
+            hand = [r for r in types["competitor"] if not r["mined"]]
+            mined_other = [r for t, rs in types.items() if t != "competitor" for r in rs if r["mined"]]
+            conflicts.append(f"{'/'.join(sorted(pair))}: typed {sorted(types)}" + ("; the hand-mapped competitor stands, the keyword-mined type is held back" if hand and mined_other else "; needs a person to decide"))
+            if hand:
+                held |= {id(r) for r in mined_other}
+    return [r for r in rows if id(r) not in held], conflicts
 
 
 def rule_table(cfg: dict) -> list[dict]:
@@ -169,8 +199,12 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
                             "analyst": round(float((g["reco_missing"] == 0).mean()), 3) if "reco_missing" in g else None,
                             "iv": round(float((g["iv_missing"] == 0).mean()), 3) if "iv_missing" in g else None} for y, g in d.groupby(d["date"].dt.year)}
         cover[t] = {"rows": recent[cols].assign(date=recent["date"].dt.date.astype(str)).to_dict("records"), "coverage_real_values_by_year": by_year}
-        earlier = d.iloc[: -win] if len(d) > win else d.iloc[0:0]
-        odds[t] = move_odds(earlier["y"]) if "y" in earlier else {"n": 0, "note": "no y column"}
+        cutoff = recent["date"].min() if len(recent) else None
+        earlier = d[d["date"] < cutoff] if cutoff is not None else d.iloc[0:0]
+        if "y" in earlier and cutoff is not None:
+            odds[t] = move_odds(earlier["y"], pooled_cut(table.loc[table["date"] < cutoff, "y"]))
+        else:
+            odds[t] = {"n": 0, "note": "no rows in the table for this name" if not len(d) else "no y column"}
     sessions = pd.DatetimeIndex(sorted(table["date"].unique()))
     from .regimes import REPO
     man = pd.read_csv(REPO / P["critical_file"], comment="#", dtype=str).fillna("")
@@ -181,7 +215,7 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
         if f.exists():
             hl.append(pd.read_parquet(f))
     hl = pd.concat(hl, ignore_index=True) if hl else pd.DataFrame(columns=["ticker", "time", "headline", "source"])
-    tl = {t: build_timeline(man, hl, sessions, t) for t in P.get("timeline_tickers", [])}
+    tl = {t: compact_timeline(build_timeline(man, hl, sessions, t), sessions, int(P["timeline_days"]), int(P["timeline_max_rows"])) for t in P.get("timeline_tickers", [])}
     edges = rule_table(cfg)
     for g in sorted((root / "store" / "graph").glob("graph_v*.json")) if (root / "store" / "graph").exists() else []:
         edges = edges + json.loads(g.read_text()).get("edges", [])

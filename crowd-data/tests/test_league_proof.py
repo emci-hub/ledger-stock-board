@@ -40,12 +40,30 @@ def test_manual_anchor_and_matching_headline_become_one_row_with_both_sources():
     assert len(lut["sources"]) == 3 and lut["merged"] == 3
 
 
-def test_move_odds_split_big_move_50_50_and_report_n():
-    y = pd.Series(np.r_[np.full(60, 0.3), np.full(20, 3.0)] * np.tile([1, -1], 40))
-    o = LP.move_odds(y)
-    assert o["n"] == 80 and o["big_up"] == o["big_down"] and abs(o["big_up"] + o["steady"] + o["big_down"] - 1) < 1e-9
-    assert "thin" not in o["note"] and "thin" in LP.move_odds(y.head(20))["note"]
-    assert LP.move_odds(y.head(3))["note"] == "too few cases"
+def test_move_odds_use_one_pooled_cut_so_names_differ_and_split_big_50_50():
+    pool = pd.Series(np.r_[np.full(300, 0.3), np.full(100, 3.0)])          # 25% of the pool is big
+    cut = LP.pooled_cut(pool)
+    calm = pd.Series(np.full(80, 0.3))
+    wild = pd.Series(np.r_[np.full(40, 0.3), np.full(40, 3.0)])
+    c, w = LP.move_odds(calm, cut), LP.move_odds(wild, cut)
+    assert c["big_up"] == 0 and w["big_up"] == w["big_down"] == 0.25 and w["steady"] == 0.5     # not 25% for everyone
+    assert "thin" in LP.move_odds(wild.head(20), cut)["note"] and LP.move_odds(wild.head(3), cut)["note"] == "too few cases"
+
+
+def test_relations_are_deduped_and_a_keyword_mined_type_never_overrides_the_hand_map():
+    edges = [{"src": "NVDA", "dst": "AMD", "type": "competitor", "status": "unverified", "note": "(hypothesis)"},
+             {"src": "NVDA", "dst": "AMD", "type": "competitor", "status": "unverified", "note": "(hypothesis)"},        # same edge from the second source
+             {"src": "AMD", "dst": "NVDA", "type": "supplier", "status": "unverified", "source": "https://www.sec.gov/Archives/edgar/data/1045810/x/"}]
+    rows, conflicts = LP.relation_rows(edges, ["NVDA", "AMD"])
+    assert [(r["src"], r["dst"], r["type"]) for r in rows] == [("NVDA", "AMD", "competitor")] and "held back" in conflicts[0]
+
+
+def test_compact_timeline_keeps_recent_multi_source_stories_and_all_upcoming():
+    sess = pd.bdate_range("2026-11-01", "2026-12-16")
+    rows = [{"landing": sess[0], "real_time": True, "sources": ["a", "b"]}, {"landing": sess[-1], "real_time": True, "sources": ["a"]},
+            {"landing": sess[-1], "real_time": True, "sources": ["a", "b"], "merged": 2}, {"landing": None, "real_time": False, "sources": ["manual"]}]
+    out = LP.compact_timeline(rows, sess, 10, 40)
+    assert len(out) == 2 and out[-1]["landing"] is None
 
 
 def test_freshness_uses_one_asof_and_lists_laggards():
@@ -59,7 +77,8 @@ def test_relations_keep_fact_and_hypothesis_apart_and_flag_type_conflicts():
              {"src": "NVDA", "dst": "TSM", "type": "supplier", "status": "verified", "source": "10-K"}]
     rows, conflicts = LP.relation_rows(edges, ["NVDA", "TSM", "AMD", "ANET"])
     assert any("NVDA/AMD" in c or "AMD/NVDA" in c for c in conflicts)
-    assert [r["kind"] for r in rows] == ["unverified hypothesis", "documented link (fact)", "documented link (fact)"]
+    assert [r["kind"] for r in rows] == ["unverified hypothesis", "documented link (fact)", "documented link (fact)"]      # not SEC-mined: nothing held back, a person decides
+    assert "needs a person" in [c for c in conflicts if "NVDA" in c][0]
 
 
 def test_universe_diff_shows_sources_and_missing_ones():

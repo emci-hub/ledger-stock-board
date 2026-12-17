@@ -67,7 +67,7 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage", "proof"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
@@ -96,6 +96,14 @@ def main(argv: list[str]) -> int:
         feats = PM.feature_columns(j, cfg["paper_desk"]["models"])
         res = LJ.check(base, j, feats, cfg)
         print(res)
+        return 0
+    if a.task == "proof":
+        from crowd_data import league_proof as LPF
+        res = LPF.run(root, cfg)
+        pout = root / cfg["league"]["blind"]["out_dir"]
+        pout.mkdir(parents=True, exist_ok=True)
+        (pout / "proof_report.md").write_text(res["md"], encoding="utf-8")
+        print(res["md"])
         return 0
     if a.task == "coverage":
         from crowd_data import league_coverage as CV

@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from crowd_data import calgary as CAL, league_proof as LP
+
+SESS = pd.bdate_range("2026-12-01", "2026-12-31")
+
+
+def test_calgary_time_is_edmonton_and_labelled():
+    t = pd.Timestamp("2026-12-17 15:00", tz="UTC")
+    assert CAL.show(t) == t.tz_convert("America/Edmonton").strftime("%Y-%m-%d %H:%M MT")      # whatever the installed time database says
+    assert CAL.show(t) in ("2026-12-17 08:00 MT", "2026-12-17 09:00 MT")                       # UTC-7 (old database) or UTC-6 (Alberta permanent from 2026-11-01)
+    assert CAL.show(None) == "unknown"
+    assert CAL.show("2026-07-01T20:00:00Z").endswith("14:00 MT")                             # summer: UTC-6
+    assert isinstance(CAL.tz_is_current(), bool)
+
+
+def test_after_bell_news_lands_next_session_and_before_bell_lands_same_day():
+    after = pd.Timestamp("2026-12-17 16:30", tz="America/New_York")                            # Thursday after the bell
+    before = pd.Timestamp("2026-12-17 08:00", tz="America/New_York")
+    fri = pd.Timestamp("2026-12-18 17:00", tz="America/New_York")                              # Friday after the bell -> Monday
+    assert LP.landing_day(after, SESS) == pd.Timestamp("2026-12-18")
+    assert LP.landing_day(before, SESS) == pd.Timestamp("2026-12-17")
+    assert LP.landing_day(fri, SESS) == pd.Timestamp("2026-12-21")
+    sat = pd.Timestamp("2026-12-19 10:00", tz="America/New_York")
+    assert LP.landing_day(sat, SESS) == pd.Timestamp("2026-12-21")
+
+
+def test_manual_anchor_and_matching_headline_become_one_row_with_both_sources():
+    man = pd.DataFrame([{"ticker": "NVDA", "date": "2026-12-17", "label": "Lutnick testimony", "timing": "intraday", "source": "emci desk note"}])
+    hl = pd.DataFrame([
+        {"ticker": "NVDA", "time": "2026-12-17 15:10:00+00:00", "headline": "Lutnick tells senators chip export rules will tighten", "source": "Benzinga"},
+        {"ticker": "NVDA", "time": "2026-12-17 15:12:00+00:00", "headline": "Lutnick tells senators chip export rules will tighten", "source": "Finnhub"},   # same story twice
+        {"ticker": "NVDA", "time": "2026-12-17 14:00:00+00:00", "headline": "Nvidia unveils new rack design", "source": "Benzinga"}])
+    out = LP.build_timeline(man, hl, SESS, "NVDA")
+    assert len(out) == 2
+    lut = [r for r in out if "Lutnick" in r["text"]][0]
+    assert len(lut["sources"]) == 3 and lut["merged"] == 3
+
+
+def test_move_odds_split_big_move_50_50_and_report_n():
+    y = pd.Series(np.r_[np.full(60, 0.3), np.full(20, 3.0)] * np.tile([1, -1], 40))
+    o = LP.move_odds(y)
+    assert o["n"] == 80 and o["big_up"] == o["big_down"] and abs(o["big_up"] + o["steady"] + o["big_down"] - 1) < 1e-9
+    assert "thin" not in o["note"] and "thin" in LP.move_odds(y.head(20))["note"]
+    assert LP.move_odds(y.head(3))["note"] == "too few cases"
+
+
+def test_freshness_uses_one_asof_and_lists_laggards():
+    f = LP.freshness({"A": pd.Timestamp("2026-12-16"), "B": pd.Timestamp("2026-12-15"), "C": None})
+    assert f["asof"] == "2026-12-16" and f["stale"] == [("B", 1)] and f["no_data"] == ["C"]
+
+
+def test_relations_keep_fact_and_hypothesis_apart_and_flag_type_conflicts():
+    edges = [{"src": "NVDA", "dst": "AMD", "type": "competitor", "status": "unverified", "note": "(hypothesis)"},
+             {"src": "AMD", "dst": "NVDA", "type": "supplier", "status": "reported", "source": "https://x"},
+             {"src": "NVDA", "dst": "TSM", "type": "supplier", "status": "verified", "source": "10-K"}]
+    rows, conflicts = LP.relation_rows(edges, ["NVDA", "TSM", "AMD", "ANET"])
+    assert any("NVDA/AMD" in c or "AMD/NVDA" in c for c in conflicts)
+    assert [r["kind"] for r in rows] == ["unverified hypothesis", "documented link (fact)", "documented link (fact)"]
+
+
+def test_universe_diff_shows_sources_and_missing_ones():
+    d = LP.universe_diff({"table": ["A", "B", "C"], "board": ["B", "C", "D"], "signals": None})
+    assert d["missing_source"] == ["signals"] and d["in_all"] == ["B", "C"] and d["only_in"]["board"] == ["D"]

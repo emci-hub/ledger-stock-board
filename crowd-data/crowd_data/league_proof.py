@@ -174,8 +174,19 @@ def _read_names(path: Path, key: str) -> list[str] | None:
         d = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
+    if key == "specialists.tickers":                       # the scoreboard lists tickers per specialist: the union is the signals universe
+        names = {t for sp in d.get("specialists", []) for t in sp.get("tickers", [])}
+        return sorted(names) or None
     d = d.get(key) if key else d
     return sorted(d) if isinstance(d, (dict, list)) and d else None
+
+
+def _mtime(root: Path, files: list[str]) -> str:
+    for f in files:
+        p = root / f
+        if p.exists():
+            return pd.Timestamp(p.stat().st_mtime, unit="s", tz="UTC").tz_convert(CAL.ZONE).strftime("%Y-%m-%d")
+    return "not found"
 
 
 def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
@@ -188,7 +199,7 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
     for f in P["signals_files"]:
         sig = _read_names(root / f, P.get("signals_key", "")) or sig
     uni = universe_diff({"training table": sorted(table["ticker"].unique()), "board (league_structure.json names)": _read_names(root / P["board_file"], "names"),
-                         "signals (scoreboard tickers)": sig})
+                         f"signals (reports/scoreboard.json, written {_mtime(root, P['signals_files'])})": sig})
     last = {}
     for t in sorted(table["ticker"].unique()):
         p = root / "store" / "stocks" / f"{t}.parquet"

@@ -126,3 +126,9 @@ def test_a_stocks_own_name_never_glues_stories_and_copies_merge_with_counts():
 
 def test_missing_values_print_as_a_dash_not_the_fill():
     assert LP._num(0.0, 1.0) == "—" and LP._num(0.87, 0.0) == "0.87" and LP._num(None, 0.0) == "—" and LP._num(614.0, 0.0) == "614"
+
+
+def test_signals_universe_is_the_union_of_every_specialists_tickers(tmp_path):
+    (tmp_path / "s.json").write_text('{"specialists": [{"tickers": ["A", "B"]}, {"tickers": ["B", "C"]}]}')
+    assert LP._read_names(tmp_path / "s.json", "specialists.tickers") == ["A", "B", "C"]
+    assert LP._read_names(tmp_path / "missing.json", "specialists.tickers") is None

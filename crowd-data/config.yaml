@@ -1504,8 +1504,8 @@ league:                            # step 1 of linking the engines (emci 2026-12
     own_names: {NVDA: [nvidia]}   # words that appear in nearly every headline of that stock: never a reason to merge two stories
     future_sessions: 130            # weekdays added after the last stored session so after-bell news and upcoming dates get a real landing day
     board_file: reports/league_structure.json
-    signals_files: [reports/signals_scoreboard.json, store/signals/scoreboard.json]   # first that exists; the report says SOURCE NOT FOUND if none (the PC run tells me the real path)
-    signals_key: tickers
+    signals_files: [reports/scoreboard.json]   # found on the PC 2026-12-17 (written 12-09); the union of every specialist's tickers
+    signals_key: specialists.tickers
     critical_file: calendars/critical_dates.csv
   blind_doors:                     # BLIND-PREREG Amendment 1 (frozen 2026-12-15 before any door result): blind both-doors calibration per dated event class
     start: "2025-01-02"            # first scored landing day; earlier events only build the history

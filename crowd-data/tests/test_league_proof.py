@@ -104,3 +104,10 @@ def test_alpaca_history_pilot_pages_rate_limits_and_reports(tmp_path):
     assert res["probe_2015"]["returns_2015"] and res["tickers"]["NVDA"]["articles"] == 3        # the repeated id is dropped
     assert res["calls"] == 3 and (tmp_path / "store/talk/alpaca_history_pilot/NVDA.parquet").exists()
     assert "UNVERIFIED" in res["md"] and "alpaca_history_pilot" not in str(cfg["league"]["anchor"]["live"])
+
+
+def test_generic_capitalised_words_do_not_glue_different_stories_together():
+    man = pd.DataFrame([{"ticker": "NVDA", "date": "2026-12-17", "label": "Earnings (date not confirmed)", "timing": "unknown", "source": "note"}])
+    hl = pd.DataFrame([{"ticker": "NVDA", "time": "2026-12-17 17:46:00+00:00", "headline": "Accenture plc Q1 2027 Earnings Call Summary", "source": "Yahoo"}])
+    out = LP.build_timeline(man, hl, SESS, "NVDA")
+    assert len(out) == 2

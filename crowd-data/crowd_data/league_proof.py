@@ -14,6 +14,9 @@ from . import calgary as CAL
 
 STOP = {"the", "a", "an", "of", "to", "in", "on", "for", "and", "at", "as", "by", "is", "with", "from", "says", "after", "before", "new", "inc", "corp"}
 OPEN, CLOSE = (9, 30), (16, 0)
+# Capitalised words that are not a person or company: they must never glue two different stories together (an "Earnings" headline matched an "Earnings (date not confirmed)" note).
+GENERIC = {"earnings", "summary", "call", "report", "stock", "stocks", "market", "markets", "news", "update", "hearing", "testimony", "deadline", "conference", "response",
+           "preservation", "window", "committee", "senate", "congress", "house", "chip", "chips", "shares", "price", "target", "analyst", "analysts", "quarter", "annual", "today", "week", "this", "that", "what", "when", "will", "have", "more", "than", "into", "over", "year", "first", "second", "third", "fourth"}
 
 
 def settings(cfg: dict) -> dict:
@@ -55,7 +58,7 @@ def landing_day(ts: pd.Timestamp, sessions: pd.DatetimeIndex) -> pd.Timestamp | 
 
 
 def _names(text: str) -> set[str]:
-    return {w.lower() for w in re.findall(r"\b[A-Z][a-z]{3,}\b", text or "") if w.lower() not in STOP}
+    return {w.lower() for w in re.findall(r"\b[A-Z][a-z]{3,}\b", text or "") if w.lower() not in STOP and w.lower() not in GENERIC}
 
 
 def _tokens(text: str) -> set[str]:
@@ -68,7 +71,7 @@ def same_story(a: dict, b: dict) -> bool:
         return False
     if _names(a["text"]) & _names(b["text"]):
         return True
-    ta, tb = _tokens(a["text"]), _tokens(b["text"])
+    ta, tb = _tokens(a["text"]) - GENERIC, _tokens(b["text"]) - GENERIC
     return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.5
 
 

@@ -26,8 +26,22 @@
   const claudeTag = (s) => (STRATEGY[s] ? `<span class="ui-pill is-purple">${T("claude")}</span>` : "");
   const setupLine = (s, tech) => (GL.setups[s] ? `${esc(GL.setups[s])}${tech ? GL.tip(tech, "The exact rule") : ""}` : esc(tech || ""));
   const specName = (s) => esc(SPECIALIST[s] || s || NA);
-  const callPill = (c) => `<span class="ui-pill is-lg ${c === "CALL" ? "is-call" : c === "PUT" ? "is-put" : ""}" title="${c === "CALL" ? "Call: a bet the stock goes up" : c === "PUT" ? "Put: a bet the stock goes down" : "No bet today"}">${c === "CALL" ? "▲ " : c === "PUT" ? "▼ " : ""}${esc(c)}</span>`;
-  const callWords = (c) => (c === "CALL" ? T("call") : c === "PUT" ? T("put") : "");
+  /* emci 2026-12-17: direction has not earned a lean (blind test: no edge), so a CALL/PUT is never shown as a call.
+     A ticket that carries one reads "Big move likely, 50/50"; the stored ticket itself is untouched (paper record). */
+  const callPill = (c) => (c === "CALL" || c === "PUT")
+    ? `<span class="ui-pill is-lg" title="Big move likely. Up or down is 50/50: no direction lean has been earned yet.">◆ Big move likely · 50/50</span>`
+    : `<span class="ui-pill is-lg" title="No bet today">${esc(c)}</span>`;
+  const callWords = (c) => ((c === "CALL" || c === "PUT") ? "Big move likely, up or down 50/50" : "");
+  /* One row per (ticker, day, specialist, strategy, origin): duplicates from repeated syncs are shown once. */
+  const dedupeTickets = (rows) => {
+    const seen = new Set();
+    return (rows || []).filter((t) => {
+      const k = [t.ticker, t.signal_date, t.specialist, t.strategy, t.origin || "paper"].join("|");
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
   const day = (d) => {
     if (!d) return NA;
     const t = new Date(`${d}T12:00:00Z`);
@@ -530,7 +544,7 @@
          <span class="ui-pill">model ${esc(run.modelVersion || NA)}</span>${run.health && num(run.health.tickers_checked) != null ? `<span class="ui-pill">${esc(run.health.tickers_checked)} stocks checked</span>` : ""}
          ${data.sample ? `<span class="ui-pill is-warn">🧪 SAMPLE</span>` : ""}`
       : `<span class="ui-pill is-ok">📝 ${T("paper", "Pretend money only")}</span>`;
-    const tickets = data.tickets || [];
+    const tickets = dedupeTickets(data.tickets);
     ticketsCache = tickets;
     ticketsSample = Boolean(data.sample);
     ["h-picks", "h-others", "h-record", "h-honest", "h-results"].forEach((id) => headTag(id, ticketsSample));

@@ -66,6 +66,11 @@ def _checks_or_judge(task: str, table: pd.DataFrame, cfg: dict, root: Path, out:
 
 
 def main(argv: list[str]) -> int:
+    for _s in (sys.stdout, sys.stderr):                          # Windows consoles default to a legacy code page: curly quotes and dashes came out as garbage when piped to a file
+        try:
+            _s.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage", "proof", "alpaca-history"], default="all")
     ap.add_argument("--table")

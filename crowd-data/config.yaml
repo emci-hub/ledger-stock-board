@@ -1501,6 +1501,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
     window_days: 5
     timeline_days: 10               # the proof timeline shows the last 10 sessions and everything after
     timeline_max_rows: 40
+    own_names: {NVDA: [nvidia]}   # words that appear in nearly every headline of that stock: never a reason to merge two stories
     future_sessions: 130            # weekdays added after the last stored session so after-bell news and upcoming dates get a real landing day
     board_file: reports/league_structure.json
     signals_files: [reports/signals_scoreboard.json, store/signals/scoreboard.json]   # first that exists; the report says SOURCE NOT FOUND if none (the PC run tells me the real path)

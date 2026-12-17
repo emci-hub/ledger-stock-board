@@ -526,7 +526,11 @@ def cmd_event_objects(cfg, a):
     bench = _rets(store, C["benchmark"])
     objs, gaps, frames, aux = [], [], {}, {}
     quiet_ = {}                                      # per-ticker |abnormal move| on QUIET days: the as-of move scale reads only the earlier part of this
-    for t, rows in feed.groupby("ticker"):
+    from crowd_data import league_blind as _LB
+    uni_names = set(_LB.frozen_universe(cfg)["ticker"]) if (cfg.get("league") or {}).get("universe_ai") else set()
+    by_t = {t: g for t, g in feed.groupby("ticker")}
+    for t in sorted(set(by_t) | uni_names):                  # frozen AI-only names with no 8-K events (foreign filers: TSM, ASML, ARM) still get a day row: prices, IV, headlines, earnings
+        rows = by_t.get(t, feed.iloc[0:0])
         sp = store / "stocks" / f"{t}.parquet"
         if not sp.exists():
             gaps.append(f"{t}: no stock prices ({len(rows)} labelled events skipped)")

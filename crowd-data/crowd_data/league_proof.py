@@ -65,17 +65,20 @@ def _tokens(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if w not in STOP and len(w) > 2}
 
 
-def same_story(a: dict, b: dict) -> bool:
-    """Same ticker, same landing session, and either a shared proper name (Lutnick) or near-identical wording."""
+def same_story(a: dict, b: dict, own: set[str] = frozenset()) -> bool:
+    """Same ticker and landing session, and then:
+    a manual note vs a headline: they share a specific proper name (Lutnick);
+    two headlines: near-identical wording (syndicated copies), never just a shared name.
+    The company's own name (own, e.g. nvidia for NVDA) is in every headline of that stock, so it never counts as a shared name."""
     if a["ticker"] != b["ticker"] or a["landing"] != b["landing"]:
         return False
-    if _names(a["text"]) & _names(b["text"]):
-        return True
-    ta, tb = _tokens(a["text"]) - GENERIC, _tokens(b["text"]) - GENERIC
-    return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.5
+    ta, tb = _tokens(a["text"]) - GENERIC - own, _tokens(b["text"]) - GENERIC - own
+    if not a["real_time"] or not b["real_time"]:
+        return bool((_names(a["text"]) - own) & (_names(b["text"]) - own))
+    return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.7
 
 
-def build_timeline(manual: pd.DataFrame, headlines: pd.DataFrame, sessions: pd.DatetimeIndex, ticker: str) -> list[dict]:
+def build_timeline(manual: pd.DataFrame, headlines: pd.DataFrame, sessions: pd.DatetimeIndex, ticker: str, own: set[str] = frozenset()) -> list[dict]:
     """manual: critical-dates rows (date, label, timing, source); headlines: ticker/time(UTC)/headline/source. One row per story, merged sources."""
     rows = []
     for r in manual[manual["ticker"] == ticker].itertuples():
@@ -93,7 +96,7 @@ def build_timeline(manual: pd.DataFrame, headlines: pd.DataFrame, sessions: pd.D
     out: list[dict] = []
     for r in sorted(rows, key=lambda x: (x["landing"] is None, x["landing"], not x["real_time"])):
         for o in out:
-            if same_story(o, r):
+            if same_story(o, r, own):
                 o["sources"] += r["sources"]
                 o["text"] = o["text"] if len(o["text"]) >= len(r["text"]) else r["text"]
                 o["merged"] = o.get("merged", 1) + 1
@@ -218,7 +221,8 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
         if f.exists():
             hl.append(pd.read_parquet(f))
     hl = pd.concat(hl, ignore_index=True) if hl else pd.DataFrame(columns=["ticker", "time", "headline", "source"])
-    tl = {t: compact_timeline(build_timeline(man, hl, sessions, t), sessions, int(P["timeline_days"]), int(P["timeline_max_rows"])) for t in P.get("timeline_tickers", [])}
+    own = {t: {w.lower() for w in P.get("own_names", {}).get(t, [])} | {t.lower()} for t in P.get("timeline_tickers", [])}
+    tl = {t: compact_timeline(build_timeline(man, hl, sessions, t, own[t]), sessions, int(P["timeline_days"]), int(P["timeline_max_rows"])) for t in P.get("timeline_tickers", [])}
     edges = rule_table(cfg)
     for g in sorted((root / "store" / "graph").glob("graph_v*.json")) if (root / "store" / "graph").exists() else []:
         edges = edges + json.loads(g.read_text()).get("edges", [])
@@ -226,6 +230,16 @@ def run(root: Path, cfg: dict, table: pd.DataFrame | None = None) -> dict:
     res = {"universe": uni, "freshness": fresh, "coverage": cover, "odds": odds, "timeline": tl, "relations": rel, "relation_conflicts": conflicts}
     res["md"] = report_md(res, cfg)
     return res
+
+
+def _src(sources: list[str]) -> str:
+    from collections import Counter
+    return "; ".join(f"{k} x{v}" if v > 1 else k for k, v in Counter(x.replace("news: ", "").replace("manual: emci desk note (manual; not source-verified)", "your note (manual)") for x in sources).items())
+
+
+def _num(v, missing) -> str:
+    """A value flagged missing prints as a dash, never as the table's 0.0 fill."""
+    return "—" if missing == 1 or v is None or v != v else (f"{v:.0f}" if isinstance(v, float) and v >= 1 else f"{v:.2f}")
 
 
 def report_md(res: dict, cfg: dict) -> str:
@@ -244,15 +258,15 @@ def report_md(res: dict, cfg: dict) -> str:
         out += ["No price data found.", ""]
     out += ["## Headline / analyst / IV: real values only (a blank is never counted as a value)", ""]
     for t, c in res["coverage"].items():
-        out += [f"### {t}", "", "| date | headlines | headline missing | analyst Buy % | analyst missing | IV pct | IV missing |", "|---|---|---|---|---|---|---|"]
+        out += [f"### {t}", "", "| date | headlines (last 3 sessions) | headline missing | analyst Buy % | analyst missing | IV pct | IV missing |", "|---|---|---|---|---|---|---|"]
         for r in c["rows"]:
-            out.append(f"| {r.get('date')} | {r.get('talk_n')} | {r.get('talk_missing')} | {r.get('buy_pct')} | {r.get('reco_missing')} | {r.get('iv_pct')} | {r.get('iv_missing')} |")
+            out.append(f"| {r.get('date')} | {_num(r.get('talk_n'), r.get('talk_missing'))} | {'yes' if r.get('talk_missing') == 1 else 'no'} | {_num(r.get('buy_pct'), r.get('reco_missing'))} | {'yes' if r.get('reco_missing') == 1 else 'no'} | {_num(r.get('iv_pct'), r.get('iv_missing'))} | {'yes' if r.get('iv_missing') == 1 else 'no'} |")
         out += ["", "Share of days with a real value, by year: " + "; ".join(f"{y}: " + ", ".join(f"{k} {v:.0%}" if v is not None else f"{k} n/a" for k, v in d.items()) for y, d in c["coverage_real_values_by_year"].items()), ""]
     out += ["## Deduped event timeline (Calgary time, MT)", ""]
     for t, rows in res["timeline"].items():
         out += [f"### {t}", "", "| lands (session) | when | story | sources |", "|---|---|---|---|"]
         for r in rows:
-            out.append(f"| {r['landing'].date() if r['landing'] is not None else 'beyond data'} | {r['when']} | {r['text']} | {'; '.join(r['sources'])}{' (merged %d)' % r['merged'] if r.get('merged') else ''} |")
+            out.append(f"| {r['landing'].date() if r['landing'] is not None else 'beyond data'} | {r['when']} | {r['text']} | {_src(r['sources'])}{' (%d items)' % r['merged'] if r.get('merged') else ''} |")
         out.append("")
     out += ["## Move odds (counted from earlier days of each name; no direction call)", "", "| name | Big Up | Steady | Big Down | n | note |", "|---|---|---|---|---|---|"]
     for t, o in res["odds"].items():

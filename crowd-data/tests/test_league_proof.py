@@ -111,3 +111,18 @@ def test_generic_capitalised_words_do_not_glue_different_stories_together():
     hl = pd.DataFrame([{"ticker": "NVDA", "time": "2026-12-17 17:46:00+00:00", "headline": "Accenture plc Q1 2027 Earnings Call Summary", "source": "Yahoo"}])
     out = LP.build_timeline(man, hl, SESS, "NVDA")
     assert len(out) == 2
+
+
+def test_a_stocks_own_name_never_glues_stories_and_copies_merge_with_counts():
+    hl = pd.DataFrame([
+        {"ticker": "NVDA", "time": "2026-12-17 15:00:00+00:00", "headline": "Nvidia unveils new rack design for data centers", "source": "Yahoo"},
+        {"ticker": "NVDA", "time": "2026-12-17 15:01:00+00:00", "headline": "Nvidia unveils new rack design for data centers", "source": "Benzinga"},   # syndicated copy
+        {"ticker": "NVDA", "time": "2026-12-17 15:02:00+00:00", "headline": "Nvidia board chair summoned by Senate banking panel", "source": "Yahoo"}])
+    man = pd.DataFrame([{"ticker": "NVDA", "date": "2026-12-17", "label": "Nvidia testimony", "timing": "intraday", "source": "note"}])
+    out = LP.build_timeline(man, hl, SESS, "NVDA", own={"nvidia", "nvda"})
+    assert len(out) == 3                                           # copy pair is ONE row, the other two stay apart; "Nvidia" alone merges nothing
+    assert LP._src(["news: Yahoo", "news: Yahoo", "news: CNBC"]) == "Yahoo x2; CNBC"
+
+
+def test_missing_values_print_as_a_dash_not_the_fill():
+    assert LP._num(0.0, 1.0) == "—" and LP._num(0.87, 0.0) == "0.87" and LP._num(None, 0.0) == "—" and LP._num(614.0, 0.0) == "614"

@@ -77,9 +77,13 @@ def ticker_rows(ticker: str, stock: pd.DataFrame, options: pd.DataFrame, cfg: di
         row.update({k: vf[k] for k in MOVE_FEATURES if k in vf})
         st = _straddle(by_day[d], raw.get(d), V)
         cost = None
+        row["close"] = raw.get(d)
+        row["straddle_spread_pct"] = np.nan
         if st is not None:
             qc, qp = quote.get((d, st[0], st[1], "C")), quote.get((d, st[0], st[1], "P"))
             cost = qc[1] + qp[1] + 2 * fee
+            mid = (qc[0] + qc[1] + qp[0] + qp[1]) / 2
+            row["straddle_spread_pct"] = (qc[1] + qp[1] - qc[0] - qp[0]) / mid * 100 if mid > 0 else np.nan
         for h in V["horizons"]:
             ok = i + h < len(logret)
             row[f"rv_{h}"] = float(np.std(logret[i + 1:i + h + 1], ddof=1) * np.sqrt(252)) if ok and h > 1 else np.nan

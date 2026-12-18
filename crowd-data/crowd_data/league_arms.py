@@ -260,10 +260,18 @@ def run(table: pd.DataFrame, cfg: dict, root: Path | None = None) -> dict:
             res[f"{a}_vs_{b}"] = {f"block{w}w": paired(sel(arms[a]["preds"]), sel(arms[b]["preds"]), arm_cfg(cfg), alpha_each, w) for w in S["block_weeks"]}
         out["tests" if scope.startswith("conf") else "seen"] = res
         out["diag"][scope] = diagnostics(sel(arms["A"]["preds"]), table, cfg)
+    scored = S.get("scored")
+    if scored and scored != "A":                                   # emci 2026-12-18: the scored model drops the full-history cellx columns (arm E); its own pass rule is the same as A's (beats B and C)
+        for scope, sel in (("tests", lambda p: p[pd.to_datetime(p["date"]) <= end]), ("seen", lambda p: p[pd.to_datetime(p["date"]) > end])):
+            for b in ("B", "C"):
+                out[scope][f"{scored}_vs_{b}"] = {f"block{w}w": paired(sel(arms[scored]["preds"]), sel(arms[b]["preds"]), arm_cfg(cfg), alpha_each, w) for w in S["block_weeks"]}
     t = out["tests"]
     big = lambda k: bool(t[k]["block1w"].get("a_beats_b"))
     out["verdict"] = {"size_adds_value": big("A_vs_B") and big("A_vs_C"), "size_adds_value_without_cellx": big("A_vs_B") and big("A_vs_C") and bool(paired(arms["E"]["preds"][pd.to_datetime(arms["E"]["preds"]["date"]) <= end], arms["B"]["preds"][pd.to_datetime(arms["B"]["preds"]["date"]) <= end], arm_cfg(cfg), alpha_each)["a_beats_b"]),
                       "news_adds_value": big("A_vs_D"), "cellx_adds_value": big("A_vs_E")}
+    if scored and scored != "A":
+        out["verdict"]["scored_model_adds_value"] = big(f"{scored}_vs_B") and big(f"{scored}_vs_C")
+        out["verdict"]["scored_arm"] = scored
     out["sections"] = {k: {"loaded": v["loaded"], "fitted": v["fitted"]} for k, v in arms.items()}
     out["preds"] = {k: v["preds"] for k, v in arms.items()}
     out["md"] = report_md(out, cfg)
@@ -292,7 +300,8 @@ def report_md(r: dict, cfg: dict) -> str:
     o += ["## Verdict on 2025 (pass rules from the prereg)", "", f"- Size adds value (A beats B and C): **{'YES' if v['size_adds_value'] else 'NO'}**",
           f"- ... and still holds without the full-history cellx columns (E beats B): **{'YES' if v['size_adds_value_without_cellx'] else 'NO'}**",
           f"- News adds value (A beats D): **{'YES' if v['news_adds_value'] else 'NO'}** (headlines exist only from Dec 2025, so 2025 is mostly blank for them: expect NO; judged again on 2026 as exploratory)",
-          f"- cellx columns add value (A beats E): {'YES' if v['cellx_adds_value'] else 'NO'}", "", "## Diagnostics (report only)", ""]
+          f"- cellx columns add value (A beats E): {'YES' if v['cellx_adds_value'] else 'NO'}",
+          (f"- **Scored model = arm {v['scored_arm']}** (no full-history cellx columns): beats B and C: **{'YES' if v['scored_model_adds_value'] else 'NO'}**" if "scored_arm" in v else ""), "", "## Diagnostics (report only)", ""]
     for scope, d in r["diag"].items():
         o += [f"### {scope}", "", f"- within-date AUC: {d['within_date_auc']}", f"- skill vs the same-date realized big share: {f(d['skill_vs_same_date_big_share'])}",
               f"- Murphy: {d['murphy']}", f"- ex-earnings: {d.get('ex_earnings')}", f"- constant universe (listed before {S['constant_universe_before']}): {d['constant_universe']}",

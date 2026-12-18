@@ -186,13 +186,21 @@ def run(table: pd.DataFrame, cfg: dict, root: Path | None = None) -> dict:
         table, asof = asof_prop(Path(root), cfg, table)
     table, uni = restrict_universe(table, cfg, c["league"]["blind"]["start"]) if cfg["league"].get("universe_ai") else (table, {})
     table = mask_missing(table)
+    A_ = cfg["league"].get("arms") or {}
+    scored = None
+    if settings(cfg).get("use_scored_arm") and A_.get("scored") and A_.get("frozen_hash"):         # the scored model reads only the frozen arm's columns (emci 2026-12-18: arm E, no full-history cellx)
+        from . import league_arms as AR
+        cols = AR.arm_columns(table, cfg)
+        if AR.list_hash(cols) != A_["frozen_hash"]:
+            raise RuntimeError("the frozen arm lists changed: a changed list is a new dated trial")
+        table, scored = AR.narrowed(table, cols[A_["scored"]], cfg), {"arm": A_["scored"], "columns": cols[A_["scored"]]}
     ck = LG.Ckpt(Path(root) / settings(cfg)["out_dir"] / "sections", table_key(table, c)) if root is not None else None
     d = LG.run(table, c, require_enabled=True, ckpt=ck)
     s = LG.run_size(table, c, require_enabled=True, ckpt=ck)
     if ck is not None:
         ck.status("trust", 0, 1)
     t = LG.run_trust(table, d["preds"], c, require_enabled=True) if d["n_rows"] else {"task": "trust", "n_rows": 0, "table": [], "preds": pd.DataFrame(), "window": None}
-    res = {"universe": uni, "asof_prop": asof, "direction": d, "size": s, "trust": t, "availability": availability(table, c),
+    res = {"scored_arm": scored, "universe": uni, "asof_prop": asof, "direction": d, "size": s, "trust": t, "availability": availability(table, c),
            "slices": {"direction": slices(d["preds"], c, "direction") if d["n_rows"] else [], "size": slices(s["preds"], c, "size") if s["n_rows"] else []}}
     res["md"] = report_md(res, c)
     return res
@@ -220,6 +228,9 @@ def report_md(res: dict, cfg: dict) -> str:
                 else:
                     out.append(f"| {x['period']} | {x['n']} | " + " | ".join(_fmt(x.get(e)) for e in engs) + " |")
             out.append("")
+    sa = res.get("scored_arm")
+    if sa:
+        out += [f"Scored feature list: arm {sa['arm']}, {len(sa['columns'])} columns (frozen): {', '.join(sa['columns'])}", ""]
     ap = res.get("asof_prop") or {}
     if ap:
         out += [f"Pillar weights re-measured per month from earlier sessions only: {ap.get('months')} months, {ap.get('rows_with_prop', 0)} rows with a pillar dose. {ap.get('note', '')}", ""]

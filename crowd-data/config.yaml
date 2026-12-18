@@ -1464,6 +1464,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
   blind:                           # BLIND-PREREG.md (frozen 2026-12-15 before any result): same walk-forward, test window starts a year earlier. Measurement only.
     start: "2025-01-02"            # first blind test session; earlier rows train only
     boost_impl: hist               # the blind run fits boost with the histogram booster (same depth/rounds/rate, no row subsample): the exact booster took ~460 s a refit. Live guesses keep the exact one.
+    use_scored_arm: true           # the blind run reads only the frozen scored arm's columns (league.arms.scored)
     asof_table: true               # the blind run reads paper_desk.day.table_file_asof (move scale + decay days measured only from earlier rows); it refuses to run on the full-sample table
     out_dir: league/blind          # under data_root; the 2026 league files are never overwritten
     slices: [year, half]           # descriptive per-period Brier skill vs base rate; verdicts come from the pooled window only
@@ -1501,6 +1502,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
     earn_column: to_next_earn
     constant_universe_before: "2025-01-01"
     parity: {sections: 20, min_corr: 0.98, max_brier_diff: 0.002, exact_impl: exact}   # D1
+    scored: E                                   # emci 2026-12-18: the scored model is arm E (arm A minus the full-history cellx columns); `blind` reads only these columns
     frozen_hash: 709f5bb3ddc81c55               # FROZEN 2026-12-18 from `league_run.py --task arms-list` on the PC (HEAD 1fe61de): A 72, B 8, C 11, D 40, E 66 columns; a changed list is a new dated trial
   alpaca_history:                  # Alpaca/Benzinga news history PILOT (emci 2026-12-17): own folder, headlines only, never the live store. Free plan allows 200 calls a minute.
     tickers: [NVDA, TSM, AMD, ANET]

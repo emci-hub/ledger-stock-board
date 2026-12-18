@@ -89,7 +89,7 @@ def test_full_run_paired_tests_and_report(tmp_path):
     cfg["league"]["arms"]["frozen_hash"] = AR.list_hash(AR.arm_columns(LB_mask(t, cfg), cfg))
     res = AR.run(t, cfg, tmp_path)
     ab = res["tests"]["A_vs_B"]["block1w"]
-    assert ab["n"] > 100 and ab["weeks"] > 5 and set(res["verdict"]) >= {"size_adds_value", "news_adds_value"}
+    assert ab["n"] > 100 and ab["weeks"] > 5 and set(res["verdict"]) >= {"size_adds_value", "news_adds_value", "scored_model_adds_value"} and "E_vs_C" in res["tests"]
     assert "within_date_auc" in res["diag"]["confirmatory_2025"] and res["diag"]["confirmatory_2025"]["stock_day_check"]["duplicate_rows"] == 0
     assert "Arm A" in res["md"] and "GAP" in res["md"]
 

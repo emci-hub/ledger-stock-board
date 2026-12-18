@@ -18,6 +18,7 @@ def _cfg(tmp_csv=None):
         tmp_csv.write_text("ticker,layer,listed,status,source,retrieved,note\n" + "".join(f"{t},x,before,ok,s,2026-12-17,\n" for t in ("AAA", "BBB", "CCC")))
         c["league"]["universe_ai"]["file"] = str(tmp_csv)
     c["league"]["enabled"] = True
+    c["league"]["blind"]["use_scored_arm"] = False                 # synthetic tables are not the frozen column lists
     c["league"]["min_train_rows"] = 60
     c["league"]["bootstrap"] = {"reps": 100, "seed": 1}
     c["league"]["engines"] = ["base_rate", "ridge", "boost", "counted"]

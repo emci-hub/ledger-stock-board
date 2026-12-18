@@ -61,7 +61,7 @@ def test_poison_feature_made_from_the_future_fails_the_leak_screen(tmp_path):
 def test_unfrozen_or_changed_lists_refuse_to_run(tmp_path):
     cfg = _cfg2(tmp_path)
     t = _table()
-    t["ticker"] = t["ticker"]
+    cfg["league"]["arms"]["frozen_hash"] = None                                   # the committed config now carries the frozen hash; this test needs it unset
     with pytest.raises(RuntimeError, match="not frozen"):
         AR.run(t, cfg, None)
     cfg["league"]["arms"]["frozen_hash"] = "deadbeef"

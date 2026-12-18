@@ -44,6 +44,7 @@
   }
 
   addLink("/desk", "Stock Desk");
+  addLink("/today", "Today");
   addLink("/events", "Event Desk");
   addLink("/calendar", "Critical dates");
   markCurrent();

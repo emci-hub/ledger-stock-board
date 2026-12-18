@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -6,6 +8,7 @@ from crowd_data.config import load_config
 from crowd_data import market_weather as MW, institution_calendar as IC, witness as W
 
 CFG = load_config()
+CAL = Path(__file__).resolve().parent.parent / "calendars"
 D = pd.bdate_range("2025-01-02", periods=80)
 
 
@@ -77,7 +80,7 @@ def test_unsourced_calendar_rows_feed_nothing(tmp_path):
 
 
 def test_roster_is_locked_and_power_is_1_to_3():
-    r = W.load_roster("calendars/speakers.csv")
+    r = W.load_roster(CAL / "speakers.csv")
     assert {"C.C. Wei", "Christophe Fouquet", "Sam Altman", "Elon Musk", "Jensen Huang", "Howard Lutnick", "Donald Trump"} <= set(r["speaker"])
     assert 15 <= len(r) <= 25 and r["power_level"].isin([1, 2, 3]).all()
 
@@ -111,7 +114,7 @@ def test_buckets_use_wilson_bonferroni_and_gate_direction_on_n():
 
 def test_relationship_rows_need_a_source_and_comove_uses_prior_returns_only():
     from crowd_data import relationships as R
-    d, why = R.load("calendars/relationships.csv")
+    d, why = R.load(CAL / "relationships.csv")
     assert len(d) >= 4 and not why and set(d["status"]) <= {"documented", "documented_secondary"}
     rng = np.random.default_rng(3)
     idx = pd.bdate_range("2025-01-02", periods=200)

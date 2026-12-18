@@ -59,3 +59,19 @@ STILL OPEN (Phase 1): freshness cause for 52/93 (needs the proof run), event ded
 - Follow-up folder on head 4c5e8ac. Table rebuilt with the venv Python (crowd-work\.venv-crowd): 91,090 ticker-days. Data root C:\Users\lil_e\Desktop\stock\data.
 - Coverage gate PASS. Table coverage, 2022-2026: headline 0/0/0/4%/100% (store has no 2022-24 news: NO SOURCE); analyst 0/0/0(a few rows)/1%/23%; put/call 0% every year, no source, DROPPED; IV 22/22/26/40/42%; surprise 51-54%; cone 0/6/7/7/3%.
 - Consequence: 2025 has almost no headlines, so the news arm (D vs A) cannot be judged on 2025 until the Alpaca backfill lands.
+
+## Delta log, 2026-12-18 (PR 87, head after this commit)
+CHANGED
+- Table: 96 names / 94,075 rows (was 93 / 91,090). ARM, ASML, TSM now have rows: the old page-universe filter at the end of the table build cut every name outside `universe.core` (fix `universe.shown` + test). 38 of 39 frozen names are in the table; ANT is thin (19 days).
+- Headlines: TSM, ASML, ARM had one capped Finnhub reply (about 250 rows); `talk-fetch --walk` (7-day windows, split on a capped reply) now gives them a full year (3,173 / 2,786 / 2,161 rows). TSM 2026 headline coverage 3% -> 100%. Test: walk keeps every row where a single reply would keep 100.
+- Size arms (frozen hash 709f5bb3ddc81c55, prereg Amendment 3): 2025 confirmatory A beats B (+0.0224, lower +0.0070) and C (+0.0083, lower +0.0007); E beats B; A vs D no (headlines start Dec 2025), A vs E no. 2026 (seen): no comparison passes. Within-date AUC 0.66 (2025), 0.65 (2026).
+- Doors (report only, run 12-18): no class GREEN (earnings +0.002, leader 8-K +0.003, YELLOW; ALL RED). Same as PR 86; the door changes in step 7 (dedupe by ticker+landing, logistic recalibration, scaled bands) are NOT built yet.
+- Stale MAP text (10a "needs key", 12a "no market cap stored") replaced with the real state.
+SUPERSEDES: D2 (93 names) by the frozen 39 (36 scored after the thin rule). The Alpaca 2015+ backfill idea: Alpaca history only reaches about 2026-04-29 with these keys; GDELT skipped by emci.
+STILL OPEN
+- Booster parity (D1): exact vs hist on 20 sections, running on the PC since 09:24 Calgary 12-18; live booster does NOT switch until it passes.
+- Doors step 7 changes; event dedupe in the live timeline; stack range (A6); reader states (A7).
+- PC fixes pending emci: table overwrite by the old crowd-work tasks (7:15 and 17:30), 41-name price lag (old daily code, morning read 20-minute limit), event desk push 400 "cards over 2000". emci ruling 12-18: do not patch on the old 96-name code; cutting to 39 names on merge should clear them.
+GAPS
+- SMH-adjusted label is not in the table. TSM, ASML, ARM have no IV (DoltHub options end 2020-12; ARM none); forward Yahoo snapshots accrue. Alpaca/Finnhub licence for research use unverified. NBIS, GEV, CEG listing dates from memory (UNVERIFIED).
+NEXT STEP: read the parity report; if it passes, report the numbers and ask before switching the live booster; if it fails, label blind results "hist proxy".

@@ -922,7 +922,7 @@ def cmd_event_objects(cfg, a):
                 return "red" if not c else ("yellow" if c < 0.8 else "green")
             section_map += [
                 {"section": "10a", "name": "Talk: Finnhub company-news headlines (about 1 year, free key)", "rating": _tr(th),
-                 "why": f"live on {th:.0%} of ticker-days in the model span" if th else "not collected yet: needs the free Finnhub key on the PC, then `talk-fetch` (60/min limit, we use 30)", "numbers": {"coverage": th or 0}},
+                 "why": f"live on {th:.0%} of ticker-days in the model span" if th else "no headline cache reaches the table: run `talk-fetch --walk` on the PC (free Finnhub key is set there; 30 calls a minute)", "numbers": {"coverage": th or 0}},
                 {"section": "10b", "name": "Paper vs talk: headlines on days with no SEC filing", "rating": "yellow" if th else "red",
                  "why": "built on the headline cache: talk = headline with no filing that day or the day before; only as deep as the 1-year headline history" if th else "waits for the headline cache", "numbers": {}},
                 {"section": "10c", "name": "Analyst Buy % (Finnhub recommendation trends)", "rating": _tr(ab),
@@ -969,7 +969,7 @@ def cmd_event_objects(cfg, a):
             big_ = [c_ for c_ in ct_ if c_["n"] >= cfg["driver_lab"]["case_paths"]["cone_thin_below"]]
             section_map.append({"section": "12a", "name": "Per-category move table (day 0 / 5 / 20, drawdown, run-up, recovery, IV, volume, regime, layer)",
                                 "rating": "green" if len(big_) >= 3 else ("yellow" if ct_ else "red"),
-                                "why": f"{len(ct_)} AI-race cells, {len(big_)} with 30+ cases; thin cells are labelled; size unavailable (no market cap stored)", "numbers": {"cells": len(ct_), "cells_30plus": len(big_)}})
+                                "why": f"{len(ct_)} AI-race cells, {len(big_)} with 30+ cases; thin cells are labelled; company size is a separate table (SEC cover-page shares x close, magnitude section), not a column here", "numbers": {"cells": len(ct_), "cells_30plus": len(big_)}})
             section_map.append({"section": "12b", "name": "Projection cone of similar past cases on the chart (counts, cases listed)",
                                 "rating": "green" if case["cones"] >= 10 else ("yellow" if case["cones"] else "red"),
                                 "why": f"{case['cones']} tickers have a cone from 5+ similar closed cases; a band of past cases, not a forecast; thin cones say so", "numbers": {"cones": case["cones"]}})

@@ -29,7 +29,9 @@
 .tdy-ev{margin:10px 0;padding:8px 10px;border-radius:8px;background:#121a2b}
 .tdy-ev dt{font-weight:600}
 .tdy-ev dd{margin:2px 0 0;color:var(--muted)}
+#state-msg:empty{display:none}
 @media (max-width:640px){
+  .wx-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
   .tdy-card{padding:12px}
   .tdy-sheet{margin:auto 0 0;max-width:none;border-radius:14px 14px 0 0}
   body{padding-bottom:env(safe-area-inset-bottom)}

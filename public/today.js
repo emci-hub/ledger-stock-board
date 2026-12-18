@@ -28,7 +28,7 @@
     box.textContent = "";
     if (!w || !w.available) { box.appendChild(el("p", "ev-thin", "Market weather is not available: " + ((w && w.note) || "no data") + ".")); return; }
     var det = el("details");
-    if (!window.matchMedia || !window.matchMedia("(max-width: 640px)").matches) det.open = true;
+    det.open = true;                                              // the tape must be readable in a few seconds on every screen; the summary stays tappable to fold it
     var sum = el("summary", null, "Market weather, session of " + w.session + " (context, not a forecast)");
     det.appendChild(sum);
     var g = el("div", "wx-grid");

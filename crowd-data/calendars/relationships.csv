@@ -1,0 +1,7 @@
+# Sourced relationship map (Amendment 4). A documented fact is shown SEPARATELY from the measured as-of co-move versus SMH. status: documented (primary filing) | documented_secondary (news summary of a primary statement, to be replaced by the filing) | unverified (feeds nothing).
+# Retrieved dates are the day the page was opened by Claude. Nothing here feeds any model; an edge feeds only if documented AND its measured co-move survives SMH removal (Amendment 4).
+from_ticker,to_ticker,relation,status,source_url,retrieved,quote
+NVDA,AMD,competitor,documented,https://sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm,2026-12-18,"Our current competitors include: ... AMD, Intel, ..."
+TSM,NVDA,foundry_supplier,documented,https://sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm,2026-12-18,"We utilize foundries, such as Taiwan Semiconductor Manufacturing Company Limited, or TSMC"
+MU,NVDA,memory_supplier,documented,https://sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm,2026-12-18,Memory suppliers named in the 10-K: SK Hynix; Micron; Samsung
+CLS,GOOGL,server_supplier,documented_secondary,https://finance.yahoo.com/news/celestica-q4-earnings-call-highlights-023916385.html,2026-12-18,"a preferred manufacturing partner for Google's TPU systems" (Celestica Q4 2025 call summary; primary filing not yet linked)

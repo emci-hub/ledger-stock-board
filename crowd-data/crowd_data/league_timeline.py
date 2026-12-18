@@ -156,6 +156,28 @@ def implied_move(root: Path, cfg: dict, ticker: str, event_day: pd.Timestamp, re
     return {"pct": round((c + p) / spot * 100, 2), "expiry": str(pd.Timestamp(exp[0]).date()), "asof": str(last.date()), "note": "straddle to expiry; includes non-event days"}
 
 
+def dedupe_events(evs: list[dict]) -> list[dict]:
+    """One row per (ticker, story, landing session): the same earnings date from the calendar and a manual list, or the same story from two headlines, count ONCE in the stack.
+    Same ticker, same landing day and same kind, then: both are earnings; or the wording matches (league_proof.same_story: manual vs headline share a specific name,
+    two headlines are near-identical). Sources are merged and the count kept; nothing is dropped silently."""
+    from .league_proof import same_story
+    out: list[dict] = []
+    for e in evs:
+        a = {"ticker": e["ticker"], "landing": e["lands"], "text": e["label"], "real_time": str(e["label"]).startswith("headline")}
+        for o in out:
+            b = {"ticker": o["ticker"], "landing": o["lands"], "text": o["label"], "real_time": str(o["label"]).startswith("headline")}
+            both_earn = "earnings" in str(e["label"]).lower() and "earnings" in str(o["label"]).lower() and "headline" not in str(e["label"]).lower() and "headline" not in str(o["label"]).lower()
+            if "pillar event" in str(e["label"]) or "pillar event" in str(o["label"]) or e["kind"] == "linked" or o["kind"] == "linked":
+                continue                                                  # another company's event on this timeline is a different story, never merged
+            if o["kind"] == e["kind"] and (both_earn and o["lands"] == e["lands"] and o["ticker"] == e["ticker"] or same_story(b, a)):
+                o["source"] = o["source"] if e["source"] in o["source"] else f"{o['source']}; {e['source']}"
+                o["merged"] = o.get("merged", 1) + 1
+                break
+        else:
+            out.append(e)
+    return out
+
+
 def stack_range(events: list[dict], cfg: dict) -> dict | None:
     """Combine the events landing in the window. Signed events are one fixed outcome (their type average); binary events have two doors. Door combinations are enumerated
     (independent, stated). Same-direction components are sub-additive: largest + stack_factor x rest. Opposite signs add and cancel."""
@@ -190,7 +212,8 @@ def stack_range(events: list[dict], cfg: dict) -> dict | None:
     cum = np.cumsum(pr)
     q = lambda x: float(mv[min(int(np.searchsorted(cum, x)), len(mv) - 1)])
     return {"events": len(fixed) + len(binary), "expected": round(float((mv * pr).sum()), 2), "p25": round(q(0.25), 2), "p75": round(q(0.75), 2), "worst": round(float(mv.min()), 2),
-            "best": round(float(mv.max()), 2), "combinations": len(res), "assumes": "door outcomes independent; same-direction stacks sub-additive (x%.2f)" % f}
+            "best": round(float(mv.max()), 2), "worst_chance": round(float(pr[mv == mv.min()].sum()), 4), "best_chance": round(float(pr[mv == mv.max()].sum()), 4),
+            "range_note": "p25-p75 holds half of the door combinations; worst and best are single corners and carry their own (small) chance", "combinations": len(res), "assumes": "door outcomes independent; same-direction stacks sub-additive (x%.2f)" % f}
 
 
 def critical_rows(cfg: dict) -> list[dict]:
@@ -347,7 +370,7 @@ def build_timeline(root: Path, cfg: dict, now: pd.Timestamp, bars: dict, wts: pd
         TR = TI.compile_rules(cfg)
     order = sorted(per, key=lambda t: (-(t in pillars), -len(per[t]), t))[:int(T["show_names"])]
     for t in order:
-        evs = sorted(per[t], key=lambda e: (e["lands"], e["label"]))
+        evs = dedupe_events(sorted(per[t], key=lambda e: (e["lands"], e["label"])))
         for e in evs:
             if e["kind"] == "binary":
                 e["doors"] = shrink_doors(e["doors"], cfg)

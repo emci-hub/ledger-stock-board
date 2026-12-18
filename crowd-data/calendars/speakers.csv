@@ -1,0 +1,20 @@
+# Witness roster (Amendment 4, Test 3). LOCKED by emci 2026-12-18: the 12 names emci approved plus C.C. Wei, Christophe Fouquet, Sam Altman, Elon Musk. Roster = who may speak; it carries NO stance.
+# power_level 1-3 (3 = a sentence from this person has moved the sector's tape before; 2 = moves own stock/sector; 1 = routine voice). power_basis says why. Judged by Claude from public roles, not measured; the measured track record lives in the card.
+# ticker = the company the person speaks for, or macro. Every row's role is as of the retrieved date and must be re-checked live before the card shows it.
+speaker,role,ticker,power_level,power_basis,style,style_source,added
+Jensen Huang,CEO NVIDIA,NVDA,3,keynotes and one-line remarks have moved the whole AI complex,bold,unverified,2026-12-18
+Howard Lutnick,US Commerce Secretary,macro,3,export-control and tariff authority over chips,bold,unverified,2026-12-18
+Donald Trump,US President,macro,3,tariff and chip-policy statements move the sector,bold,unverified,2026-12-18
+C.C. Wei,Chairman and CEO TSMC,TSM,3,capex and demand guidance for the foundry that makes the AI chips,scripted,unverified,2026-12-18
+Christophe Fouquet,CEO ASML,ASML,2,order-book and export-license commentary for chip equipment,scripted,unverified,2026-12-18
+Sam Altman,CEO OpenAI,macro,3,compute-spend and funding statements move chip and cloud names,bold,unverified,2026-12-18
+Elon Musk,CEO Tesla and xAI,TSLA,3,GPU and cluster-build claims and posts move AI names,bold,unverified,2026-12-18
+Lisa Su,CEO AMD,AMD,2,guidance and product-roadmap statements,scripted,unverified,2026-12-18
+Satya Nadella,CEO Microsoft,MSFT,2,cloud and AI capex commentary,scripted,unverified,2026-12-18
+Sundar Pichai,CEO Alphabet,GOOGL,2,cloud and AI capex commentary,scripted,unverified,2026-12-18
+Mark Zuckerberg,CEO Meta,META,2,AI capex guidance,bold,unverified,2026-12-18
+Andy Jassy,CEO Amazon,AMZN,2,AWS and AI capex commentary,scripted,unverified,2026-12-18
+Hock Tan,CEO Broadcom,AVGO,2,custom-chip demand commentary,scripted,unverified,2026-12-18
+Sanjay Mehrotra,CEO Micron,MU,2,memory pricing and demand commentary,scripted,unverified,2026-12-18
+Larry Ellison,Chairman and CTO Oracle,ORCL,2,cloud backlog and AI contract commentary,bold,unverified,2026-12-18
+Jerome Powell,Federal Reserve Chair,macro,3,rate decisions and press conferences move all stocks,scripted,unverified,2026-12-18

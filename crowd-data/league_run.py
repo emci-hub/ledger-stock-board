@@ -72,7 +72,7 @@ def main(argv: list[str]) -> int:
         except (AttributeError, ValueError):
             pass
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage", "proof", "alpaca-history", "arms-list", "arms", "parity"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage", "proof", "alpaca-history", "arms-list", "arms", "parity", "phase2-list", "phase2", "weather-fetch"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
@@ -161,6 +161,47 @@ def main(argv: list[str]) -> int:
             if res[k].get("n_rows"):
                 res[k]["preds"].to_parquet(bout / f"blind_{k}_preds.parquet", index=False)
         (bout / "blind_report.md").write_text(res["md"], encoding="utf-8")
+        print(res["md"])
+        return 0
+    if a.task == "weather-fetch":                                   # one request: FRED's public daily VIX close (VIXCLS), a free keyless CSV; stored as store/macro/VIXCLS.csv
+        import requests
+        dst = root / "store" / "macro"
+        dst.mkdir(parents=True, exist_ok=True)
+        r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": "VIXCLS", "cosd": cfg["training"]["stock_history_start"]}, timeout=60)
+        r.raise_for_status()
+        (dst / "VIXCLS.csv").write_text(r.text, encoding="utf-8")
+        print(f"VIXCLS.csv: {len(r.text.splitlines()) - 1} rows, saved to {dst}")
+        return 0
+    if a.task in ("phase2-list", "phase2"):
+        from crowd_data import phase2 as P2
+        from crowd_data import witness as WT2
+        from crowd_data import league_join as LJ4
+        ap = root / cfg["paper_desk"]["day"]["table_file_asof"]
+        if not ap.exists():
+            print(f"needs the as-of table {ap}: run driver_lab.py event-objects first.")
+            return 2
+        table = LJ4.with_columns(pd.read_parquet(ap), cfg, root)
+        cal_dir = Path(__file__).parent / "calendars"
+        roster = WT2.load_roster(cal_dir / "speakers.csv")
+        events, why = WT2.load_events(cal_dir / "speaker_events.csv")
+        bout = root / cfg["league"]["phase2"]["out_dir"]
+        bout.mkdir(parents=True, exist_ok=True)
+        if a.task == "phase2-list":
+            from crowd_data import league_blind as LB5
+            t_ = LB5.mask_missing(LB5.restrict_universe(table, cfg, cfg["league"]["blind"]["start"])[0])
+            t2, notes = P2.build(t_, root, cfg, roster, events)
+            cols = P2.arm_lists(t2, cfg)
+            lines = [f"# Phase 2 column lists (hash {P2.list_hash(cols)}; phase 1 hash {cols['_phase1_hash']})", ""]
+            for k in ("E", "C", "L", "S", "SW", "SP", "SWP"):
+                lines += [f"## {k} ({len(cols[k])})", ", ".join(cols[k]), ""]
+            lines += ["## gaps"] + notes["gaps"] + [f"events left out: {w}" for w in why]
+            (bout / "phase2_lists.md").write_text("\n".join(lines), encoding="utf-8")
+            print("\n".join(lines))
+            return 0
+        res = P2.run(table, root, cfg, roster, events)
+        for k, p_ in res["preds"].items():
+            p_.to_parquet(bout / f"p2_{k}_preds.parquet", index=False)
+        (bout / "phase2_report.md").write_text(res["md"], encoding="utf-8")
         print(res["md"])
         return 0
     if a.task in ("arms-list", "arms", "parity"):

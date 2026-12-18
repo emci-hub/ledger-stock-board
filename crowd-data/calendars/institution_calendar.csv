@@ -1,0 +1,3 @@
+# Sourced institution dates that are NOT a plain rule (rule dates are computed in code). A row with no source or retrieved date feeds nothing.
+# kind: russell_reconstitution | other. Russell reconstitution dates are NOT filled: the FTSE Russell schedule has not been checked live yet (GAP, 2026-12-18).
+kind,date,source,retrieved

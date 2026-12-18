@@ -970,6 +970,11 @@ app.get("/events", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "events.html"));
 });
 
+/** Today board (Phase 3): reads doc.today from GET /api/events; same site login as /events. Display only, no new data path. */
+app.get("/today", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "today.html"));
+});
+
 /** Critical dates board (site login like /events); data comes from /api/events structure.calendar. */
 app.get("/calendar", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "calendar.html"));

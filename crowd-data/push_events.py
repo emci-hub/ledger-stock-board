@@ -28,6 +28,13 @@ if __name__ == "__main__":
     if len(cards) > cap:                                       # never fail the whole push over history: send the newest, and say how many older ones were left out
         doc["cards"] = cards[:cap]
         doc["cards_trimmed"] = {"kept": cap, "omitted": len(cards) - cap, "oldest_kept": str(cards[cap - 1].get("day0", ""))}
+    try:                                                       # Phase 3 Today board rides in the same snapshot; a failure here never blocks the Event Desk push
+        from crowd_data import today_doc as TD
+        doc["today"] = TD.build(data_root(cfg), cfg)
+        print(f"today board: {len(doc['today']['cards'])} names, weather {'yes' if doc['today']['weather'].get('available') else 'no'}")
+    except Exception as e:                                     # noqa: BLE001
+        doc["today"] = {"schema": "today-board/1", "error": str(e)[:300]}
+        print(f"today board not built: {e}")
     print(f"{len(doc.get('cards', []))} cards, {len(doc.get('cells', []))} cells" + (f" ({doc['cards_trimmed']['omitted']} older cards left out)" if doc.get("cards_trimmed") else ""))
     if a.dry_run:
         sys.exit(0)

@@ -1797,3 +1797,16 @@ league:                            # step 1 of linking the engines (emci 2026-12
       examples_per_tier: 12
       top_sources: 40
 
+
+today:                             # Phase 3 Today board (display only): what the page shows and the evidence behind each claim
+  record_min_n: 30                 # fewer graded guesses than this and the record says "too few"
+  speaker_days_back: 3             # a speaker card shows on days with a sourced event this many calendar days back ...
+  speaker_days_ahead: 7            # ... and this many ahead; otherwise it stays quiet
+  max_events: 8
+  evidence:                        # one entry per claim on the page: what was tested, the number, the verdict, where it is written down
+    big_move: {claim: "Big move / quiet day likelihood", test: "size model arm E vs base rate and plain volatility", result: "beats base rate (+0.087 Brier skill, 36 names, blind 2025-26); does not beat plain volatility (+0.077) on the 36-name run", verdict: "context", doc: "docs/plans/blind/BLIND-RESULTS.md and PHASE2-RESULTS.md"}
+    direction: {claim: "Direction 50/50", test: "direction head, blind walk-forward", result: "AUC 0.498; witness agree/fight buckets could not reach n >= 30", verdict: "no lean earned", doc: "docs/plans/blind/BLIND-RESULTS.md"}
+    weather: {claim: "Market weather strip", test: "SW vs S, 2025 confirmatory, paired Brier, weekly block bootstrap", result: "gain +0.0026, lower bound -0.0033", verdict: "does not earn a place; shown as context", doc: "docs/plans/blind/PHASE2-RESULTS.md"}
+    witness: {claim: "Speaker card", test: "SP vs S (two trials, 18 then 34 scheduled events, no stance)", result: "gain -0.0004, lower bound -0.0009", verdict: "does not earn a place; shown as context where events exist", doc: "docs/plans/blind/PHASE2-RESULTS.md"}
+    lean: {claim: "Calendar flags", test: "L vs E and L vs C, 2025", result: "-0.0156 and -0.0072", verdict: "not adopted", doc: "docs/plans/blind/PHASE2-RESULTS.md"}
+    links: {claim: "Linked names", test: "none (documented facts only)", result: "spillover % parked: 0 edges survive SMH removal", verdict: "sourced facts shown, no percentages", doc: "calendars/relationships.csv"}

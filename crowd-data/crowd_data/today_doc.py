@@ -1,0 +1,131 @@
+"""The Today board document (Phase 3): one honest snapshot the site shows next to the Event Desk. Display only, paper only, $0, nothing here is a new model.
+Rules from the locked spec: big move / quiet day with direction 50/50 (no up/down odds), weather as a labelled context strip (numbers, no combined score),
+linked names = sourced facts only (no spillover %), speaker card = context on days that have sourced events (quiet when none), every number carries a source and a date.
+Times are Calgary (America/Edmonton)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import calgary as CAL
+from . import league_blind as LB
+from . import market_weather as MW
+from . import relationships as RL
+from . import witness as WT
+
+
+def settings(cfg: dict) -> dict:
+    return cfg["today"]
+
+
+def _f(x, nd=4):
+    return None if x is None or (isinstance(x, float) and not np.isfinite(x)) or pd.isna(x) else round(float(x), nd)
+
+
+def _bars(root: Path, names: list[str]) -> dict[str, pd.DataFrame]:
+    out = {}
+    for n in names:
+        p = Path(root) / "store" / "stocks" / f"{n}.parquet"
+        if p.exists():
+            d = pd.read_parquet(p)
+            d["date"] = pd.to_datetime(d["date"])
+            out[n] = d.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
+    return out
+
+
+def weather_block(bars: dict, vix, names: list[str], cfg: dict) -> dict:
+    W = cfg["league"]["phase2"]["weather"]
+    spy = bars.get(W["spy"])
+    if spy is None or spy.empty:
+        return {"available": False, "note": "no SPY price file"}
+    last = pd.Timestamp(spy["date"].max())
+    t = MW.weather_table(bars, vix, names, pd.DatetimeIndex([last]), cfg).iloc[0]
+    o2c = {k: _f(MW.open_to_close(bars[W[k]]).reindex([last]).iloc[0]) if W[k] in bars else None for k in ("spy", "qqq", "smh")}
+    vix_last = None if vix is None or not len(vix) else {"date": str(vix.index.max().date()), "close": _f(float(vix.iloc[-1]), 2), "chg1": _f(float(vix.iloc[-1] / vix.iloc[-2] - 1) if len(vix) > 1 else None)}
+    return {"available": True, "session": str(last.date()), "label": "Context, not a forecast. Weather did not beat the size model in testing (BLIND-PREREG Amendment 4).",
+            "gaps_at_open": {"SPY": _f(t["spy_gap"]), "QQQ": _f(t["qqq_gap"]), "SMH": _f(t["smh_gap"])}, "open_to_close": {"SPY": o2c["spy"], "QQQ": o2c["qqq"], "SMH": o2c["smh"]},
+            "vix_prior_close": _f(t["vix_prev"], 2), "vix_chg1_prior": _f(t["vix_chg1"]), "vix_latest": vix_last,
+            "breadth_above20_prior_close": _f(t["breadth_above20"], 3), "breadth_gap_up": _f(t["breadth_gap_up"], 3),
+            "names_in_breadth": len([n for n in names if n in bars]), "price_files_end": str(last.date()),
+            "note": "Gaps are for the session shown (open vs the close before it). A live 7:30 AM read needs a price pull after the open; this snapshot does not have one."}
+
+
+def _guesses(root: Path, cfg: dict) -> pd.DataFrame:
+    f = Path(root) / cfg["league"]["out_dir"] / cfg["league"]["guesses"]["file"]
+    if not f.exists():
+        return pd.DataFrame()
+    g = pd.read_parquet(f)
+    if g.empty:
+        return g
+    g["made_at"] = pd.to_datetime(g["made_at"], utc=True, errors="coerce")
+    return g.sort_values("made_at").groupby("ticker").tail(1).set_index("ticker")
+
+
+def record_block(root: Path, cfg: dict) -> dict:
+    """Honest scoreboard: what the guesses did once graded. Counts only; no streaks, no badges that move on engagement."""
+    f = Path(root) / cfg["league"]["out_dir"] / cfg["league"]["guesses"]["file"]
+    if not f.exists():
+        return {"graded": 0, "note": "No guesses stored yet."}
+    g = pd.read_parquet(f)
+    gg = g[g["big"].notna() & g["before_bell"].astype(bool) & ~g["stale"].astype(bool)] if len(g) else g
+    n = int(len(gg))
+    if n < int(settings(cfg)["record_min_n"]):
+        return {"graded": n, "pending": int(g["big"].isna().sum()) if len(g) else 0, "note": f"Too few graded guesses to say anything (n={n}, need {settings(cfg)['record_min_n']})."}
+    top = gg["p_boost"] >= gg["p_boost"].quantile(0.8)
+    return {"graded": n, "top_fifth_big_share": _f(float(gg.loc[top, "big"].mean()), 3), "n_top": int(top.sum()), "others_big_share": _f(float(gg.loc[~top, "big"].mean()), 3), "n_others": int((~top).sum()),
+            "note": "Share of graded days that were big, for the guesses in the top fifth vs the rest. Before-bell, non-stale guesses only."}
+
+
+def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
+    S = settings(cfg)
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
+    frozen = LB.frozen_universe(cfg)
+    names = list(frozen["ticker"])
+    W = cfg["league"]["phase2"]["weather"]
+    bars = _bars(root, names + [W["spy"], W["qqq"], W["smh"]])
+    vix = MW.load_vix(Path(root))
+    guesses = _guesses(root, cfg)
+    cal = Path(__file__).resolve().parent.parent / "calendars"
+    rel, rel_why = RL.load(cal / "relationships.csv")
+    roster = WT.load_roster(cal / "speakers.csv")
+    ev_all, ev_why = WT.load_events(cal / "speaker_events.csv")
+    today = now.tz_convert(CAL.MARKET_ZONE).tz_localize(None).normalize()
+    lo, hi = today - pd.Timedelta(days=int(S["speaker_days_back"])), today + pd.Timedelta(days=int(S["speaker_days_ahead"]))
+    near = ev_all[(ev_all["event_date"] >= lo) & (ev_all["event_date"] <= hi)]
+    power = dict(zip(roster["speaker"], roster["power_level"]))
+    style = dict(zip(roster["speaker"], roster["style"]))
+    structure = {}
+    sp = Path(root) / "reports" / "league_structure.json"
+    if sp.exists():
+        import json
+        structure = ((json.loads(sp.read_text()).get("timeline") or {}).get("by_ticker")) or {}
+    cards = []
+    for r in frozen.itertuples():
+        t = r.ticker
+        b = bars.get(t)
+        g = guesses.loc[t] if len(guesses) and t in guesses.index else None
+        px = None
+        if b is not None and len(b):
+            last = b.iloc[-1]
+            adj = "adj_close" in b and pd.notna(last.get("adj_close"))
+            px = {"date": str(pd.Timestamp(last["date"]).date()), "close": _f(last["adj_close"] if adj else last["close"], 2),
+                  "basis": "split and dividend adjusted" if adj else "raw close, not adjusted"}
+        big = None
+        if g is not None:
+            big = {"p_big": _f(g.get("p_boost"), 3), "base_rate": _f(g.get("p_base_rate"), 3), "feature_date": str(pd.Timestamp(g["feature_date"]).date()), "made_at": CAL.show(g["made_at"]),
+                   "stale": bool(g.get("stale", False)), "before_bell": bool(g.get("before_bell", False))}
+        evs = [{"lands": e.get("lands"), "label": e.get("label"), "source": e.get("source"), "kind": e.get("kind"), "merged": e.get("merged", 1)} for e in (structure.get(t, {}).get("events") or [])][:int(S["max_events"])]
+        spk = []
+        for e in near[(near["ticker"].str.upper() == t.upper()) | (near["ticker"].str.lower() == "macro")].itertuples():
+            prior = int(((ev_all["speaker"] == e.speaker) & (ev_all["event_date"] < e.event_date)).sum())
+            spk.append({"speaker": e.speaker, "date": str(e.event_date.date()), "kind": e.event_kind, "power": int(power.get(e.speaker, 0)), "power_basis": "judged by Claude, not measured",
+                        "style": style.get(e.speaker, ""), "prior_stance": e.prior_stance, "earlier_events": prior, "track": "too few cases" if prior < int(cfg["league"]["phase2"]["witness"]["min_cases"]) else "track record not wired", "source": e.source_url})
+        links = [{"other": x.to_ticker if x.from_ticker == t else x.from_ticker, "relation": x.relation, "direction": "from" if x.from_ticker == t else "to", "status": x.status, "source": x.source_url, "retrieved": x.retrieved}
+                 for x in rel.itertuples() if t in (x.from_ticker, x.to_ticker)]
+        cards.append({"ticker": t, "layer": r.layer, "thin": r.status == "thin", "price": px, "big_move": big, "direction": "50/50, no lean (no test has earned one)", "events": evs, "speakers": spk, "links": links})
+    ev = dict(S["evidence"])
+    return {"schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
+            "weather": weather_block(bars, vix, names, cfg), "record": record_block(root, cfg), "cards": cards, "evidence": ev,
+            "notes": [f"relationship rows left out: {w}" for w in rel_why] + [f"speaker events left out: {w}" for w in ev_why]}

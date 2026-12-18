@@ -188,7 +188,7 @@ def main(argv: list[str]) -> int:
             return 0
         if a.task == "parity":
             t_ = LB3.mask_missing(LB3.restrict_universe(table, cfg, cfg["league"]["blind"]["start"])[0])
-            res = AR_.parity(t_, cfg)
+            res = AR_.parity(t_, cfg, cols=AR_.arm_columns(t_, cfg)["A"])       # same 72 columns as the verdict run
             (bout / "parity_report.md").write_text(AR_.parity_md(res), encoding="utf-8")
             print(AR_.parity_md(res))
             return 0 if res.get("pass") else 5

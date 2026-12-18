@@ -195,11 +195,13 @@ def _skill(d: pd.DataFrame, col: str) -> float | None:
     return float(1 - ((d[col] - d["big"]) ** 2).sum() / b) if b > 0 else None
 
 
-def parity(table: pd.DataFrame, cfg: dict, n_sections: int | None = None) -> dict:
+def parity(table: pd.DataFrame, cfg: dict, n_sections: int | None = None, cols: list[str] | None = None) -> dict:
     """D1: does the histogram booster match the exact one? On n sampled refit sections (evenly spread over the window) fit both on the SAME training rows,
     compare predictions on that section's rows: correlation per section and the Brier difference pooled."""
     S = settings(cfg)["parity"]
     n = int(n_sections or S["sections"])
+    if cols is not None:                                   # the same column set as the verdict run (arm A), not every numeric column of the table
+        table = narrowed(table, cols, cfg)
     c = LB.blind_cfg(cfg)
     L = c["league"]
     df, known, test, test_sessions, feats, specs = LG._setup(table, c)
@@ -229,7 +231,7 @@ def parity(table: pd.DataFrame, cfg: dict, n_sections: int | None = None) -> dic
     w = d["n"] / d["n"].sum()
     bd = float(((d["brier_hist"] - d["brier_exact"]) * w).sum())
     cm = float(np.nanmean(d["corr"]))
-    return {"sections": int(len(d)), "mean_corr": cm, "min_corr": float(np.nanmin(d["corr"])), "brier_diff_hist_minus_exact": bd,
+    return {"sections": int(len(d)), "columns": len(cols) if cols is not None else None, "mean_corr": cm, "min_corr": float(np.nanmin(d["corr"])), "brier_diff_hist_minus_exact": bd,
             "pass": bool(cm >= float(S["min_corr"]) and abs(bd) <= float(S["max_brier_diff"])), "table": rows}
 
 
@@ -302,7 +304,7 @@ def report_md(r: dict, cfg: dict) -> str:
 def parity_md(p: dict) -> str:
     if not p.get("sections"):
         return "Parity: no sections scored."
-    o = [f"# Histogram vs exact booster (D1), {p['sections']} sampled sections", "", f"- mean prediction correlation {p['mean_corr']:.4f} (min {p['min_corr']:.4f})",
+    o = [f"# Histogram vs exact booster (D1), {p['sections']} sampled sections, {p.get('columns') or 'all'} columns", "", f"- mean prediction correlation {p['mean_corr']:.4f} (min {p['min_corr']:.4f})",
          f"- pooled Brier difference hist minus exact {p['brier_diff_hist_minus_exact']:+.5f}", f"- PASS: {'YES' if p['pass'] else 'NO'}", "", "| section | n | corr | Brier exact | Brier hist |", "|---|---|---|---|---|"]
     o += [f"| {r['section']} | {r['n']} | {r['corr']:.4f} | {r['brier_exact']:.4f} | {r['brier_hist']:.4f} |" for r in p["table"]]
     return "\n".join(o)

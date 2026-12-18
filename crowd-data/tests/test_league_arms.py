@@ -125,6 +125,7 @@ def test_parity_reports_correlation_and_brier_difference(tmp_path):
     cfg = _cfg2(tmp_path)
     t = _table(n_days=330, tickers=("AAA", "BBB"))
     cfg["league"]["arms"]["parity"].update({"sections": 2})
-    p = AR.parity(LB_mask(t, cfg), cfg)
-    assert p["sections"] == 2 and -1 <= p["mean_corr"] <= 1 and p["brier_diff_hist_minus_exact"] == p["brier_diff_hist_minus_exact"]
+    tm = LB_mask(t, cfg)
+    p = AR.parity(tm, cfg, cols=AR.arm_columns(tm, cfg)["A"])
+    assert p["columns"] == len(AR.arm_columns(tm, cfg)["A"]) and p["sections"] == 2 and -1 <= p["mean_corr"] <= 1 and p["brier_diff_hist_minus_exact"] == p["brier_diff_hist_minus_exact"]
     assert "PASS" in AR.parity_md(p)

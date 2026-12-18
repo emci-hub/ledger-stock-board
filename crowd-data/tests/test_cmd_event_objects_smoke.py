@@ -57,6 +57,8 @@ def test_event_objects_runs_end_to_end_with_all_dials(tmp_path, monkeypatch):
     dl["case_paths"]["enabled"] = True
     dl["magnitude"]["enabled"] = True
     dl["universe"].update({"enabled": True, "core": ["AAA", "BBB"], "show_layer_map": False})
+    import crowd_data.league_blind as LB0                              # the one live universe is the frozen list: make it the two test names
+    monkeypatch.setattr(LB0, "frozen_universe", lambda c: pd.DataFrame({"ticker": ["AAA", "BBB"]}))
     dl["graph"]["enabled"] = True
     dl["timeline_model"]["cells"]["enabled"] = True
     dl["graph"]["min_abs_x0"] = 0.5

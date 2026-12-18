@@ -1487,6 +1487,25 @@ league:                            # step 1 of linking the engines (emci 2026-12
     reco_lag_days: 31
     options_sample: [NVDA, AMD, MSFT]   # tickers whose stored options are probed for a non-empty volume column (per year)
     options_years: [2022, 2023, 2024, 2025, 2026]
+  phase2:                          # Amendment 4 (BLIND-PREREG.md). Measurement only, paper only. Lists are frozen by `league_run.py --task phase2-list` before any fit.
+    out_dir: league/phase2
+    scale_window: 60               # y1 is scaled by the ticker's trailing mean |adjusted open-to-close| over this many sessions, prior sessions only
+    frozen_hash: null              # set after phase2-list prints it and BEFORE any fit
+    weather:
+      spy: SPY
+      qqq: QQQ
+      smh: SMH
+      ma_days: 20
+      max_abs_gap: 0.4             # a "gap" bigger than this is a data break, not a market gap: NaN
+    calendar:
+      cap_days: 30
+      rv_window: 20
+      rv_lookback: 252
+    witness:
+      min_cases: 15                # the card says "too few cases" below this
+      direction_min_n: 30
+      alpha: 0.05
+      n_tests: 6                   # 3 buckets x 2 horizons
   arms:                            # BLIND-PREREG Amendment 3 (emci Dec 16 step 2): size arms A-E on the same hist booster. Lists are rules here; the computed lists are hashed and the hash is frozen below BEFORE any verdict run.
     out_dir: league/blind/arms
     engines: [base_rate, dumb_vol, boost]       # what each arm needs: base rate, the dumb volatility baseline, the booster

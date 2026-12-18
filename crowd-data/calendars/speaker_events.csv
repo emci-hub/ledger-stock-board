@@ -1,0 +1,4 @@
+# One row per public appearance (Amendment 4, Test 3). A row is USED only when source_url and retrieved are filled AND prior_stance_date is strictly before event_date.
+# prior_stance: bullish | neutral | bearish | none (the person's stance toward the stock/sector from their own earlier public words, with the dated source in stance_source).
+# Never filled from memory. confidence_on_tape is a POST-event tag for the card only; no test reads it.
+speaker,event_date,event_kind,ticker,prior_stance,prior_stance_date,stance_source,source_url,retrieved,confidence_on_tape

@@ -20,6 +20,7 @@ tiers:
 options_schema_source_priority:  # when two sources cover the same contract and day, models read the first
   - lambdaclass
   - dolthub_options
+  - yahoo_chain               # forward-only daily Yahoo snapshots (bridge_source); last priority, only fills days the others lack (TSM, ASML, ARM have no other source after 2020)
 
 tickers:
   # Stock-Desk-Watch-List-v3 (2026-12-03), US-listed only. Layer is the watch-list layer.
@@ -1344,6 +1345,7 @@ paper_desk:
   ledger_file: paper/ledger.sqlite   # under data_root (outside git)
   chain:
     source: yahoo                    # yfinance, free; emci said yes 2026-12-13 (Cboe blocks scripts, Alpaca free = derived quotes)
+    bridge_source: yahoo_chain       # also copy each kept chain into store/options/yahoo_chain/<T>/<year>.parquet (clean schema) so the day-table IV reads it; forward-only
     gap_seconds: 2                   # pause between tickers: 1 chain pull per ticker per day, never faster
     min_dte: 3                       # contracts kept: expiry this many calendar days out ...
     max_dte: 400                     # ... to this many (covers event + reaction and long-dated calls)

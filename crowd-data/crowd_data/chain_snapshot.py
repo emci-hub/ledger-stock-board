@@ -78,7 +78,28 @@ def fetch_yahoo(ticker: str) -> tuple[float | None, pd.DataFrame]:
     return spot, (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["expiry", "type", "strike", "bid", "ask", "iv", "open_interest", "volume"]))
 
 
-def run_snapshot(tickers, fetcher, ledger: Ledger, S: dict, now=None, sleep=time.sleep) -> dict:
+def bridge_to_store(kept: pd.DataFrame, ticker: str, spot, day, store_root, source: str) -> int:
+    """Copy one day's kept chain into store/options/<source>/<T>/<year>.parquet in the clean schema, so the day table's IV reads it like any other
+    options source. One snapshot per ticker per day; a re-run replaces that day. History is never invented: only days we really pulled."""
+    from pathlib import Path
+    from .schema import to_clean, conform
+    if kept is None or kept.empty:
+        return 0
+    f = kept.copy()
+    f["date"], f["ticker"], f["underlying_close"] = pd.Timestamp(day), ticker, spot
+    new = to_clean(f, source)
+    d = Path(store_root) / "options" / source / ticker.upper()
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / f"{pd.Timestamp(day).year}.parquet"
+    if path.exists():
+        old = pd.read_parquet(path)
+        old = old[pd.to_datetime(old["date"]) != pd.Timestamp(day)]
+        new = pd.concat([old, new], ignore_index=True)
+    conform(new).to_parquet(path, index=False)
+    return len(kept)
+
+
+def run_snapshot(tickers, fetcher, ledger: Ledger, S: dict, now=None, sleep=time.sleep, store_root=None) -> dict:
     """Pull each ticker once (skipping any already done today), filter, append to the ledger. A failure is logged and the run goes on."""
     now = now or datetime.now(timezone.utc)
     day = pd.Timestamp(now).strftime("%Y-%m-%d")
@@ -96,6 +117,8 @@ def run_snapshot(tickers, fetcher, ledger: Ledger, S: dict, now=None, sleep=time
             kept, drops = filter_chain(chain, spot, day, S)
             sid = ledger.add_snapshot(ticker=t, taken_at=now, source=S["source"], spot=spot, n_raw=len(chain), n_kept=len(kept), drops=drops)
             ledger.add_quotes(sid, kept)
+            if store_root is not None and S.get("bridge_source"):
+                bridge_to_store(kept, t, spot, day, store_root, S["bridge_source"])
             res["ok"].append(t)
         except Exception as e:                       # one bad ticker never stops the run
             ledger.add_snapshot(ticker=t, taken_at=now, source=S["source"], spot=None, n_raw=0, n_kept=0, drops={}, error=str(e)[:300])

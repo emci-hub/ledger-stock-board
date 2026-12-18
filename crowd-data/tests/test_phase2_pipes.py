@@ -133,3 +133,20 @@ def test_stack_range_states_the_chance_of_its_own_corners():
     r = TL.stack_range(ev, CFG)
     assert r["worst_chance"] == pytest.approx(0.125) and r["best_chance"] == pytest.approx(0.125) and "corners" in r["range_note"]
     assert r["worst"] < r["p25"] <= r["p75"] < r["best"]
+
+
+def test_same_earnings_from_two_lists_counts_once_and_different_days_stay_apart():
+    from crowd_data import league_timeline as TL
+    mk = lambda lab, lands, src, kind="binary": {"ticker": "NVDA", "lands": lands, "label": lab, "kind": kind, "source": src}
+    evs = [mk("earnings", "2026-02-25", "calendar"), mk("NVDA Q4 earnings call", "2026-02-25", "manual"), mk("earnings", "2026-05-27", "calendar"),
+           mk("headline: Lutnick says chip export rules will tighten", "2026-02-25", "news a", "signed"),
+           mk("headline: Lutnick says chip export rules will tighten", "2026-02-25", "news b", "signed")]
+    out = TL.dedupe_events(evs)
+    assert len(out) == 3 and out[0].get("merged") == 2 and "manual" in out[0]["source"] and out[2].get("merged") == 2
+
+
+def test_a_pillars_earnings_never_merges_with_the_names_own_earnings():
+    from crowd_data import league_timeline as TL
+    a = {"ticker": "AMD", "lands": "2026-02-25", "label": "earnings", "kind": "binary", "source": "calendar"}
+    b = {"ticker": "AMD", "lands": "2026-02-25", "label": "NVDA earnings (pillar event)", "kind": "binary", "source": "pillar"}
+    assert len(TL.dedupe_events([a, b])) == 2

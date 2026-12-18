@@ -84,3 +84,12 @@ CHANGED
 - PR body rewritten, marked ready for review, post-merge pull steps listed (crowd-work at ac97b92 on branch claude/project-thread-rzqut7; main-work detached at 165a89c; config.local.yaml is ignored; .bak files are not).
 STILL OPEN: live app still runs 96 names (the merge does not cut it to 39, so the 20-minute morning limit and the "cards over 2000" push error are NOT fixed by it); doors step-7 changes; live timeline dedupe; stack range; reader states.
 NEXT STEP: emci merges PR 87, the pull steps run, then the consolidated Phase 2 brief on a fresh branch.
+
+## Phase 2 (PR 89) delta log, 2026-12-18
+- Merged earlier in PR 88: live 39-name cut (price list ~45 symbols incl. SPY/QQQ/SMH and pillars), Event Desk push trim to 2000 newest, yahoo_chain IV bridge (TSM/ASML/ARM accrue forward only).
+- Prereg Amendment 4 written before any run; lists frozen d74d681d59a67bf5. Results in PHASE2-RESULTS.md: lean model not adopted (L vs E -0.0156, vs C -0.0072); market weather +0.0026 lower -0.0033 (no); witness trials 1 and 2 (events 18 then 34, no stances): no gain (-0.0004, lower -0.0009). All three stay context-only, per emci ruling 2026-12-18.
+- Built: market_weather, institution_calendar, witness, relationships modules + tests; speakers.csv (16, locked), speaker_events.csv (34), relationships.csv (4 sourced rows, one secondary), weather-fetch (FRED VIXCLS), phase2-list, phase2.
+- Hygiene done: blind run fits only the size head (identical output, tested); STALE badge on /signals (>1 weekday old, Calgary); stack range reports the chance of its worst/best corners; live timeline dedupes events by (ticker, story, landing) and never merges a pillar's event into the name's own.
+- Hygiene NOT done (Later): reader state split on event cards (rule-based good vs reader-checked bad + mild vs don't-know-yet); next-session landing for after-the-bell items already exists in landing_day/land and was verified by tests, no change needed; price adjusted-close label only added as spec text (UI build is Phase 3).
+- Known gaps: SMH price file ended 2026-12-09 (live cut refreshes it); `wit_track_*` and `wit_stance` blank (attach_track not wired, no sourced stances; emci skipped manual stance grading); Russell reconstitution dates unsourced (calendars/institution_calendar.csv empty); Celestica-Google link is a secondary source; Apple 44pt tap target unchecked.
+- Emci next: review PR 89, then Phase 3 UI build on one PR per the spec (weather strip at the top, big move / quiet day + direction 50/50, sourced links only, speaker card quiet when empty).

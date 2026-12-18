@@ -72,7 +72,7 @@ def main(argv: list[str]) -> int:
         except (AttributeError, ValueError):
             pass
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage", "proof", "alpaca-history"], default="all")
+    ap.add_argument("--task", choices=["direction", "size", "trust", "all", "checks", "judge", "judge-diagnose", "anchor", "tags", "audit", "prop", "join-check", "calendar", "morning", "fixture", "tiers", "knob", "sources", "sample", "live-poll", "sec-poll", "alpaca-listen", "referee", "guess-record", "guess-grade", "alpaca-stream", "stream-alive", "live-health", "types-mine", "grade", "decay", "news-columns", "blind", "doors", "coverage", "proof", "alpaca-history", "arms-list", "arms", "parity"], default="all")
     ap.add_argument("--table")
     ap.add_argument("--seconds", type=float, default=240.0, help="alpaca-listen: how long to stay connected")
     ap.add_argument("--force", action="store_true", help="live-poll: run outside market hours (testing)")
@@ -161,6 +161,41 @@ def main(argv: list[str]) -> int:
             if res[k].get("n_rows"):
                 res[k]["preds"].to_parquet(bout / f"blind_{k}_preds.parquet", index=False)
         (bout / "blind_report.md").write_text(res["md"], encoding="utf-8")
+        print(res["md"])
+        return 0
+    if a.task in ("arms-list", "arms", "parity"):
+        from crowd_data import league_arms as AR_
+        from crowd_data import league_blind as LB3
+        from crowd_data import league_join as LJ3
+        ap = root / cfg["paper_desk"]["day"]["table_file_asof"]
+        if not ap.exists():
+            print(f"needs the as-of table {ap}: run driver_lab.py event-objects first.")
+            return 2
+        table = LJ3.with_columns(pd.read_parquet(ap), cfg, root)
+        bout = root / cfg["league"]["arms"]["out_dir"]
+        bout.mkdir(parents=True, exist_ok=True)
+        if a.task == "arms-list":                              # freeze step: print the computed lists and their hash, nothing is fitted
+            t_ = LB3.mask_missing(LB3.restrict_universe(table, cfg, cfg["league"]["blind"]["start"])[0])
+            cols = AR_.arm_columns(t_, cfg)
+            leak = AR_.leak_screen(t_, cols["A"], cfg)
+            lines = [f"# Arm column lists (hash {AR_.list_hash(cols)})", "", f"rows {len(t_)}, names {t_['ticker'].nunique()}, window {t_['date'].min()} to {t_['date'].max()}", ""]
+            for k in "ABCDE":
+                lines += [f"## {k} ({len(cols[k])})", ", ".join(cols[k]), ""]
+            lines += ["## dropped as dead", ", ".join(cols["_dead"]) or "none", "", "## dropped as hindsight", ", ".join(cols["_hindsight"]) or "none", "",
+                      "## named in vol_only but absent from the table", ", ".join(cols["_unlisted_in_B"]) or "none", "", f"## leak screen: {leak}"]
+            (bout / "arm_lists.md").write_text("\n".join(lines), encoding="utf-8")
+            print("\n".join(lines))
+            return 0
+        if a.task == "parity":
+            t_ = LB3.mask_missing(LB3.restrict_universe(table, cfg, cfg["league"]["blind"]["start"])[0])
+            res = AR_.parity(t_, cfg)
+            (bout / "parity_report.md").write_text(AR_.parity_md(res), encoding="utf-8")
+            print(AR_.parity_md(res))
+            return 0 if res.get("pass") else 5
+        res = AR_.run(table, cfg, root)
+        for k, p_ in res["preds"].items():
+            p_.to_parquet(bout / f"arm_{k}_preds.parquet", index=False)
+        (bout / "arms_report.md").write_text(res["md"], encoding="utf-8")
         print(res["md"])
         return 0
     if a.task == "doors":

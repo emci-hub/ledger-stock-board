@@ -79,7 +79,18 @@ def table_key(table: pd.DataFrame, cfg: dict) -> str:
     d = pd.to_datetime(table["date"])
     y = pd.to_numeric(table["y"], errors="coerce")
     h.update(f"{len(table)}|{d.min()}|{d.max()}|{round(float(y.sum()), 6)}|{round(float(y.abs().sum()), 6)}|{','.join(map(str, table.columns))}".encode())
+    h.update(str(int(pd.util.hash_pandas_object(table.reset_index(drop=True), index=False).astype("uint64").sum() % (2 ** 62))).encode())   # every value of the feature matrix, not just its edges
+    h.update(code_version().encode())                                                  # saved sections are never reused across a code change
     return h.hexdigest()[:20]
+
+
+def code_version() -> str:
+    import subprocess
+    from .regimes import REPO
+    try:
+        return subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10).stdout.strip() or "nogit"
+    except Exception:
+        return "nogit"
 
 
 def asof_prop(root: Path, cfg: dict, table: pd.DataFrame) -> tuple[pd.DataFrame, dict]:

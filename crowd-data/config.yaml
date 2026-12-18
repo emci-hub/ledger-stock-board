@@ -1483,6 +1483,25 @@ league:                            # step 1 of linking the engines (emci 2026-12
     reco_lag_days: 31
     options_sample: [NVDA, AMD, MSFT]   # tickers whose stored options are probed for a non-empty volume column (per year)
     options_years: [2022, 2023, 2024, 2025, 2026]
+  arms:                            # BLIND-PREREG Amendment 3 (emci Dec 16 step 2): size arms A-E on the same hist booster. Lists are rules here; the computed lists are hashed and the hash is frozen below BEFORE any verdict run.
+    out_dir: league/blind/arms
+    engines: [base_rate, dumb_vol, boost]       # what each arm needs: base rate, the dumb volatility baseline, the booster
+    confirmatory_end: "2025-12-31"              # 2025 confirmatory; later rows are 'seen' (2026 was read on 2026-12-14)
+    block_weeks: [1, 2, 4, 8]                   # bootstrap block length sensitivity; the verdict uses the 1-week blocks
+    min_real_share: 0.01                        # a column with less real (non-missing, non-zero) share than this before the window is dead and dropped
+    hindsight_cols: [storm]                     # regime blocks were named after the fact (tariff block, storm)
+    hindsight_prefixes: ["blk_", "block_", "regime_block"]
+    vol_only: [recent_move_x, prevol20, volume_x, iv_pct, iv_missing, beta_smh, momentum20, semis_up]    # arm B
+    calendar: [to_next_earn, since_last, filing_burst, fil_have]                                        # arm C = B + these
+    news_cols: [good_p, bad_p, net_dose, talk_n, talk_only, talk_missing, buy_pct, reco_missing, prop_dose, prop_binary, novelty_first, paper_vs_talk, net_x_prevol, bad_x_small, tag_missing, tag_dose]   # arm D drops these (news/reader, headline/analyst, and their interactions)
+    news_prefixes: ["p_", "prop_"]              # per-pool pressure columns
+    cellx_cols: [spill, spill_x_fear, spill_dose, chain_step, chain_recent, cone_p50_d5, cone_missing]  # arm E drops these (full-history day_cells columns)
+    max_single_auc: 0.85                        # leak screen: one column alone separating big from quiet this well is treated as a copy of the answer
+    max_copy_corr: 0.95
+    earn_column: to_next_earn
+    constant_universe_before: "2025-01-01"
+    parity: {sections: 20, min_corr: 0.98, max_brier_diff: 0.002, exact_impl: exact}   # D1
+    frozen_hash: null                           # set after `league_run.py --task arms-list` prints the lists; a changed list is a new dated trial
   alpaca_history:                  # Alpaca/Benzinga news history PILOT (emci 2026-12-17): own folder, headlines only, never the live store. Free plan allows 200 calls a minute.
     tickers: [NVDA, TSM, AMD, ANET]
     start: "2025-01-01"

@@ -61,3 +61,15 @@ def test_speaker_card_appears_with_n_when_a_sourced_event_is_near(tmp_path, monk
     doc = TD.build(root, CFG, pd.Timestamp("2026-12-18 18:00", tz="UTC"))
     s = doc["cards"][0]["speakers"][0]
     assert s["speaker"] == "Jerome Powell" and s["earlier_events"] == 2 and s["track"] == "too few cases" and s["power_basis"].startswith("judged by Claude")
+
+
+def test_old_guess_file_without_stale_column_still_builds_and_marks_old_guesses_stale(tmp_path):
+    root = world(tmp_path)
+    f = root / CFG["league"]["out_dir"] / CFG["league"]["guesses"]["file"]
+    g = pd.read_parquet(f).drop(columns=["stale"])
+    g["feature_date"] = pd.Timestamp("2026-12-11")           # features a week old, as on the live PC
+    g.to_parquet(f, index=False)
+    doc = TD.build(root, CFG, pd.Timestamp("2026-12-18 23:00", tz="UTC"))
+    assert "error" not in doc["record"]
+    nv = [c for c in doc["cards"] if c["ticker"] == "NVDA"]
+    assert nv and nv[0]["big_move"]["stale"] is True

@@ -996,6 +996,7 @@ driver_lab:
       key_env: FINNHUB_API_KEY    # never stored in the repo; the PC user env var
       per_minute: 30              # free plan allows 60/min; we use half
       history_days: 365           # company news free history
+      walk: {window_days: 7, cap_rows: 240}   # talk-fetch --walk: one reply is capped near 250 rows, newest first; a window that answers with this many rows is split in half
       note: "limits from Finnhub's free plan (60/min); company-news ~1 year; recommendation trends is probed first, RED if the free key is refused"
     apewisdom:
       base: "https://apewisdom.io/api/v1.0"

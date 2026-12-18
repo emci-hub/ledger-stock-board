@@ -1128,7 +1128,12 @@ def cmd_talk_fetch(cfg, a):
     added = errors = 0
     for t in tickers:
         try:
-            added += TS.finnhub_news(root, t, str(start.date()), str(end.date()), get, lim)
+            if getattr(a, "walk", False):                  # busy names and names never walked: windowed, so a capped reply cannot hide the older months
+                n_, c_ = TS.finnhub_news_walk(root, t, str(start.date()), str(end.date()), get, lim, int(F["walk"]["window_days"]), int(F["walk"]["cap_rows"]))
+                added += n_
+                print(f"  {t}: walked, {n_} new headlines in {c_} calls")
+            else:
+                added += TS.finnhub_news(root, t, str(start.date()), str(end.date()), get, lim)
             TS.finnhub_reco(root, t, get, lim)
         except Exception as e:                      # one ticker failing never stops the rest; the error is printed once per ticker
             errors += 1
@@ -1621,6 +1626,7 @@ if __name__ == "__main__":
     p = sub.add_parser("shares-fetch")
     p.add_argument("--tickers", nargs="*")
     p = sub.add_parser("talk-fetch")
+    p.add_argument("--walk", action="store_true", help="walk the year in windows (split when a reply hits the cap) instead of one reply")
     p.add_argument("--tickers", nargs="*")
     sub.add_parser("inventory")
     sub.add_parser("event-objects")

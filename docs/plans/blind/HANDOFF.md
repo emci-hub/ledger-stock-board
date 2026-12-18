@@ -75,3 +75,12 @@ STILL OPEN
 GAPS
 - SMH-adjusted label is not in the table. TSM, ASML, ARM have no IV (DoltHub options end 2020-12; ARM none); forward Yahoo snapshots accrue. Alpaca/Finnhub licence for research use unverified. NBIS, GEV, CEG listing dates from memory (UNVERIFIED).
 NEXT STEP: read the parity report; if it passes, report the numbers and ask before switching the live booster; if it fails, label blind results "hist proxy".
+
+## Delta log addendum, 2026-12-18 (head 9e88e1f, PR 87 ready)
+CHANGED
+- Parity on arm A's 72 columns: PASS thin (corr 0.9804, Brier +0.00057); run 1 on 85 columns gave 0.9803 / +0.00060. emci: keep exact live.
+- Scored model = arm E (66 columns, no cellx). 2025: E beats B +0.0225 (lower +0.0069), C +0.0084 (lower +0.0007). 2026 seen: no pass.
+- Full blind run on E (36 names, 17,532 ticker-days): size boost +0.087 vs base rate GREEN, dumb_vol +0.077, boost does NOT clear the "adds over dumb volatility" bar. By year boost 2025 +0.066 / 2026 +0.106, dumb_vol +0.051 / +0.100. Direction RED. (PR 86 on 93 names: boost +0.093 vs dumb_vol +0.062 and it did clear; the universe cut changed that.)
+- PR body rewritten, marked ready for review, post-merge pull steps listed (crowd-work at ac97b92 on branch claude/project-thread-rzqut7; main-work detached at 165a89c; config.local.yaml is ignored; .bak files are not).
+STILL OPEN: live app still runs 96 names (the merge does not cut it to 39, so the 20-minute morning limit and the "cards over 2000" push error are NOT fixed by it); doors step-7 changes; live timeline dedupe; stack range; reader states.
+NEXT STEP: emci merges PR 87, the pull steps run, then the consolidated Phase 2 brief on a fresh branch.

@@ -40,6 +40,7 @@ def test_arm_lists_follow_the_rules(tmp_path):
     cfg = _cfg2(tmp_path)
     t = _table()
     cols = AR.arm_columns(t, cfg)
+    assert "talk_n" in cols["A"]                                    # blank only in the early years: kept, held constant until it has values
     assert "storm" not in cols["A"] and "dead_col" not in cols["A"] and "dead_col" in cols["_dead"] and "storm" in cols["_hindsight"]
     assert set(cols["B"]) == set(cfg["league"]["arms"]["vol_only"]) and set(cols["B"]) <= set(cols["C"]) and "to_next_earn" in cols["C"]
     assert not {"good_p", "bad_p", "net_dose", "talk_n", "p_foo"} & set(cols["D"]) and "spill" in cols["D"]

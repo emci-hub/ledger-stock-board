@@ -30,10 +30,10 @@ Requested by emci 2026-12-16 (steps 2-4) and 2026-12-17 (lock 3, audit approval)
 **Same everything except the columns.** Each arm is one column set of the same as-of table, the same histogram booster (`impl: hist`), refit every 5 sessions, expanding window, 5-session embargo, big = |y| above the training rows' 0.75 quantile. The dumb volatility baseline and the base rate are fitted in every arm.
 
 **Arms (lists are computed by rule and hashed; the hash is frozen in config `league.arms.frozen_hash` after `--task arms-list` prints them and BEFORE any fit; a changed list is a new dated trial, the run refuses):**
-- A full: every numeric column except meta, hindsight regime blocks (`storm` and block flags named after the fact), and dead columns (under `min_real_share` real values before the window, listed in the report).
+- A full: every numeric column except meta, hindsight regime blocks (`storm`, `bad_x_storm`, COVID, RATE_SHOCK, TARIFF_WAR: named after the fact), and dead columns (all blank, or one single value, over the whole table; listed in the report). A column blank only in the early years (headlines before Dec 2025) stays: the booster holds an all-blank training column constant in each refit, so it cannot leak. First draft of this rule used pre-window values and wrongly dropped headline and bad-news columns; corrected 2026-12-18 before any fit.
 - B vol-only: recent_move_x, prevol20, volume_x, iv_pct, iv_missing, beta_smh, momentum20, semis_up.
 - C = B + calendar: to_next_earn, since_last, filing_burst, fil_have.
-- D = A minus news/reader columns: good_p, bad_p, net_dose, pool pressures (p_*, prop_*), headline and analyst columns, their interactions.
+- D = A minus news/reader columns: good_p, bad_p, net_dose, stack_dose, stack_n, pool pressures (p_*, prop_*), headline and analyst columns (talk_*, buy_pct, reco_missing, news_*_lag1), tags, and their interactions (net_x_*, good_x_calm, bad_x_*).
 - E = A minus the full-history cellx columns: spill, spill_x_fear, spill_dose, chain_step, chain_recent, cone_p50_d5, cone_missing.
 
 **Pass rules (2025 only).** Gain = paired Brier skill gain of A over the other arm, SE_other minus SE_A summed over the same rows, divided by the base-rate SE. Lower bound from a weekly block bootstrap (2000 resamples, seed 20261214) at alpha_each = 0.05 / 4 comparisons (A vs B, C, D, E; Bonferroni).

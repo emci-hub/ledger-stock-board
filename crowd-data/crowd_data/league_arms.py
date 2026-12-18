@@ -32,14 +32,16 @@ def _dropped(cols: list[str], names: list[str], prefixes: list[str]) -> list[str
 
 
 def coverage_dropped(table: pd.DataFrame, cols: list[str], cfg: dict, start: str) -> list[str]:
-    """Columns with (almost) no real value before the test window: they carry nothing to learn from (never imputed, listed in the report)."""
+    """Columns that carry no information anywhere in the table: all missing, or one single value. A column that is only blank in the early years
+    (headlines before Dec 2025) stays: the booster holds an all-blank training column constant per refit, so it cannot leak and it is live in later refits.
+    `*_missing` flags are never dropped."""
     S = settings(cfg)
-    pre = table[pd.to_datetime(table["date"]) < pd.Timestamp(start)]
     out = []
     for c in cols:
-        s = pre[c]
-        real = s.notna() & (s != 0) if not c.endswith("_missing") else s.notna()
-        if len(pre) and float(real.mean()) < float(S["min_real_share"]) and not c.endswith("_missing"):
+        if c.endswith("_missing"):
+            continue
+        s = table[c]
+        if float(s.notna().mean()) < float(S["min_real_share"]) or s.dropna().nunique() <= 1:
             out.append(c)
     return out
 

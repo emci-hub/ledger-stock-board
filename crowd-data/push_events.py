@@ -23,7 +23,12 @@ if __name__ == "__main__":
         sys.exit("No reports/event_cards.json: run driver_lab.py event-objects first.")
     doc = json.loads(p.read_text())
     doc["schema"] = "event-desk/1"
-    print(f"{len(doc.get('cards', []))} cards, {len(doc.get('cells', []))} cells")
+    cap = int(P.get("max_cards", 2000))                      # the site refuses more than this many cards (services/eventDesk.js MAX_CARDS)
+    cards = sorted(doc.get("cards", []), key=lambda c: str(c.get("day0", "")), reverse=True)
+    if len(cards) > cap:                                       # never fail the whole push over history: send the newest, and say how many older ones were left out
+        doc["cards"] = cards[:cap]
+        doc["cards_trimmed"] = {"kept": cap, "omitted": len(cards) - cap, "oldest_kept": str(cards[cap - 1].get("day0", ""))}
+    print(f"{len(doc.get('cards', []))} cards, {len(doc.get('cells', []))} cells" + (f" ({doc['cards_trimmed']['omitted']} older cards left out)" if doc.get("cards_trimmed") else ""))
     if a.dry_run:
         sys.exit(0)
     token = os.environ.get(P["token_env"], "")

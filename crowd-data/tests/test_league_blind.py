@@ -235,3 +235,9 @@ def test_frozen_ai_universe_is_clean_and_thin_names_are_reported_not_hidden():
     tab = pd.DataFrame(rows)
     keep, rep = LB.restrict_universe(tab, cfg, "2025-01-02")
     assert set(keep["ticker"]) == {"NVDA", "TSM"} and rep["thin_excluded"][:1] == ["ANT"] and "ANT" not in rep["missing_from_table"]
+
+
+def test_page_universe_always_shows_the_frozen_list():
+    from crowd_data import universe as UNI
+    cfg = load_config()
+    assert set(LB.frozen_universe(cfg)["ticker"]) <= UNI.shown(cfg)        # ARM and ASML were cut by the old core list, so they never reached the table

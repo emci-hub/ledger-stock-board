@@ -125,3 +125,11 @@ def test_relationship_rows_need_a_source_and_comove_uses_prior_returns_only():
     a2 = a.copy(); a2.iloc[-1] = 5.0
     c2 = R.measured_comove(a2, b, m)
     assert c1.iloc[-1] == c2.iloc[-1] and np.isnan(c1.iloc[0])
+
+
+def test_stack_range_states_the_chance_of_its_own_corners():
+    from crowd_data import league_timeline as TL
+    ev = [{"kind": "binary", "good": {"move": 3.0, "p": 0.5}, "bad": {"move": -3.0, "p": 0.5}} for _ in range(3)]
+    r = TL.stack_range(ev, CFG)
+    assert r["worst_chance"] == pytest.approx(0.125) and r["best_chance"] == pytest.approx(0.125) and "corners" in r["range_note"]
+    assert r["worst"] < r["p25"] <= r["p75"] < r["best"]

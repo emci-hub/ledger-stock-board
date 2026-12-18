@@ -190,7 +190,8 @@ def stack_range(events: list[dict], cfg: dict) -> dict | None:
     cum = np.cumsum(pr)
     q = lambda x: float(mv[min(int(np.searchsorted(cum, x)), len(mv) - 1)])
     return {"events": len(fixed) + len(binary), "expected": round(float((mv * pr).sum()), 2), "p25": round(q(0.25), 2), "p75": round(q(0.75), 2), "worst": round(float(mv.min()), 2),
-            "best": round(float(mv.max()), 2), "combinations": len(res), "assumes": "door outcomes independent; same-direction stacks sub-additive (x%.2f)" % f}
+            "best": round(float(mv.max()), 2), "worst_chance": round(float(pr[mv == mv.min()].sum()), 4), "best_chance": round(float(pr[mv == mv.max()].sum()), 4),
+            "range_note": "p25-p75 holds half of the door combinations; worst and best are single corners and carry their own (small) chance", "combinations": len(res), "assumes": "door outcomes independent; same-direction stacks sub-additive (x%.2f)" % f}
 
 
 def critical_rows(cfg: dict) -> list[dict]:

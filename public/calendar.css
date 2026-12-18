@@ -1,4 +1,8 @@
-.cal-ctl{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0;font-size:.9rem}
+.cal-ctl{display:flex;flex-wrap:wrap;gap:0 18px;margin:10px 0;font-size:.9rem}
+.cal-ctl label{display:inline-flex;align-items:center;gap:8px;min-height:44px}
+.cal-ctl input{width:20px;height:20px}
+.cal-tka{display:inline-flex;align-items:center;min-height:44px;color:inherit}
+#state-msg:empty{display:none}
 .cal-warn{border:1px solid #d6a84a;color:#d6a84a;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:.9rem}
 .cal-day{margin:16px 0 4px;font-size:1rem;color:var(--muted)}
 .cal-row{display:grid;grid-template-columns:150px 70px 1fr;gap:4px 14px;padding:10px 12px;margin:6px 0;border:1px solid var(--bg-line);border-radius:10px;background:#0d1320}
@@ -15,3 +19,5 @@
 .cal-chip.manual{border-color:#d6a84a;color:#d6a84a}
 .cal-stock{margin:18px 0 6px;font-size:1.05rem}
 @media (max-width:640px){.cal-row{grid-template-columns:1fr;gap:2px}.cal-when{display:flex;gap:10px;align-items:baseline}}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

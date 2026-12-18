@@ -21,6 +21,8 @@
     "/signals",
     "/api/signals",
     "/dev-status",
+    "/debug",
+    "/events.html",
     "/api/dev/",
     "/api/admin/",
     "/api/discovery/run",

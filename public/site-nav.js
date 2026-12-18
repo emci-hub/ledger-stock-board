@@ -43,10 +43,9 @@
     nav.scrollLeft = target > 0 ? target : 0;
   }
 
-  addLink("/desk", "Stock Desk");
   addLink("/today", "Today");
-  addLink("/events", "Event Desk");
-  addLink("/calendar", "Critical dates");
+  addLink("/calendar", "Calendar");
+  addLink("/desk", "Stock Desk");
   markCurrent();
 
   if (!window.fetch) return;

@@ -190,6 +190,9 @@
   }
 
   var ticker = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
+  if (!ticker || ticker.toLowerCase() === "stock") return;   // /stock with no ticker is the picker (stock-page.js)
+  var wrap = document.getElementById("deskwrap");
+  if (wrap) wrap.hidden = false;
   document.title = "Ledger — " + ticker;
   fetch("/api/card/" + encodeURIComponent(ticker), { credentials: "same-origin" })
     .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
@@ -197,6 +200,8 @@
       if (res.body && res.body.ok) return render(res.body.card);
       root.textContent = "";
       root.appendChild(el("p", { text: (res.body && res.body.error) || "Could not load the card." }));
+      var sm = document.querySelector("#deskwrap > summary");
+      if (sm) sm.textContent = "Stock Desk card (none for this stock yet)";
     })
     .catch(function () { root.textContent = "Could not load the card."; });
 })();

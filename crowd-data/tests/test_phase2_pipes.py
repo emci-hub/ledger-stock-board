@@ -107,3 +107,18 @@ def test_buckets_use_wilson_bonferroni_and_gate_direction_on_n():
     assert out[("agree", "m1")]["n"] == 40 and out[("agree", "m1")]["direction_ok"]
     small = W.bucket_table(rows.head(10), ["m1"], 30, 0.05, 6)
     assert not [b for b in small if b["bucket"] == "agree"][0]["direction_ok"]
+
+
+def test_relationship_rows_need_a_source_and_comove_uses_prior_returns_only():
+    from crowd_data import relationships as R
+    d, why = R.load("calendars/relationships.csv")
+    assert len(d) >= 4 and not why and set(d["status"]) <= {"documented", "documented_secondary"}
+    rng = np.random.default_rng(3)
+    idx = pd.bdate_range("2025-01-02", periods=200)
+    m = pd.Series(rng.normal(0, 0.01, 200), index=idx)
+    a = m + pd.Series(rng.normal(0, 0.01, 200), index=idx)
+    b = m + pd.Series(rng.normal(0, 0.01, 200), index=idx)
+    c1 = R.measured_comove(a, b, m)
+    a2 = a.copy(); a2.iloc[-1] = 5.0
+    c2 = R.measured_comove(a2, b, m)
+    assert c1.iloc[-1] == c2.iloc[-1] and np.isnan(c1.iloc[0])

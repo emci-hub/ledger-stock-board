@@ -1,0 +1,63 @@
+import json
+
+import numpy as np
+import pandas as pd
+
+from crowd_data.config import load_config
+from crowd_data import today_doc as TD
+
+CFG = load_config()
+D = pd.bdate_range("2026-10-01", periods=60)
+
+
+def write(root, name, seed):
+    r = np.random.default_rng(seed)
+    c = 100 * np.cumprod(1 + r.normal(0, 0.01, len(D)))
+    df = pd.DataFrame({"date": D, "open": np.r_[100.0, c[:-1]], "close": c, "adj_close": c * 0.99, "split_factor": 1.0})
+    (root / "store" / "stocks").mkdir(parents=True, exist_ok=True)
+    df.to_parquet(root / "store" / "stocks" / f"{name}.parquet", index=False)
+
+
+def world(tmp_path):
+    for i, n in enumerate(["SPY", "QQQ", "SMH", "NVDA", "TSM"]):
+        write(tmp_path, n, i)
+    g = pd.DataFrame({"ticker": ["NVDA"], "feature_date": [D[-1]], "p_boost": [0.31], "p_base_rate": [0.25], "made_at": [str(pd.Timestamp("2026-12-18 14:00", tz="UTC"))],
+                      "before_bell": [True], "stale": [False], "big": [np.nan]})
+    out = tmp_path / CFG["league"]["out_dir"]
+    out.mkdir(parents=True, exist_ok=True)
+    g.to_parquet(out / CFG["league"]["guesses"]["file"], index=False)
+    return tmp_path
+
+
+def test_board_doc_is_honest_about_direction_weather_and_empty_speakers(tmp_path):
+    root = world(tmp_path)
+    doc = TD.build(root, CFG, pd.Timestamp("2026-12-18 18:00", tz="UTC"))
+    assert doc["schema"] == "today-board/1" and doc["paper_only"] and "Calgary" in doc["timezone"]
+    assert len(doc["cards"]) >= 38 and doc["weather"]["available"] and "Context, not a forecast" in doc["weather"]["label"]
+    nv = [c for c in doc["cards"] if c["ticker"] == "NVDA"][0]
+    assert "50/50" in nv["direction"] and nv["big_move"]["p_big"] == 0.31 and nv["price"]["basis"] == "split and dividend adjusted"
+    assert "up" not in json.dumps({k: v for k, v in nv.items() if k not in ("events", "links", "layer")}).lower().replace("update", "")
+    assert all(c["speakers"] == [] for c in doc["cards"])                       # no sourced event near today: the speaker card stays quiet
+    assert set(doc["evidence"]) >= {"big_move", "direction", "weather", "witness", "links"}
+
+
+def test_links_are_sourced_facts_only_and_missing_prices_are_not_invented(tmp_path):
+    doc = TD.build(world(tmp_path), CFG, pd.Timestamp("2026-12-18 18:00", tz="UTC"))
+    nv = [c for c in doc["cards"] if c["ticker"] == "NVDA"][0]
+    assert nv["links"] and all(l["source"] and l["retrieved"] for l in nv["links"])
+    assert not any("pct" in k or "spill" in k for l in nv["links"] for k in l)
+    amd = [c for c in doc["cards"] if c["ticker"] == "AMD"][0]
+    assert amd["price"] is None and amd["big_move"] is None
+
+
+def test_speaker_card_appears_with_n_when_a_sourced_event_is_near(tmp_path, monkeypatch):
+    from crowd_data import witness as WT
+    root = world(tmp_path)
+    ev = pd.DataFrame({"speaker": ["Jerome Powell"], "event_date": [pd.Timestamp("2026-12-17")], "event_kind": ["fomc_press_conference"], "ticker": ["macro"],
+                       "prior_stance": ["none"], "source_url": ["https://x.test"]})
+    prior = pd.DataFrame({"speaker": ["Jerome Powell"] * 3, "event_date": pd.to_datetime(["2026-09-16", "2026-07-29", "2026-12-17"]), "event_kind": "k", "ticker": "macro",
+                          "prior_stance": "none", "source_url": "https://x.test"})
+    monkeypatch.setattr(WT, "load_events", lambda p: (prior, []))
+    doc = TD.build(root, CFG, pd.Timestamp("2026-12-18 18:00", tz="UTC"))
+    s = doc["cards"][0]["speakers"][0]
+    assert s["speaker"] == "Jerome Powell" and s["earlier_events"] == 2 and s["track"] == "too few cases" and s["power_basis"].startswith("judged by Claude")

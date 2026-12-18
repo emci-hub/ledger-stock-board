@@ -257,13 +257,16 @@ def test_override_added_after_a_run_redoes_that_ticker_from_saved_raw(tmp_path):
     assert again["results"]["AAA"].get("skipped")                       # done once, then left alone
 
 
-def test_daily_price_run_also_covers_the_league_names_outside_the_ticker_table():
+def test_daily_price_run_covers_exactly_the_live_list():
     from crowd_data.config import load_config
-    from crowd_data.tickers import build_ticker_table
+    from crowd_data import universe as UNI
     cfg = load_config()
-    extra = {t.upper() for t in cfg["twelvedata"]["daily_extra"]}
-    table = set(build_ticker_table(cfg)[0]["ticker"])
-    assert extra and not (extra & table)                       # only names the ticker table does not already carry
+    live = set(UNI.live_prices(cfg))
+    assert not cfg["twelvedata"]["daily_extra"]                     # old extras retired
+    assert UNI.frozen(cfg) <= live                                  # every frozen name priced
+    assert set(cfg["league"]["universe_ai"]["benchmarks"]) <= live  # SPY / QQQ / SMH
+    assert len(live) < 60                                           # the 20-minute task limit needs a short list
+    assert UNI.shown(cfg) == UNI.frozen(cfg)
 
 
 def test_http_series_asks_past_the_exclusive_end_date_and_keeps_only_closed_sessions(monkeypatch):

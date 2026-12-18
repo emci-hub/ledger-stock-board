@@ -14,8 +14,23 @@ def settings(cfg: dict) -> dict:
     return cfg["driver_lab"]["universe"]
 
 
+def frozen(cfg: dict) -> set[str]:
+    """The ONE AI-only list (calendars/universe_ai.csv, emci 2026-12-17/18). Live board, Event Desk, /signals, daily tasks and the blind model all read it."""
+    from crowd_data import league_blind as LB
+    return set(LB.frozen_universe(cfg)["ticker"])
+
+
+def live_prices(cfg: dict) -> list[str]:
+    """What the daily price fetch asks Twelve Data for (8 calls a minute): the frozen names, the three benchmarks, and the pillar names the news propagation reads.
+    The old 119-name list took about 15 minutes of rate limit alone and blew the 7:15 AM 20-minute limit."""
+    L = cfg["league"]
+    return sorted(frozen(cfg) | set(L["universe_ai"]["benchmarks"]) | set(L["anchor"]["pillars"]["named"]))
+
+
 def shown(cfg: dict) -> set[str]:
     S = settings(cfg)
+    if (cfg.get("league") or {}).get("universe_ai"):
+        return frozen(cfg)                            # one list: nothing outside it is shown, fetched or exported (data already stored stays on disk)
     out = set(S["core"])
     if S.get("show_layer_map"):
         m = (((cfg["driver_lab"].get("filing_ai") or {}).get("layers") or {}).get("map")) or {}

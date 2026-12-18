@@ -787,6 +787,9 @@
       renderModel(doc.timeline_model);
       var box = $("cards");
       box.appendChild(el("h2", null, "Events (newest first)"));
+      if (doc.cards_trimmed && doc.cards_trimmed.omitted) {
+        box.appendChild(el("p", "muted", doc.cards_trimmed.omitted + " older cards left out to stay under the site limit (oldest kept: " + doc.cards_trimmed.oldest_kept + ")."));
+      }
       (doc.cards || []).slice(0, 200).forEach(function (c) { box.appendChild(card(c)); });
     })
     .catch(function () { $("state-msg").textContent = "Could not load the event desk."; });

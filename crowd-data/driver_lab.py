@@ -528,6 +528,8 @@ def cmd_event_objects(cfg, a):
     quiet_ = {}                                      # per-ticker |abnormal move| on QUIET days: the as-of move scale reads only the earlier part of this
     from crowd_data import league_blind as _LB
     uni_names = set(_LB.frozen_universe(cfg)["ticker"]) if (cfg.get("league") or {}).get("universe_ai") else set()
+    if uni_names:                                                       # one live universe: the frozen names plus the pillar names the news reads (everything else stays on disk, out of the table)
+        feed = feed[feed["ticker"].isin(uni_names | set(cfg["league"]["anchor"]["pillars"]["named"]))]
     by_t = {t: g for t, g in feed.groupby("ticker")}
     for t in sorted(set(by_t) | uni_names):                  # frozen AI-only names with no 8-K events (foreign filers: TSM, ASML, ARM) still get a day row: prices, IV, headlines, earnings
         rows = by_t.get(t, feed.iloc[0:0])

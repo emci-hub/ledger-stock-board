@@ -44,7 +44,7 @@ if __name__ == "__main__":
     given, ledger_file = parse_args(sys.argv[1:])
     tickers = given or CS.snapshot_tickers(cfg)
     ledger = Ledger(data_root(cfg) / (("paper/" + ledger_file) if ledger_file else cfg["paper_desk"]["ledger_file"]))
-    res = CS.run_snapshot(tickers, CS.fetch_yahoo, ledger, S, now=now)
+    res = CS.run_snapshot(tickers, CS.fetch_yahoo, ledger, S, now=now, store_root=data_root(cfg) / "store")
     print(f"ok {len(res['ok'])}, skipped (already done today) {len(res['skipped'])}, failed {len(res['failed'])}")
     for t, why in res["failed"].items():
         print(f"  FAILED {t}: {why}")

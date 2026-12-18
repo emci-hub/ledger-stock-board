@@ -1501,7 +1501,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
     earn_column: to_next_earn
     constant_universe_before: "2025-01-01"
     parity: {sections: 20, min_corr: 0.98, max_brier_diff: 0.002, exact_impl: exact}   # D1
-    frozen_hash: null                           # set after `league_run.py --task arms-list` prints the lists; a changed list is a new dated trial
+    frozen_hash: 709f5bb3ddc81c55               # FROZEN 2026-12-18 from `league_run.py --task arms-list` on the PC (HEAD 1fe61de): A 72, B 8, C 11, D 40, E 66 columns; a changed list is a new dated trial
   alpaca_history:                  # Alpaca/Benzinga news history PILOT (emci 2026-12-17): own folder, headlines only, never the live store. Free plan allows 200 calls a minute.
     tickers: [NVDA, TSM, AMD, ANET]
     start: "2025-01-01"

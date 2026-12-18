@@ -539,8 +539,18 @@
     summaryCache = sum.ok ? await sum.json() : { groups: {}, calibration: {} };
     const run = data.run;
     $("banners").innerHTML = banners(data, run);
+    /* Freshness guard (Phase 2 hygiene): weekdays between the run's as-of date and today in Calgary. More than one behind = STALE badge. Holidays are not known here, so it errs toward the badge, never hides it. */
+    const weekdaysBehind = (asOf) => {
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Edmonton" }).format(new Date());
+      let d = new Date(`${asOf}T12:00:00Z`), end = new Date(`${today}T12:00:00Z`), n = 0;
+      if (isNaN(d) || isNaN(end)) return null;
+      while (d < end) { d = new Date(d.getTime() + 86400000); const w = d.getUTCDay(); if (w !== 0 && w !== 6) n += 1; }
+      return n;
+    };
+    const behind = run && run.asOf ? weekdaysBehind(run.asOf) : null;
+    const staleBadge = behind != null && behind > 1 ? `<span class="ui-pill is-warn">⚠ STALE: run is ${behind} sessions old (Calgary date)</span>` : "";
     $("run-pills").innerHTML = run
-      ? `<span class="ui-pill is-ok">📝 ${T("paper", "Pretend money only")}</span><span class="ui-pill is-info">📅 ${day(run.asOf)}</span>
+      ? `<span class="ui-pill is-ok">📝 ${T("paper", "Pretend money only")}</span><span class="ui-pill is-info">📅 ${day(run.asOf)}</span>${staleBadge}
          <span class="ui-pill">model ${esc(run.modelVersion || NA)}</span>${run.health && num(run.health.tickers_checked) != null ? `<span class="ui-pill">${esc(run.health.tickers_checked)} stocks checked</span>` : ""}
          ${data.sample ? `<span class="ui-pill is-warn">🧪 SAMPLE</span>` : ""}`
       : `<span class="ui-pill is-ok">📝 ${T("paper", "Pretend money only")}</span>`;

@@ -63,12 +63,22 @@ def _guesses(root: Path, cfg: dict) -> pd.DataFrame:
     return g.sort_values("made_at").groupby("ticker").tail(1).set_index("ticker")
 
 
+def _stale_at_making(g: pd.DataFrame, cfg: dict) -> pd.Series:
+    """Same rule as league_guesses.board: recomputed from made_at, so it never depends on a stored 'stale' column (older files have none)."""
+    made = pd.to_datetime(g["made_at"], utc=True).dt.tz_convert(cfg["league"]["anchor"]["market_tz"]).dt.tz_localize(None).dt.normalize()
+    last_closed = (made - pd.offsets.BDay(1)).where(g["before_bell"].astype(bool), made)
+    return pd.to_datetime(g["feature_date"]) < last_closed
+
+
 def record_block(root: Path, cfg: dict) -> dict:
     """Honest scoreboard: what the guesses did once graded. Counts only; no streaks, no badges that move on engagement."""
     f = Path(root) / cfg["league"]["out_dir"] / cfg["league"]["guesses"]["file"]
     if not f.exists():
         return {"graded": 0, "note": "No guesses stored yet."}
     g = pd.read_parquet(f)
+    if len(g):
+        g = g.copy()
+        g["stale"] = _stale_at_making(g, cfg)
     gg = g[g["big"].notna() & g["before_bell"].astype(bool) & ~g["stale"].astype(bool)] if len(g) else g
     n = int(len(gg))
     if n < int(settings(cfg)["record_min_n"]):
@@ -87,6 +97,10 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     bars = _bars(root, names + [W["spy"], W["qqq"], W["smh"]])
     vix = MW.load_vix(Path(root))
     guesses = _guesses(root, cfg)
+    A = cfg["league"]["anchor"]
+    et = now.tz_convert(A["market_tz"])
+    day_et = et.tz_localize(None).normalize()
+    last_closed_now = day_et - pd.offsets.BDay(1) if (et.strftime("%H:%M") < A["bell_open"] and et.weekday() < 5) else day_et   # a guess is stale for today if its features predate the last closed session
     cal = Path(__file__).resolve().parent.parent / "calendars"
     rel, rel_why = RL.load(cal / "relationships.csv")
     roster = WT.load_roster(cal / "speakers.csv")
@@ -115,7 +129,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         big = None
         if g is not None:
             big = {"p_big": _f(g.get("p_boost"), 3), "base_rate": _f(g.get("p_base_rate"), 3), "feature_date": str(pd.Timestamp(g["feature_date"]).date()), "made_at": CAL.show(g["made_at"]),
-                   "stale": bool(g.get("stale", False)), "before_bell": bool(g.get("before_bell", False))}
+                   "stale": bool(pd.Timestamp(g["feature_date"]) < last_closed_now), "before_bell": bool(g.get("before_bell", False))}
         evs = [{"lands": e.get("lands"), "label": e.get("label"), "source": e.get("source"), "kind": e.get("kind"), "merged": e.get("merged", 1)} for e in (structure.get(t, {}).get("events") or [])][:int(S["max_events"])]
         spk = []
         for e in near[(near["ticker"].str.upper() == t.upper()) | (near["ticker"].str.lower() == "macro")].itertuples():

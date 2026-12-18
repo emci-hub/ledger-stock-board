@@ -2,35 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>Critical dates — Ledger</title>
+<title>Calendar — Ledger</title>
 <meta name="description" content="The dates that can move each AI stock, next first: days away, good / bad / wait, both doors with counted chances. Research only.">
 <link rel="stylesheet" href="/practice.css">
-<link rel="stylesheet" href="/site-nav.css">
 <link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/ui-kit.css">
-<link rel="stylesheet" href="/kit-bridge.css">
+<link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/calendar.css">
-<script src="/site-nav.js" defer></script>
+<script src="/shell.js" defer></script>
 <script src="/calendar.js" defer></script>
 </head>
-<body class="kit-bridge">
-<div class="wrap">
-  <nav class="site-nav" aria-label="Ledger">
-    <span class="nav-brand">Ledger</span>
-    <a href="/">Overview</a>
-    <a href="/watchlist">GOD-Tier watchlist</a>
-    <a href="/lab">Strategy Lab</a>
-    <a href="/accounts">Accounts</a>
-    <a href="/events">Event Desk</a>
-  </nav>
-  <header class="page-head">
-    <p class="kicker" id="asof">Critical dates</p>
-    <h1>Critical dates</h1>
-    <p class="sub">What is coming for each AI stock, soonest first. Each date is a <strong>state</strong>, not a call: good, bad or wait. Both doors always show, with counted chances where the history is deep enough.</p>
-  </header>
-  <p class="advice" role="note"><strong>Research only, not advice.</strong> Dates marked <em>manual</em> were typed from desk notes, with their source and the day they were added. Nothing here places or suggests a trade.</p>
+<body class="shell-page">
+<main class="wrap shell-main">
+  <h1 class="shell-title">Calendar</h1>
+  <p class="shell-sub">What is coming for each AI stock, soonest first. Each date is a <strong>state</strong>, not a call: good, bad or wait. Both doors always show, with counted chances where the history is deep enough. <strong>Research only, not advice.</strong> Dates marked <em>manual</em> were typed from desk notes, with their source and the day they were added.</p>
+  <p class="shell-asof" id="asof"></p>
   <p class="state-msg" id="state-msg" role="status">Loading…</p>
   <div class="cal-ctl" id="ctl" hidden>
     <label><input type="checkbox" id="only-watch" checked> My list only</label>
@@ -40,6 +27,6 @@
   <section id="warn" aria-label="Clusters"></section>
   <section id="cal" aria-label="Calendar"></section>
   <section id="notes" aria-label="How to read this"></section>
-</div>
+</main>
 </body>
 </html>

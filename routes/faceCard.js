@@ -1,6 +1,6 @@
 /**
  * Face-card routes (Stock Desk chunk 1c). Both sit behind the site gate.
- *   GET /stock/:ticker      the card page
+ *   GET /stock, /stock/:ticker  the stock page (picker, or events + the card)
  *   GET /api/card/:ticker   the card's data, computed from one stored record
  *
  * Records come from config.recordsDir. Dial FACE_CARD_SHOW_FIXTURES=1 (default
@@ -267,6 +267,11 @@ function buildView(record, { sample, now }) {
 }
 
 const router = express.Router();
+
+// /stock = the picker tab (stock-page.js); /stock/:ticker = price chart, events and the Desk card.
+router.get("/stock", (req, res) => {
+  res.sendFile(path.join(ROOT, "public", "stock.html"));
+});
 
 router.get("/stock/:ticker", (req, res) => {
   res.sendFile(path.join(ROOT, "public", "stock.html"));

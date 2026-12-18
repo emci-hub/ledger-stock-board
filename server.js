@@ -166,6 +166,11 @@ app.post("/login", express.urlencoded({ extended: false, limit: "4kb" }), siteGa
 app.post("/logout", siteGate.handleLogout);
 
 app.use(siteGate.gate);
+// Home is Today. The paper-run Overview moved to /overview (kept, tucked under "More").
+app.get("/", (req, res) => res.redirect(302, "/today"));
+app.get("/overview", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"));
+});
 app.use(express.static(path.join(__dirname, "public")));
 app.use(require("./routes/faceCard")); // Stock Desk face card (behind the gate above)
 app.use(require("./routes/assessments")); // Stock Desk Phase 2: token-auth records, drafts, approval
@@ -966,8 +971,12 @@ app.get("/api/events", async (req, res) => {
   }
 });
 
-app.get("/events", (req, res) => {
+/** The 18 internal audit sections (old Event Desk) now live on /debug, owner-only (site gate ownerPathPrefixes). Reads the same /api/events. */
+app.get("/debug", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "events.html"));
+});
+app.get("/events", (req, res) => {
+  res.redirect(302, "/debug");
 });
 
 /** Today board (Phase 3): reads doc.today from GET /api/events; same site login as /events. Display only, no new data path. */

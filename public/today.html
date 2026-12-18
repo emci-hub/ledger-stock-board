@@ -7,37 +7,29 @@
 <title>Today — Ledger</title>
 <meta name="description" content="Market weather, big-move likelihood and sourced context for the AI stocks. Research only, direction is 50/50.">
 <link rel="stylesheet" href="/practice.css">
-<link rel="stylesheet" href="/site-nav.css">
 <link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/ui-kit.css">
-<link rel="stylesheet" href="/kit-bridge.css">
+<link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/today.css">
-<script src="/site-nav.js" defer></script>
+<script src="/shell.js" defer></script>
 <script src="/today.js" defer></script>
 </head>
-<body class="kit-bridge">
-<div class="wrap">
-  <nav class="site-nav" aria-label="Ledger">
-    <span class="nav-brand">Ledger</span>
-    <a href="/">Overview</a>
-    <a href="/watchlist">GOD-Tier watchlist</a>
-    <a href="/lab">Strategy Lab</a>
-    <a href="/accounts">Accounts</a>
-  </nav>
-  <header class="page-head">
-    <p class="kicker" id="asof">Today</p>
-    <h1>Today</h1>
-    <p class="sub">What the market looked like, how likely each AI stock is to have a <strong>big move</strong> or a quiet day, and the sourced facts around it. <strong>Direction is 50/50</strong> on every card: no test has earned a lean.</p>
-  </header>
-  <p class="advice" role="note"><strong>Research only, not advice.</strong> Pretend money. All times are Calgary time.</p>
+<body class="shell-page">
+<main class="wrap shell-main">
+  <h1 class="shell-title">Today</h1>
+  <p class="shell-sub">How likely each AI stock is to have a <strong>big move</strong> or a quiet stretch. <strong>Direction is 50/50</strong> on every card: no test has earned a lean. Research only, not advice. All times are Calgary time.</p>
+  <p class="shell-asof" id="asof"></p>
   <p class="state-msg" id="state-msg" role="status">Loading…</p>
-  <section id="weather" class="wx" aria-label="Market weather"></section>
+  <section id="weather" class="wxbar" aria-label="Market weather"></section>
   <section id="record" aria-label="Track record of the guesses"></section>
   <div class="tdy-bar" id="bar" hidden>
-    <label for="sort">Sort by</label>
+    <div class="tdy-pills" id="pills" role="group" aria-label="Filter the stocks"></div>
+    <label class="tdy-sortlbl" for="sort">Sort</label>
     <select id="sort" class="tdy-sel"><option value="big">Chance of a big move</option><option value="name">Ticker</option></select>
   </div>
-  <section id="cards" aria-label="Stocks"></section>
+  <div class="tdy-split" id="split">
+    <section id="cards" class="tdy-grid" aria-label="Stocks"></section>
+    <aside id="detail" class="tdy-detail" aria-label="Stock detail" hidden></aside>
+  </div>
   <dialog id="sheet" class="tdy-sheet" aria-labelledby="sheet-title">
     <div class="tdy-sheet-in">
       <h2 id="sheet-title">Evidence</h2>
@@ -45,6 +37,6 @@
       <button type="button" class="tdy-btn" id="sheet-close">Close</button>
     </div>
   </dialog>
-</div>
+</main>
 </body>
 </html>

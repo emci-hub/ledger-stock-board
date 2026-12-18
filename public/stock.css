@@ -58,3 +58,22 @@
   .rank { text-align: left; width: 100%; }
 }
 .ui-page p.advice.ui-banner { display: block; }
+
+/* Stock page (events view above the Desk card). Phone first; targets 44px. */
+.sk-head{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline}
+.sk-h{margin:20px 0 8px;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-dim,#a9b8cc)}
+.sk-chart{border:1px solid var(--bg-line,#101722);border-radius:12px;padding:8px;background:#0d1320}
+.sk-chart svg{display:block;max-width:100%;height:auto}
+.sk-legend,.sk-src{font-size:.8rem;color:var(--muted,#c5d0e0)}
+.sk-detail{margin:8px 0;min-height:1.2em}
+.sk-cols{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px}
+.sk-list{margin:0;padding-left:18px}
+.sk-list li{margin:6px 0}
+.sk-more{display:inline-flex;align-items:center;min-height:44px;color:var(--accent,#3ee0ff)}
+.sk-chips{display:flex;flex-wrap:wrap;gap:8px}
+.sk-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--bg-line,#101722);border-radius:999px;background:#0d1320;color:inherit;text-decoration:none;font-weight:600}
+.sk-chip span{font-weight:400;font-size:.82rem;color:var(--muted,#c5d0e0);font-variant-numeric:tabular-nums}
+.sk-chip:focus-visible,.sk-more:focus-visible,.sk-desk summary:focus-visible{outline:2px solid var(--accent,#3ee0ff);outline-offset:2px}
+.sk-desk{margin:28px 0 0;border:1px solid var(--bg-line,#101722);border-radius:12px;padding:0 14px;background:#0d1320}
+.sk-desk > summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+@media (max-width:760px){.sk-cols{grid-template-columns:1fr}}

@@ -19,7 +19,9 @@
     w.appendChild(el("strong", null, i.when_text + (i.approx ? " (approx)" : "")));
     w.appendChild(el("span", null, i.date_end ? "period to " + i.date_end : (i.days_away === 0 ? "today" : i.days_away === 1 ? "tomorrow" : i.days_away + " days away")));
     r.appendChild(w);
-    r.appendChild(el("div", "cal-tk", showTicker ? i.ticker : ""));
+    var tk = el("div", "cal-tk");
+    if (showTicker) { var ta = el("a", "cal-tka", i.ticker); ta.href = "/stock/" + encodeURIComponent(i.ticker); tk.appendChild(ta); }
+    r.appendChild(tk);
     var what = el("div", "cal-what");
     what.appendChild(el("span", "lbl", i.label));
     var meta = el("div", "cal-meta");
@@ -33,14 +35,18 @@
     return r;
   }
 
+  var query = "";
+  var current = null;
+
   function render(cal) {
+    current = cal;
     var onlyWatch = $("only-watch").checked;
     var view = document.querySelector("input[name=view]:checked").value;
     var watch = {};
     (cal.watch || []).forEach(function (t) { watch[t] = true; });
     var box = $("cal"), warn = $("warn");
     box.textContent = ""; warn.textContent = "";
-    var tickers = Object.keys(cal.by_ticker || {}).filter(function (t) { return !onlyWatch || watch[t]; });
+    var tickers = Object.keys(cal.by_ticker || {}).filter(function (t) { return (!onlyWatch || watch[t]) && (!query || t.indexOf(query) >= 0); });
     tickers.forEach(function (t) {
       (cal.by_ticker[t].clusters || []).forEach(function (c) { warn.appendChild(el("div", "cal-warn", t + ": " + c.text + " (" + c.labels.join("; ") + ")")); });
     });
@@ -69,9 +75,12 @@
       if (!doc) { $("state-msg").textContent = "No snapshot yet: the first one has not been pushed."; return; }
       if (!cal || cal.error) { $("state-msg").textContent = cal && cal.error ? "The calendar could not be built: " + cal.error : "No critical-dates board in the latest snapshot yet."; return; }
       $("state-msg").textContent = "";
-      $("asof").textContent = "Critical dates · board of " + cal.today + " · made " + String((doc.structure.made_at || "")).slice(0, 16).replace("T", " ") + " UTC";
+      $("asof").textContent = "Board of " + cal.today + " · made " + String((doc.structure.made_at || "")).slice(0, 16).replace("T", " ") + " UTC";
       $("ctl").hidden = false;
       var go = function () { render(cal); };
+      if (window.Shell) window.Shell.setTickers(Object.keys(cal.by_ticker || {}));
+      document.addEventListener("shell:search", function (e) { query = e.detail || ""; go(); });
+      if (window.Shell && window.Shell.searchValue()) query = window.Shell.searchValue();
       $("only-watch").addEventListener("change", go);
       Array.prototype.forEach.call(document.querySelectorAll("input[name=view]"), function (x) { x.addEventListener("change", go); });
       var n = $("notes");

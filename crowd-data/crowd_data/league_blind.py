@@ -26,6 +26,50 @@ def blind_cfg(cfg: dict) -> dict:
     return c
 
 
+MISSING_FLAGS = {"iv_missing": ["iv_pct"], "iv_runup_missing": ["iv_runup"], "surprise_missing": ["surprise"], "pcr_missing": ["pcr"],
+                 "talk_missing": ["talk_n", "talk_only"], "reco_missing": ["buy_pct"], "size_missing": ["mcap_usd_b"],
+                 "cone_missing": ["cone_p50_d5"]}
+
+
+def mask_missing(table: pd.DataFrame) -> pd.DataFrame:
+    """Unknown stays unknown (emci 2026-12-17). The day table fills defaults and sets a flag; here a value whose own flag says
+    missing becomes NaN, so the histogram booster sees 'unknown', not 0 ('calm'). Present values are never touched.
+    Regime has no flag: semis_up == 0.5 is the table's own 'no regime' fill (same rule as day_cells' integration audit)."""
+    t = table.copy()
+    for flag, cols in MISSING_FLAGS.items():                  # the table's own flag -> the columns it fills (names do not always match)
+        if flag in t.columns:
+            for c in cols:
+                if c in t.columns and pd.api.types.is_numeric_dtype(t[c]):
+                    t[c] = t[c].astype("float64").where(t[flag] != 1)
+    if "semis_up" in t.columns:
+        none = t["semis_up"] == 0.5
+        for c in ("semis_up", "rel20"):
+            if c in t.columns:
+                t[c] = t[c].astype("float64").where(~none)
+    return t
+
+
+def frozen_universe(cfg: dict) -> pd.DataFrame:
+    """The frozen AI-only list (calendars/universe_ai.csv, emci 2026-12-17). A `pending` name is NOT in the list until a live exchange check clears it."""
+    from .regimes import REPO
+    U = cfg["league"]["universe_ai"]
+    d = pd.read_csv(REPO / U["file"], comment="#", dtype=str).fillna("")
+    return d[d["status"] != "pending"].reset_index(drop=True)
+
+
+def restrict_universe(table: pd.DataFrame, cfg: dict, start: str) -> tuple[pd.DataFrame, dict]:
+    """Keep the frozen names; drop names with fewer than thin_sessions rows BEFORE the test start (reported, never silently)."""
+    U = cfg["league"]["universe_ai"]
+    f = frozen_universe(cfg)
+    want = set(f["ticker"])
+    t = table[table["ticker"].isin(want)]
+    pre = t[pd.to_datetime(t["date"]) < pd.Timestamp(start)].groupby("ticker").size()
+    thin = sorted(x for x in set(t["ticker"]) if int(pre.get(x, 0)) < int(U["thin_sessions"]))
+    keep = t[~t["ticker"].isin(thin)]
+    return keep, {"frozen": len(want), "in_table": int(t["ticker"].nunique()), "missing_from_table": sorted(want - set(table["ticker"])), "thin_excluded": thin,
+                  "kept": int(keep["ticker"].nunique()), "dropped_rows_vs_input": int(len(table) - len(keep))}
+
+
 def table_key(table: pd.DataFrame, cfg: dict) -> str:
     """Resume key: finished sections are reused only for the same settings and the same table."""
     import hashlib
@@ -35,7 +79,18 @@ def table_key(table: pd.DataFrame, cfg: dict) -> str:
     d = pd.to_datetime(table["date"])
     y = pd.to_numeric(table["y"], errors="coerce")
     h.update(f"{len(table)}|{d.min()}|{d.max()}|{round(float(y.sum()), 6)}|{round(float(y.abs().sum()), 6)}|{','.join(map(str, table.columns))}".encode())
+    h.update(str(int(pd.util.hash_pandas_object(table.reset_index(drop=True), index=False).astype("uint64").sum() % (2 ** 62))).encode())   # every value of the feature matrix, not just its edges
+    h.update(code_version().encode())                                                  # saved sections are never reused across a code change
     return h.hexdigest()[:20]
+
+
+def code_version() -> str:
+    import subprocess
+    from .regimes import REPO
+    try:
+        return subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10).stdout.strip() or "nogit"
+    except Exception:
+        return "nogit"
 
 
 def asof_prop(root: Path, cfg: dict, table: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
@@ -129,13 +184,23 @@ def run(table: pd.DataFrame, cfg: dict, root: Path | None = None) -> dict:
     asof = {}
     if root is not None and settings(cfg).get("asof_table", True):
         table, asof = asof_prop(Path(root), cfg, table)
+    table, uni = restrict_universe(table, cfg, c["league"]["blind"]["start"]) if cfg["league"].get("universe_ai") else (table, {})
+    table = mask_missing(table)
+    A_ = cfg["league"].get("arms") or {}
+    scored = None
+    if settings(cfg).get("use_scored_arm") and A_.get("scored") and A_.get("frozen_hash"):         # the scored model reads only the frozen arm's columns (emci 2026-12-18: arm E, no full-history cellx)
+        from . import league_arms as AR
+        cols = AR.arm_columns(table, cfg)
+        if AR.list_hash(cols) != A_["frozen_hash"]:
+            raise RuntimeError("the frozen arm lists changed: a changed list is a new dated trial")
+        table, scored = AR.narrowed(table, cols[A_["scored"]], cfg), {"arm": A_["scored"], "columns": cols[A_["scored"]]}
     ck = LG.Ckpt(Path(root) / settings(cfg)["out_dir"] / "sections", table_key(table, c)) if root is not None else None
     d = LG.run(table, c, require_enabled=True, ckpt=ck)
     s = LG.run_size(table, c, require_enabled=True, ckpt=ck)
     if ck is not None:
         ck.status("trust", 0, 1)
     t = LG.run_trust(table, d["preds"], c, require_enabled=True) if d["n_rows"] else {"task": "trust", "n_rows": 0, "table": [], "preds": pd.DataFrame(), "window": None}
-    res = {"asof_prop": asof, "direction": d, "size": s, "trust": t, "availability": availability(table, c),
+    res = {"scored_arm": scored, "universe": uni, "asof_prop": asof, "direction": d, "size": s, "trust": t, "availability": availability(table, c),
            "slices": {"direction": slices(d["preds"], c, "direction") if d["n_rows"] else [], "size": slices(s["preds"], c, "size") if s["n_rows"] else []}}
     res["md"] = report_md(res, c)
     return res
@@ -163,9 +228,15 @@ def report_md(res: dict, cfg: dict) -> str:
                 else:
                     out.append(f"| {x['period']} | {x['n']} | " + " | ".join(_fmt(x.get(e)) for e in engs) + " |")
             out.append("")
+    sa = res.get("scored_arm")
+    if sa:
+        out += [f"Scored feature list: arm {sa['arm']}, {len(sa['columns'])} columns (frozen): {', '.join(sa['columns'])}", ""]
     ap = res.get("asof_prop") or {}
     if ap:
         out += [f"Pillar weights re-measured per month from earlier sessions only: {ap.get('months')} months, {ap.get('rows_with_prop', 0)} rows with a pillar dose. {ap.get('note', '')}", ""]
+    u = res.get("universe") or {}
+    if u:
+        out += [f"Frozen AI-only universe: {u['frozen']} names listed, {u['kept']} scored. Thin (under the session rule, shown on the board but not in this model): {', '.join(u['thin_excluded']) or 'none'}. In the list but not in the table: {', '.join(u['missing_from_table']) or 'none'}.", ""]
     av = res["availability"]
     out += ["## Missing-data audit (share of rows missing, per year; missing is flagged, never filled)", ""]
     years = sorted({y for v in av["missing_share"].values() for y in v})

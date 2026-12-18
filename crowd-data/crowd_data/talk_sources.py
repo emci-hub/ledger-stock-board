@@ -50,6 +50,38 @@ def finnhub_news(root: Path, ticker: str, start: str, end: str, get, limiter: Li
     return len(out) - len(old)
 
 
+def finnhub_news_walk(root: Path, ticker: str, start: str, end: str, get, limiter: Limiter, window_days: int, cap_rows: int) -> tuple[int, int]:
+    """One reply for a whole year comes back capped (about 250 rows, newest first), so a busy name looks covered but is not. Walk the span in
+    windows; a window that answers with cap_rows or more is split in half until it fits (or is a single day). Returns (rows added, calls)."""
+    calls, added = 0, 0
+    todo = []
+    d0, d1 = pd.Timestamp(start), pd.Timestamp(end)
+    cur = d0
+    while cur <= d1:
+        todo.append((cur, min(cur + pd.Timedelta(days=window_days - 1), d1)))
+        cur += pd.Timedelta(days=window_days)
+    while todo:
+        a, b = todo.pop(0)
+        limiter.wait()
+        status, js = get("/company-news", {"symbol": ticker, "from": str(a.date()), "to": str(b.date())})
+        calls += 1
+        if status != 200 or not isinstance(js, list):
+            raise RuntimeError(f"finnhub company-news {ticker}: HTTP {status}")
+        if len(js) >= cap_rows and b > a:                      # capped: the reply hides older rows, so ask again for each half
+            mid = a + (b - a) // 2
+            todo = [(a, mid), (mid + pd.Timedelta(days=1), b)] + todo
+            continue
+        p = _dir(root, "finnhub_news") / f"{ticker}.parquet"
+        new = pd.DataFrame([{"ticker": ticker, "time": pd.to_datetime(x.get("datetime"), unit="s", utc=True), "headline": x.get("headline"),
+                             "source": x.get("source"), "url": x.get("url")} for x in js if x.get("datetime")])
+        if len(new):
+            old = pd.read_parquet(p) if p.exists() else pd.DataFrame(columns=["ticker", "time", "headline", "source", "url"])
+            out = pd.concat([old, new], ignore_index=True).drop_duplicates(subset=["url"]).sort_values("time")
+            out.to_parquet(p, index=False)
+            added += len(out) - len(old)
+    return added, calls
+
+
 def finnhub_reco(root: Path, ticker: str, get, limiter: Limiter) -> int:
     limiter.wait()
     status, js = get("/stock/recommendation", {"symbol": ticker})

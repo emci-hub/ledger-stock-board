@@ -1,6 +1,6 @@
 # Filings reader daily run (paper research only). Hidden scheduled task: silent when all is well, a Desktop note on error.
 #   powershell -ExecutionPolicy Bypass -File crowd-data\daily_reader.ps1            (list only: free, no AI)
-#   powershell -ExecutionPolicy Bypass -File crowd-data\daily_reader.ps1 -Ai        (also the ONE capped AI run, cap = driver_lab.daily.cap_usd)
+#   powershell -ExecutionPolicy Bypass -File crowd-data\daily_reader.ps1 -Ai        (IGNORED since 2026-12-17: $0 Anthropic API rule, the AI step never runs)
 # Needs user variables CROWD_DATA_ROOT, SEC_USER_AGENT, and (for -Ai) ANTHROPIC_API_KEY. Dials in config.local.yaml:
 # driver_lab.daily.enabled, driver_lab.filing_ai.enabled (+ the exam 10 reader dials), filing_text.enabled.
 # SEC: shared limiter 5 requests/second (SEC allows 10) in crowd_data/sources/sec_filings.py.
@@ -29,10 +29,13 @@ function Step([string]$name, [string[]]$cmd) {
 try {
     if (-not $env:CROWD_DATA_ROOT) { throw "CROWD_DATA_ROOT is not set" }
     if (-not $env:SEC_USER_AGENT) { throw "SEC_USER_AGENT is not set" }
-    if ($Ai -and -not $env:ANTHROPIC_API_KEY) { throw "ANTHROPIC_API_KEY is not set (user variable)" }
+    # emci 2026-12-17: $0 Anthropic API. -Ai is switched off here: the paid step is skipped even if a task still passes it.
+    $aiOff = $Ai.IsPresent
+    $Ai = $false
     $logDir = Join-Path $env:CROWD_DATA_ROOT "logs"
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
     $log = Join-Path $logDir "reader_$day.log"
+    if ($aiOff) { '== -Ai ignored: Anthropic API is off (zero-dollar rule, 2026-12-17); free steps only' | Tee-Object -FilePath $log -Append }
     Step "filing dates (SEC, free)" @($Python, "crowd-data\fetch_filings.py")
     Step "8-K text (SEC, free, cached)" @($Python, "crowd-data\driver_lab.py", "text")
     Step "new 8-Ks list" @($Python, "crowd-data\driver_lab.py", "daily-list")

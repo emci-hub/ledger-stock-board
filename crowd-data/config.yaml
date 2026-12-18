@@ -996,6 +996,7 @@ driver_lab:
       key_env: FINNHUB_API_KEY    # never stored in the repo; the PC user env var
       per_minute: 30              # free plan allows 60/min; we use half
       history_days: 365           # company news free history
+      walk: {window_days: 7, cap_rows: 240}   # talk-fetch --walk: one reply is capped near 250 rows, newest first; a window that answers with this many rows is split in half
       note: "limits from Finnhub's free plan (60/min); company-news ~1 year; recommendation trends is probed first, RED if the free key is refused"
     apewisdom:
       base: "https://apewisdom.io/api/v1.0"
@@ -1205,7 +1206,7 @@ driver_lab:
     enabled: false                # dial; nothing here is scheduled until emci says so
     lookback_days: 5              # 8-Ks filed this recently and not yet labelled under the current reader version
     max_filings: 40               # a longer list is refused, never silently cut (about $1 at the measured price)
-    cap_usd: 1.0                  # hard cap per daily run in API credit (emci go 2026-12-11 17:39Z); null = daily-ai refuses
+    cap_usd: null                 # emci 2026-12-17: $0 Anthropic API. null = daily-ai refuses (was 1.0). Only emci can set a number again
     expect_prompt_id: null        # set to the exam 10 reader version on the PC; a different version is refused (labels must match)
   event_tables:                   # empty tables (Appendix B fields) for the desks; filled only with verified cases
     enabled: false                # dial: driver_lab.py tables writes empty parquet files under store/driver_lab/events
@@ -1463,11 +1464,71 @@ league:                            # step 1 of linking the engines (emci 2026-12
   blind:                           # BLIND-PREREG.md (frozen 2026-12-15 before any result): same walk-forward, test window starts a year earlier. Measurement only.
     start: "2025-01-02"            # first blind test session; earlier rows train only
     boost_impl: hist               # the blind run fits boost with the histogram booster (same depth/rounds/rate, no row subsample): the exact booster took ~460 s a refit. Live guesses keep the exact one.
+    use_scored_arm: true           # the blind run reads only the frozen scored arm's columns (league.arms.scored)
     asof_table: true               # the blind run reads paper_desk.day.table_file_asof (move scale + decay days measured only from earlier rows); it refuses to run on the full-sample table
     out_dir: league/blind          # under data_root; the 2026 league files are never overwritten
     slices: [year, half]           # descriptive per-period Brier skill vs base rate; verdicts come from the pooled window only
     min_slice_rows: 200            # a slice with fewer scored rows prints "too few, no verdict"
     audit_columns: [talk_missing, reco_missing, iv_missing, iv_runup_missing, pcr_missing, surprise_missing, size_missing, cone_missing, tag_missing, fil_have, mcap_usd_b, spill]   # missing share per year; missing is flagged, never filled
+  coverage:                        # BLIND-PREREG step 1c (emci 2026-12-16): per-input coverage gate. A source with data in a year must reach the table in that year or the blind run refuses to start.
+    gate: [headline, analyst]      # inputs whose absence from the table, in a year the source has data, FAILS the gate
+    inputs:
+      headline: {column: talk_missing, source: news}          # 1 = no headline cache for that day
+      analyst: {column: reco_missing, source: reco}           # 1 = no analyst recommendation old enough (31-day lag)
+      putcall: {column: pcr_missing, source: options_volume}  # dropped and listed when the stored options carry no volume
+      iv: {column: iv_missing, source: none}                  # reported only
+      surprise: {column: surprise_missing, source: none}      # reported only
+      cone: {column: cone_missing, source: none}              # reported only
+    news_dir: store/talk/finnhub_news
+    reco_dir: store/talk/finnhub_reco
+    reco_lag_days: 31
+    options_sample: [NVDA, AMD, MSFT]   # tickers whose stored options are probed for a non-empty volume column (per year)
+    options_years: [2022, 2023, 2024, 2025, 2026]
+  arms:                            # BLIND-PREREG Amendment 3 (emci Dec 16 step 2): size arms A-E on the same hist booster. Lists are rules here; the computed lists are hashed and the hash is frozen below BEFORE any verdict run.
+    out_dir: league/blind/arms
+    engines: [base_rate, dumb_vol, boost]       # what each arm needs: base rate, the dumb volatility baseline, the booster
+    confirmatory_end: "2025-12-31"              # 2025 confirmatory; later rows are 'seen' (2026 was read on 2026-12-14)
+    block_weeks: [1, 2, 4, 8]                   # bootstrap block length sensitivity; the verdict uses the 1-week blocks
+    min_real_share: 0.01                        # a column with fewer non-missing values than this share of the WHOLE table, or only one value, carries nothing and is dropped (a column blank only in early years stays)
+    hindsight_cols: [storm, bad_x_storm, COVID, RATE_SHOCK, TARIFF_WAR]                     # regime blocks were named after the fact (tariff block, storm)
+    hindsight_prefixes: ["blk_", "block_", "regime_block"]
+    vol_only: [recent_move_x, prevol20, volume_x, iv_pct, iv_missing, beta_smh, momentum20, semis_up]    # arm B
+    calendar: [to_next_earn, since_last, filing_burst, fil_have]                                        # arm C = B + these
+    news_cols: [good_p, bad_p, net_dose, talk_n, talk_only, talk_missing, buy_pct, reco_missing, prop_dose, prop_binary, novelty_first, paper_vs_talk, net_x_prevol, net_x_fear, net_x_sector, bad_x_small, bad_x_fear, good_x_calm, tag_missing, tag_dose, stack_dose, stack_n, anchor_binary_n, news_analyst_n_lag1, news_event_n_lag1, news_info_n_lag1]   # arm D drops these (news/reader, headline/analyst, and their interactions)
+    news_prefixes: ["p_", "prop_"]              # per-pool pressure columns
+    cellx_cols: [spill, spill_x_fear, spill_dose, chain_step, chain_recent, cone_p50_d5, cone_missing]  # arm E drops these (full-history day_cells columns)
+    max_single_auc: 0.85                        # leak screen: one column alone separating big from quiet this well is treated as a copy of the answer
+    max_copy_corr: 0.95
+    earn_column: to_next_earn
+    constant_universe_before: "2025-01-01"
+    parity: {sections: 20, min_corr: 0.98, max_brier_diff: 0.002, exact_impl: exact}   # D1
+    scored: E                                   # emci 2026-12-18: the scored model is arm E (arm A minus the full-history cellx columns); `blind` reads only these columns
+    frozen_hash: 709f5bb3ddc81c55               # FROZEN 2026-12-18 from `league_run.py --task arms-list` on the PC (HEAD 1fe61de): A 72, B 8, C 11, D 40, E 66 columns; a changed list is a new dated trial
+  alpaca_history:                  # Alpaca/Benzinga news history PILOT (emci 2026-12-17): own folder, headlines only, never the live store. Free plan allows 200 calls a minute.
+    tickers: [NVDA, TSM, AMD, ANET]
+    start: "2025-01-01"
+    end: "2025-12-31"
+    per_minute: 100                # half the plan limit
+    max_pages_per_ticker: 400      # 50 articles a page: a hard stop, reported if hit
+    out_dir: store/talk/alpaca_history_pilot
+  universe_ai:                     # frozen AI-only universe v1 (emci 2026-12-17, supersedes D2): one list for the blind model, the board and /signals. Facts per name live in the CSV with source + date.
+    file: calendars/universe_ai.csv
+    benchmarks: [SPY, QQQ, SMH]    # never traded, never in the list
+    thin_sessions: 60              # a name with fewer sessions than this before the test window is shown but kept out of the blind size model
+    must_have: [TSM, ASML, ARM]
+    cut_examples: [TXN, ADI, MCHP, "ON", NXPI, QRVO, SWKS, CORZ, IREN, CIFR, WULF, HUT, CRM, NOW, ADBE, SNOW, PLTR]   # PLTR: software, not hardware/infra (emci 2026-12-17); revisit as an AI-software layer later
+  proof:                           # read-only proof report (emci 2026-12-17): universe diff, freshness, 5-day sample on a few names. Pulls nothing, changes nothing.
+    tickers: [NVDA, TSM, AMD, ANET]
+    timeline_tickers: [NVDA]
+    window_days: 5
+    timeline_days: 10               # the proof timeline shows the last 10 sessions and everything after
+    timeline_max_rows: 40
+    own_names: {NVDA: [nvidia]}   # words that appear in nearly every headline of that stock: never a reason to merge two stories
+    future_sessions: 130            # weekdays added after the last stored session so after-bell news and upcoming dates get a real landing day
+    board_file: reports/league_structure.json
+    signals_files: [reports/scoreboard.json]   # found on the PC 2026-12-17 (written 12-09); the union of every specialist's tickers
+    signals_key: specialists.tickers
+    critical_file: calendars/critical_dates.csv
   blind_doors:                     # BLIND-PREREG Amendment 1 (frozen 2026-12-15 before any door result): blind both-doors calibration per dated event class
     start: "2025-01-02"            # first scored landing day; earlier events only build the history
     classes:                       # event class -> source; 8-K classes read the filing's item codes from store/filings, earnings reads store/earnings

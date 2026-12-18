@@ -526,7 +526,11 @@ def cmd_event_objects(cfg, a):
     bench = _rets(store, C["benchmark"])
     objs, gaps, frames, aux = [], [], {}, {}
     quiet_ = {}                                      # per-ticker |abnormal move| on QUIET days: the as-of move scale reads only the earlier part of this
-    for t, rows in feed.groupby("ticker"):
+    from crowd_data import league_blind as _LB
+    uni_names = set(_LB.frozen_universe(cfg)["ticker"]) if (cfg.get("league") or {}).get("universe_ai") else set()
+    by_t = {t: g for t, g in feed.groupby("ticker")}
+    for t in sorted(set(by_t) | uni_names):                  # frozen AI-only names with no 8-K events (foreign filers: TSM, ASML, ARM) still get a day row: prices, IV, headlines, earnings
+        rows = by_t.get(t, feed.iloc[0:0])
         sp = store / "stocks" / f"{t}.parquet"
         if not sp.exists():
             gaps.append(f"{t}: no stock prices ({len(rows)} labelled events skipped)")
@@ -546,6 +550,10 @@ def cmd_event_objects(cfg, a):
         q = q[q["regime"] == "QUIET"]
         base = float(q["abn"].abs().mean()) if len(q) else np.nan
         frames[t] = (day, base)
+        if t in uni_names:                                   # why a frozen name has (or has no) row: printed for every one, so a silent drop is never a guess
+            print(f"UNIVERSE NAME {t}: day rows {len(day)}, quiet days {len(q)}, move scale {base if base == base else 'none'}, filings {0 if fil is None else len(fil)}, "
+                  f"earnings rows {0 if earn is None else len(earn)}, option rows {0 if raw_o is None else len(raw_o)}, labelled events {len(rows)}"
+                  + ("" if (len(day) >= 60 and base == base and base > 0) else "  -> NO ROW: needs 60+ days and a move scale"))
         quiet_[t] = pd.Series(q["abn"].abs().to_numpy(), index=pd.DatetimeIndex(q["date"]))
         if (cfg["driver_lab"].get("chart_view") or {}).get("enabled") or (cfg["driver_lab"].get("timeline_model") or {}).get("enabled"):
             from crowd_data import chart_data as CH
@@ -914,7 +922,7 @@ def cmd_event_objects(cfg, a):
                 return "red" if not c else ("yellow" if c < 0.8 else "green")
             section_map += [
                 {"section": "10a", "name": "Talk: Finnhub company-news headlines (about 1 year, free key)", "rating": _tr(th),
-                 "why": f"live on {th:.0%} of ticker-days in the model span" if th else "not collected yet: needs the free Finnhub key on the PC, then `talk-fetch` (60/min limit, we use 30)", "numbers": {"coverage": th or 0}},
+                 "why": f"live on {th:.0%} of ticker-days in the model span" if th else "no headline cache reaches the table: run `talk-fetch --walk` on the PC (free Finnhub key is set there; 30 calls a minute)", "numbers": {"coverage": th or 0}},
                 {"section": "10b", "name": "Paper vs talk: headlines on days with no SEC filing", "rating": "yellow" if th else "red",
                  "why": "built on the headline cache: talk = headline with no filing that day or the day before; only as deep as the 1-year headline history" if th else "waits for the headline cache", "numbers": {}},
                 {"section": "10c", "name": "Analyst Buy % (Finnhub recommendation trends)", "rating": _tr(ab),
@@ -961,7 +969,7 @@ def cmd_event_objects(cfg, a):
             big_ = [c_ for c_ in ct_ if c_["n"] >= cfg["driver_lab"]["case_paths"]["cone_thin_below"]]
             section_map.append({"section": "12a", "name": "Per-category move table (day 0 / 5 / 20, drawdown, run-up, recovery, IV, volume, regime, layer)",
                                 "rating": "green" if len(big_) >= 3 else ("yellow" if ct_ else "red"),
-                                "why": f"{len(ct_)} AI-race cells, {len(big_)} with 30+ cases; thin cells are labelled; size unavailable (no market cap stored)", "numbers": {"cells": len(ct_), "cells_30plus": len(big_)}})
+                                "why": f"{len(ct_)} AI-race cells, {len(big_)} with 30+ cases; thin cells are labelled; company size is a separate table (SEC cover-page shares x close, magnitude section), not a column here", "numbers": {"cells": len(ct_), "cells_30plus": len(big_)}})
             section_map.append({"section": "12b", "name": "Projection cone of similar past cases on the chart (counts, cases listed)",
                                 "rating": "green" if case["cones"] >= 10 else ("yellow" if case["cones"] else "red"),
                                 "why": f"{case['cones']} tickers have a cone from 5+ similar closed cases; a band of past cases, not a forecast; thin cones say so", "numbers": {"cones": case["cones"]}})
@@ -1109,18 +1117,23 @@ def cmd_talk_probe(cfg, a):
 
 def cmd_talk_fetch(cfg, a):
     """Finnhub headlines (~1y) + analyst recommendation trends for the AI tickers, inside 30 calls a minute. Resumable: skips tickers already cached today."""
-    from crowd_data import talk_sources as TS, corpus as CORPUS
+    from crowd_data import talk_sources as TS, corpus as CORPUS, league_blind as LB_
     need(cfg, "driver_lab.talk_sources.enabled")
     get, F = _finnhub_get(cfg)
     lim = TS.Limiter(F["per_minute"])
     root = data_root(cfg)
     end = pd.Timestamp(calgary()[:10]).normalize()
     start = end - pd.Timedelta(days=F["history_days"])
-    tickers = a.tickers or CORPUS.ai_race_tickers(cfg)
+    tickers = a.tickers or sorted(set(CORPUS.ai_race_tickers(cfg)) | (set(LB_.frozen_universe(cfg)["ticker"]) if (cfg.get("league") or {}).get("universe_ai") else set()))   # the frozen AI-only list too (TSM, ASML, ARM ...)
     added = errors = 0
     for t in tickers:
         try:
-            added += TS.finnhub_news(root, t, str(start.date()), str(end.date()), get, lim)
+            if getattr(a, "walk", False):                  # busy names and names never walked: windowed, so a capped reply cannot hide the older months
+                n_, c_ = TS.finnhub_news_walk(root, t, str(start.date()), str(end.date()), get, lim, int(F["walk"]["window_days"]), int(F["walk"]["cap_rows"]))
+                added += n_
+                print(f"  {t}: walked, {n_} new headlines in {c_} calls")
+            else:
+                added += TS.finnhub_news(root, t, str(start.date()), str(end.date()), get, lim)
             TS.finnhub_reco(root, t, get, lim)
         except Exception as e:                      # one ticker failing never stops the rest; the error is printed once per ticker
             errors += 1
@@ -1613,6 +1626,7 @@ if __name__ == "__main__":
     p = sub.add_parser("shares-fetch")
     p.add_argument("--tickers", nargs="*")
     p = sub.add_parser("talk-fetch")
+    p.add_argument("--walk", action="store_true", help="walk the year in windows (split when a reply hits the cap) instead of one reply")
     p.add_argument("--tickers", nargs="*")
     sub.add_parser("inventory")
     sub.add_parser("event-objects")

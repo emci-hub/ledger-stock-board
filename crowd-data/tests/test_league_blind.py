@@ -12,9 +12,13 @@ from crowd_data.config import load_config
 BASE = load_config()
 
 
-def _cfg():
+def _cfg(tmp_csv=None):
     c = copy.deepcopy(BASE)
+    if tmp_csv is not None:                                       # these synthetic names stand in for the frozen list
+        tmp_csv.write_text("ticker,layer,listed,status,source,retrieved,note\n" + "".join(f"{t},x,before,ok,s,2026-12-17,\n" for t in ("AAA", "BBB", "CCC")))
+        c["league"]["universe_ai"]["file"] = str(tmp_csv)
     c["league"]["enabled"] = True
+    c["league"]["blind"]["use_scored_arm"] = False                 # synthetic tables are not the frozen column lists
     c["league"]["min_train_rows"] = 60
     c["league"]["bootstrap"] = {"reps": 100, "seed": 1}
     c["league"]["engines"] = ["base_rate", "ridge", "boost", "counted"]
@@ -43,8 +47,8 @@ def test_blind_start_applies_and_nothing_else_changes():
     assert b["league"]["engines"] == cfg["league"]["engines"] and b["league"]["horizon"] == cfg["league"]["horizon"]
 
 
-def test_blind_run_scores_only_from_blind_start_and_flags_missing():
-    cfg = _cfg()
+def test_blind_run_scores_only_from_blind_start_and_flags_missing(tmp_path):
+    cfg = _cfg(tmp_path / "u.csv")
     cfg["league"]["blind"]["start"] = "2025-01-02"
     cfg["league"]["blind"]["audit_columns"] = ["talk_n", "not_a_column"]
     t = _table()
@@ -175,3 +179,66 @@ def test_audit_reads_missing_and_have_flags_not_nan():
     t = pd.DataFrame({"date": pd.to_datetime(["2025-01-02", "2025-01-03", "2026-01-02", "2026-01-05"]), "talk_missing": [1.0, 1.0, 0.0, 1.0], "fil_have": [0.0, 1.0, 1.0, 1.0]})
     av = LB.availability(t, cfg)["missing_share"]
     assert av["talk_missing"] == {"2025": 1.0, "2026": 0.5} and av["fil_have"] == {"2025": 0.5, "2026": 0.0}
+
+
+def test_coverage_gate_fails_when_the_source_has_data_but_the_table_is_empty_and_lists_dropped_inputs():
+    from crowd_data import league_coverage as CV
+    cfg = _cfg()
+    t = pd.DataFrame({"date": pd.to_datetime(["2025-06-02", "2025-06-03", "2026-06-01", "2026-06-02"]), "talk_missing": [1.0, 1.0, 1.0, 1.0], "reco_missing": [1.0, 1.0, 0.0, 0.0],
+                      "pcr_missing": 1.0, "iv_missing": 0.0, "surprise_missing": 0.0, "cone_missing": 1.0})
+    src = {"news": {2026: 500}, "reco": {2025: 40, 2026: 40}, "options_volume": {2025: 0.0, 2026: None}}
+    r = CV.check(t, src, cfg)
+    assert not r["pass"] and ("headline", 2026) in r["failed"] and ("analyst", 2025) in r["failed"]
+    assert ("headline", 2025) not in r["failed"]                       # no headline source in 2025: not a failure, never imputed
+    assert r["dropped"] == ["putcall"]
+    t2 = t.assign(talk_missing=[1.0, 1.0, 0.0, 0.0], reco_missing=[0.0, 0.0, 0.0, 0.0])
+    assert CV.check(t2, src, cfg)["pass"]
+
+
+def test_unknown_stays_unknown_not_zero_for_the_histogram_booster():
+    import numpy as np
+    from crowd_data import league_blind as LB, paper_models as PM
+    t = pd.DataFrame({"iv_pct": [0.9, 0.0, 0.3], "iv_missing": [0.0, 1.0, 0.0], "semis_up": [1.0, 0.5, 0.0], "rel20": [3.0, 0.0, -2.0],
+                      "pcr": [0.1, 0.0, 0.0], "pcr_missing": [0.0, 1.0, 1.0]})
+    m = LB.mask_missing(t)
+    assert m["iv_pct"].isna().tolist() == [False, True, False] and m["iv_pct"].iloc[0] == 0.9      # real value kept, a real 0.0 is not confused with unknown
+    assert m["pcr"].isna().tolist() == [False, True, True]
+    assert m["semis_up"].isna().tolist() == [False, True, False] and m["rel20"].isna().tolist() == [False, True, False]
+    assert t["iv_pct"].iloc[1] == 0.0                                                              # the input table is not changed
+    spec = {"id": "h", "kind": "boosting", "impl": "hist", "n_estimators": 20, "max_depth": 2, "learning_rate": 0.2, "seed": 1}
+    rng = np.random.default_rng(0)
+    tr = pd.DataFrame({"a": rng.normal(size=200), "b": rng.normal(size=200)})
+    tr["y"] = (tr["a"] + rng.normal(size=200) * 0.5)
+    tr.loc[::7, "b"] = np.nan
+    assert PM.nan_aware(spec) and not PM.nan_aware({**spec, "impl": "exact"})
+    mdl = PM.fit_one(spec, tr, ["a", "b"], "y", fingerprint=False)
+    assert np.isfinite(mdl.predict(tr)).all()
+    assert np.isnan(mdl._x(tr)).any()                  # NaN reaches the booster; the exact one would have had 0 here
+    ex = PM.fit_one({**spec, "impl": "exact", "subsample": 1.0}, tr, ["a", "b"], "y", fingerprint=False)
+    assert not np.isnan(ex._x(tr)).any()
+    tr["c"] = np.nan                                    # a column with no value at all (CI's booster crashed on this): held constant, no crash
+    m3 = PM.fit_one(spec, tr, ["a", "b", "c"], "y", fingerprint=False)
+    assert np.isfinite(m3.predict(tr)).all() and (m3._x(tr)[:, 2] == 0).all()
+
+
+def test_frozen_ai_universe_is_clean_and_thin_names_are_reported_not_hidden():
+    cfg = load_config()
+    f = LB.frozen_universe(cfg)
+    U = cfg["league"]["universe_ai"]
+    names = set(f["ticker"])
+    assert len(f) == len(names) and 35 <= len(names) <= 45
+    assert set(U["must_have"]) <= names                              # TSM, ASML, ARM
+    assert not names & set(U["benchmarks"]) and not names & set(U["cut_examples"])
+    assert "CBRS" not in names                                      # pending the live exchange check
+    assert set(f["status"]) <= {"ok", "thin"} and (f["source"] != "").all() and (f["retrieved"] != "").all()
+    dates = pd.bdate_range("2022-11-30", "2026-12-14")
+    rows = [{"ticker": t, "date": d} for t in ("NVDA", "TSM") for d in dates] + [{"ticker": "ANT", "date": d} for d in dates[-20:]]
+    tab = pd.DataFrame(rows)
+    keep, rep = LB.restrict_universe(tab, cfg, "2025-01-02")
+    assert set(keep["ticker"]) == {"NVDA", "TSM"} and rep["thin_excluded"][:1] == ["ANT"] and "ANT" not in rep["missing_from_table"]
+
+
+def test_page_universe_always_shows_the_frozen_list():
+    from crowd_data import universe as UNI
+    cfg = load_config()
+    assert set(LB.frozen_universe(cfg)["ticker"]) <= UNI.shown(cfg)        # ARM and ASML were cut by the old core list, so they never reached the table

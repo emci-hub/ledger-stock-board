@@ -96,3 +96,31 @@ def test_trial_two_runs_and_is_not_green_on_noise():
     frames, aux, objs, reg = _world()
     r = TM.run(CFG, frames, aux, objs, reg, mood=True)
     assert r["trial"] == 2 and r["rating"] in ("red", "yellow") and "fear_iv_percentile" in r["mood_coverage"]
+
+
+def _talk_world(n=900):
+    from crowd_data import talk_sources as TS
+    frames, aux, objs, reg = _world(n=n, tickers=("AAA",))
+    dates = pd.DatetimeIndex(frames["AAA"][0]["date"])
+    first = dates[600]
+    hl = pd.DataFrame({"time": [(first + pd.Timedelta(days=k)).tz_localize("America/New_York") + pd.Timedelta(hours=11) for k in (0, 0, 3)], "headline": ["a", "b", "c"]})
+    hl["time"] = hl["time"].dt.tz_convert("UTC")
+    reco = pd.DataFrame({"period": [dates[100], dates[400]], "strongBuy": [5, 8], "buy": [5, 4], "hold": [5, 3], "sell": [0, 0], "strongSell": [0, 0]})
+    aux["AAA"] = aux["AAA"] + (None, None, TS.talk_features(dates, hl, None, reco))
+    return frames, aux, objs, reg, dates, first, hl, reco
+
+
+def test_table_carries_headline_and_analyst_columns_on_the_right_dates_asof():
+    """The break was timeline_model.build_table not passing the talk frame to dataset: every table row had talk_missing=1 and reco_missing=1."""
+    from crowd_data import talk_sources as TS
+    frames, aux, objs, reg, dates, first, hl, reco = _talk_world()
+    df, _ = TM.build_table(CFG, frames, aux, objs, reg)
+    d = df.set_index("date")
+    assert d.loc[first, "talk_n"] == 2 and d.loc[first, "talk_missing"] == 0              # two headlines on that date, on that date
+    assert (d.loc[d.index < first, "talk_missing"] == 1).all() and (d.loc[d.index < first, "talk_n"] == 0).all()   # before the cache starts: missing, not zero-news
+    assert d.loc[dates[99], "reco_missing"] == 1 and d.loc[dates[140], "reco_missing"] == 0   # analyst value only after its 31-day lag
+    early = d.loc[d.index < first - pd.Timedelta(days=1)]
+    hl2 = hl.assign(time=hl["time"] + pd.Timedelta(days=40))                               # move the headlines later: nothing earlier may change
+    aux["AAA"] = aux["AAA"][:5] + (TS.talk_features(dates, hl2, None, reco),)
+    d2 = TM.build_table(CFG, frames, aux, objs, reg)[0].set_index("date")
+    pd.testing.assert_frame_equal(early[["talk_n", "talk_only", "talk_missing", "buy_pct", "reco_missing"]], d2.loc[early.index, ["talk_n", "talk_only", "talk_missing", "buy_pct", "reco_missing"]])

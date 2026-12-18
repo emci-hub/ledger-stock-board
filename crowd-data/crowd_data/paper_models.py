@@ -5,6 +5,7 @@ column of the day-cell table that is not meta. Missing = 0 with the table's own 
 from __future__ import annotations
 
 import hashlib
+import warnings
 import json
 import pickle
 from pathlib import Path
@@ -25,21 +26,32 @@ def feature_columns(df: pd.DataFrame, M: dict) -> list[str]:
 class SeedModel:
     """One frozen model. predict() returns P(up) for rows of a cell table."""
 
-    def __init__(self, spec: dict, features: list[str], mu, sd, est, base_rate: float, train_hash: str):
+    def __init__(self, spec: dict, features: list[str], mu, sd, est, base_rate: float, train_hash: str, dead=None):
         self.spec, self.features, self.mu, self.sd, self.est, self.base_rate, self.train_hash = spec, features, mu, sd, est, base_rate, train_hash
+        self.dead = dead                       # columns with no value at all in training: held constant, never a split (the booster's binning cannot take an all-NaN column)
 
     @property
     def id(self) -> str:
         return self.spec["id"]
 
     def _x(self, df: pd.DataFrame) -> np.ndarray:
-        X = df.reindex(columns=self.features).fillna(0.0).to_numpy(dtype="float64")
-        return (X - self.mu) / self.sd
+        X = df.reindex(columns=self.features)
+        X = (X if nan_aware(self.spec) else X.fillna(0.0)).to_numpy(dtype="float64")
+        Z = (X - self.mu) / self.sd
+        if getattr(self, "dead", None) is not None and self.dead.any():
+            Z[:, self.dead] = 0.0
+        return Z
 
     def predict(self, df: pd.DataFrame) -> np.ndarray:
         if self.est is None:
             return np.full(len(df), self.base_rate)
         return self.est.predict_proba(self._x(df))[:, 1]
+
+
+def nan_aware(spec: dict) -> bool:
+    """The histogram booster takes NaN natively: an unknown value stays unknown (emci 2026-12-17: missing is not zero).
+    The other models cannot, so they keep the old fill with 0 (their live numbers do not change)."""
+    return spec.get("kind") == "boosting" and spec.get("impl") == "hist"
 
 
 def train_hash(train: pd.DataFrame, features: list[str], spec: dict) -> str:
@@ -54,23 +66,30 @@ def fit_one(spec: dict, train: pd.DataFrame, features: list[str], label: str, fi
     spec["impl"] == "hist" fits sklearn's histogram booster (same depth / rounds / rate, no row subsample): ~100x faster than the exact booster."""
     from sklearn.ensemble import GradientBoostingClassifier, HistGradientBoostingClassifier
     from sklearn.linear_model import LogisticRegression
-    X = train.reindex(columns=features).fillna(0.0).to_numpy(dtype="float64")
-    mu, sd = X.mean(0), X.std(0)
+    X = train.reindex(columns=features)
+    X = (X if nan_aware(spec) else X.fillna(0.0)).to_numpy(dtype="float64")
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        mu, sd = np.nanmean(X, 0), np.nanstd(X, 0)
+    dead = np.isnan(X).all(0) if len(X) else np.zeros(X.shape[1], dtype=bool)
+    mu, sd = np.nan_to_num(mu), np.nan_to_num(sd, nan=1.0)             # an all-missing column: centred on 0, scale 1
     sd[sd == 0] = 1.0
     y = (train[label] > 0).astype(int).to_numpy()
     base = float(y.mean())
+    Xz = (X - mu) / sd
+    Xz[:, dead] = 0.0
     est = None
     if spec["kind"] == "logistic":
-        est = LogisticRegression(C=spec["C"], max_iter=2000).fit((X - mu) / sd, y)
+        est = LogisticRegression(C=spec["C"], max_iter=2000).fit(Xz, y)
     elif spec["kind"] == "boosting" and spec.get("impl") == "hist":
         est = HistGradientBoostingClassifier(max_iter=spec["n_estimators"], max_depth=spec["max_depth"], learning_rate=spec["learning_rate"],
-                                             random_state=spec["seed"], early_stopping=False).fit((X - mu) / sd, y)
+                                             random_state=spec["seed"], early_stopping=False).fit(Xz, y)
     elif spec["kind"] == "boosting":
         est = GradientBoostingClassifier(n_estimators=spec["n_estimators"], max_depth=spec["max_depth"], learning_rate=spec["learning_rate"],
-                                         subsample=spec["subsample"], random_state=spec["seed"]).fit((X - mu) / sd, y)
+                                         subsample=spec["subsample"], random_state=spec["seed"]).fit(Xz, y)
     elif spec["kind"] != "base_rate":
         raise ValueError(f"unknown model kind {spec['kind']}")
-    return SeedModel(spec, features, mu, sd, est, base, train_hash(train, features, spec) if fingerprint else "walk-forward")
+    return SeedModel(spec, features, mu, sd, est, base, train_hash(train, features, spec) if fingerprint else "walk-forward", dead)
 
 
 def fit_seed(table: pd.DataFrame, cfg: dict, folder: Path, ledger=None, now=None) -> list[SeedModel]:

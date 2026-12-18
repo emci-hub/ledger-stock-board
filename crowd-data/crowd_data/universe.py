@@ -22,6 +22,9 @@ def shown(cfg: dict) -> set[str]:
         for spec in m.values():
             if isinstance(spec, dict):
                 out |= set(spec.get("tickers") or []) | set(spec.get("tickers_ext") or [])
+    if (cfg.get("league") or {}).get("universe_ai"):      # the frozen AI-only list is always shown (ARM and ASML were being cut here: not in core, not in the filing-layer map)
+        from crowd_data import league_blind as _LB
+        out |= set(_LB.frozen_universe(cfg)["ticker"])
     return out
 
 

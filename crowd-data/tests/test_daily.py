@@ -13,6 +13,7 @@ CFG = load_config()
 def cfg_on(**kw):
     c = copy.deepcopy(CFG)
     c["driver_lab"]["daily"]["enabled"] = True
+    c["driver_lab"]["daily"]["cap_usd"] = 1.0       # the committed cap is null since 2026-12-17; these tests exercise the gate mechanics
     c["driver_lab"]["daily"].update(kw)
     return c
 
@@ -29,7 +30,7 @@ def _r(t, acc, filed):
 
 def test_dials_off_and_no_cap_by_default():
     D = CFG["driver_lab"]["daily"]
-    assert D["enabled"] is False and D["cap_usd"] == 1.0 and D["max_filings"] > 0
+    assert D["enabled"] is False and D["cap_usd"] is None and D["max_filings"] > 0
 
 
 def test_new_lists_only_recent_unlabelled(monkeypatch, tmp_path):
@@ -98,3 +99,10 @@ def test_non_daily_run_does_not_use_up_the_day(tmp_path):
     d.mkdir(parents=True)
     (d / "_runs.json").write_text(json.dumps({"runs": [{"at": "2026-12-11T20:00:00+00:00", "reason": "exam"}]}))
     assert not DY.ran_today(tmp_path, "2026-12-11")
+
+
+def test_committed_config_refuses_the_daily_ai_run_zero_dollar_rule(tmp_path):
+    """emci 2026-12-17: $0 Anthropic API. The committed daily cap is null, so the gate must refuse."""
+    assert DY.settings(CFG).get("cap_usd") is None
+    ok, lines = DY.gate(CFG, tmp_path, [], "daily test", True, today="2026-12-17")
+    assert not ok

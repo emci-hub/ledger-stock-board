@@ -63,3 +63,18 @@ def test_talk_features_paper_vs_talk_and_lagged_reco():
 def test_no_cache_means_missing_not_zero_signal():
     f = TS.talk_features(pd.bdate_range("2026-03-02", periods=5), None, None, None)
     assert (f["talk_missing"] == 1).all() and (f["reco_missing"] == 1).all()
+
+
+def test_walk_splits_a_capped_window_and_keeps_every_row(tmp_path):
+    import pandas as pd
+    from crowd_data import talk_sources as TS
+    days = pd.date_range("2026-01-01", "2026-01-14")
+    rows = [{"datetime": int(d.timestamp()) + k, "headline": f"h{d.date()}-{k}", "source": "s", "url": f"u{d.date()}-{k}"} for d in days for k in range(30)]
+
+    def get(path, params):                                      # newest first, never more than 100 rows: like a capped reply
+        lo, hi = pd.Timestamp(params["from"]), pd.Timestamp(params["to"]) + pd.Timedelta(days=1)
+        sel = [r for r in rows if lo <= pd.Timestamp(r["datetime"], unit="s") < hi]
+        return 200, sorted(sel, key=lambda r: -r["datetime"])[:100]
+    lim = TS.Limiter(6000)
+    added, calls = TS.finnhub_news_walk(tmp_path, "TSM", "2026-01-01", "2026-01-14", get, lim, 14, 100)
+    assert added == len(rows) == 420 and calls > 1                   # one 14-day reply would have kept only 100

@@ -1467,6 +1467,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
   blind:                           # BLIND-PREREG.md (frozen 2026-12-15 before any result): same walk-forward, test window starts a year earlier. Measurement only.
     start: "2025-01-02"            # first blind test session; earlier rows train only
     boost_impl: hist               # the blind run fits boost with the histogram booster (same depth/rounds/rate, no row subsample): the exact booster took ~460 s a refit. Live guesses keep the exact one.
+    fit_heads: [size]              # Amendment 4: direction (AUC 0.498), trust (nothing) and the door heads are parked with their evidence on record; the blind run fits only size (about 3x faster)
     use_scored_arm: true           # the blind run reads only the frozen scored arm's columns (league.arms.scored)
     asof_table: true               # the blind run reads paper_desk.day.table_file_asof (move scale + decay days measured only from earlier rows); it refuses to run on the full-sample table
     out_dir: league/blind          # under data_root; the 2026 league files are never overwritten

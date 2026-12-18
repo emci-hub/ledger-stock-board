@@ -51,6 +51,7 @@ def test_blind_run_scores_only_from_blind_start_and_flags_missing(tmp_path):
     cfg = _cfg(tmp_path / "u.csv")
     cfg["league"]["blind"]["start"] = "2025-01-02"
     cfg["league"]["blind"]["audit_columns"] = ["talk_n", "not_a_column"]
+    cfg["league"]["blind"]["fit_heads"] = ["direction", "size", "trust"]
     t = _table()
     res = LB.run(t, cfg)
     assert pd.to_datetime(res["direction"]["preds"]["date"]).min() >= pd.Timestamp("2025-01-02")
@@ -242,3 +243,17 @@ def test_page_universe_always_shows_the_frozen_list():
     from crowd_data import universe as UNI
     cfg = load_config()
     assert set(LB.frozen_universe(cfg)["ticker"]) <= UNI.shown(cfg)        # ARM and ASML were cut by the old core list, so they never reached the table
+
+
+def test_parked_heads_are_not_fitted_and_size_is_identical(tmp_path):
+    cfg = _cfg(tmp_path / "u.csv")
+    cfg["league"]["blind"]["start"] = "2025-01-02"
+    t = _table()
+    c_all = copy.deepcopy(cfg); c_all["league"]["blind"]["fit_heads"] = ["direction", "size", "trust"]
+    c_one = copy.deepcopy(cfg); c_one["league"]["blind"]["fit_heads"] = ["size"]
+    a, b = LB.run(t, c_all), LB.run(t, c_one)
+    assert b["direction"]["n_rows"] == 0 and b["trust"]["n_rows"] == 0 and a["direction"]["n_rows"] > 0
+    pa = a["size"]["preds"].sort_values(["ticker", "date"]).reset_index(drop=True)
+    pb = b["size"]["preds"].sort_values(["ticker", "date"]).reset_index(drop=True)
+    for c in [c for c in pa.columns if c.startswith("p_")]:
+        np.testing.assert_allclose(pa[c].to_numpy(), pb[c].to_numpy(), err_msg=c)

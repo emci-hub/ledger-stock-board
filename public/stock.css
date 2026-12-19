@@ -149,3 +149,4 @@
 .sk-r2 .sk-chg{flex:1 1 auto}
 @media (max-width:640px){.sk-r2 .sk-spark{width:100%;flex:1 1 100%}}
 .sk-spark polyline{stroke:#8fb4ff!important}
+.sk-chg-line{margin:4px 0;font-size:.92rem;line-height:1.4}

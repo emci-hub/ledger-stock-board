@@ -81,3 +81,58 @@ test("the projection fan carries dollar labels, future date ticks and a readout 
   assert.match(js, /N - 1 \+ \(SIG \? HORIZON : 0\)/);       // scrubbing may reach the last session of the fan
   assert.match(js, /direction 50\/50/);
 });
+
+/* ---- better band: three volatility estimates, earnings stretch, picked on held-out history ---- */
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return (s + 0.5) / 4294967296; }; }
+function gauss(u) { return Math.sqrt(-2 * Math.log(u())) * Math.cos(2 * Math.PI * u()); }
+function dates(n) { const out = []; let d = new Date("2023-01-02T12:00:00Z"); while (out.length < n) { if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10)); d = new Date(d.getTime() + 86400000); } return out; }
+function garch(n, seed, spikeAt) {                                  // volatility clusters (GARCH(1,1)); optional earnings days get a 3x shock
+  const u = rng(seed), c = [100]; let v = 0.0003, r = 0;
+  for (let i = 1; i < n; i++) { v = 0.00002 + 0.1 * r * r + 0.88 * v; r = Math.sqrt(v) * gauss(u) * (spikeAt && spikeAt.has(i) ? 3.5 : 1); c.push(c[i - 1] * Math.exp(r)); }
+  return c;
+}
+test("bandEval needs 100 windows and says so", () => {
+  const c = garch(120, 3), r = EC.bandEval(c, dates(120), []);
+  assert.equal(r.enough, false);
+});
+test("on clustered volatility the chosen band is never meaningfully worse than the plain band on the untouched last 30%, and holds near its aim", () => {
+  let worse = 0, switched = 0, cover = [];
+  for (let seed = 1; seed <= 12; seed++) {
+    const c = garch(900, seed * 17), r = EC.bandEval(c, dates(900), []);
+    assert.equal(r.enough, true);
+    cover.push(r.test.cover); if (r.method !== "flat60") switched++; if (r.gain < -0.03) worse++;
+  }
+  assert.ok(worse <= 1, "a switch made things >3% worse out of sample in " + worse + " of 12 series");
+  assert.ok(cover.every((x) => x > 0.5 && x < 0.9), "held-out coverage stays sane: " + cover.map((x) => x.toFixed(2)).join());
+  assert.ok(switched >= 1, "at least some clustered series should pick a newer method");
+});
+test("the recent-days-weigh-more estimate itself reacts to a calm-to-wild change faster than the 60-day average", () => {
+  const u = rng(9), c = [100]; for (let i = 1; i < 400; i++) c.push(c[i - 1] * Math.exp((i < 380 ? 0.005 : 0.03) * gauss(u)));
+  const r = EC.bandEval(c, dates(400), []);
+  assert.ok(r.sigma.ewma > r.sigma.flat60, "after 20 wild days EWMA " + r.sigma.ewma + " vs 60-day " + r.sigma.flat60);
+});
+test("when volatility is steady, the plain band is kept (a newer method must beat it by 2% on the held-out stretch)", () => {
+  const kept = [];
+  for (let seed = 1; seed <= 12; seed++) {
+    const u = rng(seed * 31), c = [100]; for (let i = 1; i < 900; i++) c.push(c[i - 1] * Math.exp(0.012 * gauss(u)));
+    const r = EC.bandEval(c, dates(900), []); kept.push(r.method === "flat60" || Math.abs(r.gain) < 0.03);
+  }
+  assert.ok(kept.filter(Boolean).length >= 9, "steady series should not be sold a fancier band: " + kept.join());
+});
+test("earnings weeks that really run bigger stretch the band; with too few past earnings nothing is stretched", () => {
+  const dts = dates(900), spikes = new Set(), earn = [];
+  for (let i = 60; i < 880; i += 63) { spikes.add(i); earn.push(dts[i]); }
+  const c = garch(900, 5, spikes), r = EC.bandEval(c, dts, earn);
+  assert.equal(r.enough, true);
+  assert.ok(r.mult > 1.4 && r.mult <= 2.5, "stretch " + r.mult);
+  const few = EC.bandEval(c, dts, earn.slice(0, 3));
+  assert.equal(few.mult, 1);
+});
+test("the band note names the method, the held-out coverage and never an arrow", () => {
+  const js = read("event-chart.js");
+  assert.ok(/Held out, it contained/.test(js) && /chosen on older data and scored on newer data/.test(js) && /we cannot say which is right yet/.test(js));
+});
+test("sessionsBetween counts weekdays", () => {
+  assert.equal(EC.sessionsBetween("2026-12-18", "2026-12-21"), 1);
+  assert.equal(EC.sessionsBetween("2026-12-14", "2026-12-18"), 4);
+});

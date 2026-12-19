@@ -15,6 +15,7 @@ from crowd_data.config import data_root, load_config  # noqa: E402
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--allow-no-today", action="store_true", help="push even if the Today board did not build (the site then loses Today and Stock until the next good push)")
     a = ap.parse_args()
     cfg = load_config()
     P = cfg["signals"]["push"]
@@ -35,6 +36,11 @@ if __name__ == "__main__":
     except Exception as e:                                     # noqa: BLE001
         doc["today"] = {"schema": "today-board/1", "error": str(e)[:300]}
         print(f"today board not built: {e}")
+    from crowd_data import push_guard as PG
+    good, why = PG.today_pushable(doc)
+    if not good and not a.allow_no_today:                      # the site shows the NEWEST snapshot: sending one without its Today board would blank Today and Stock
+        print(f"NOT pushed: {why}. The last good snapshot stays on the site. Fix the cause, or pass --allow-no-today to send it anyway.")
+        sys.exit(2)
     print(f"{len(doc.get('cards', []))} cards, {len(doc.get('cells', []))} cells" + (f" ({doc['cards_trimmed']['omitted']} older cards left out)" if doc.get("cards_trimmed") else ""))
     if a.dry_run:
         sys.exit(0)

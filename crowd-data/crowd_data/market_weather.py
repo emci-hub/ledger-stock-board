@@ -41,8 +41,8 @@ def open_to_close(bars: pd.DataFrame) -> pd.Series:
     return pd.Series(r.to_numpy(), index=bars["date"])
 
 
-def load_vix(root: Path) -> pd.Series | None:
-    p = Path(root) / "store" / "macro" / "VIXCLS.csv"
+def load_vix(root: Path, series: str = "VIXCLS") -> pd.Series | None:
+    p = Path(root) / "store" / "macro" / f"{series}.csv"
     if not p.exists():
         return None
     d = pd.read_csv(p)

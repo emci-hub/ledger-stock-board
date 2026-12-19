@@ -86,7 +86,8 @@
 @media (min-width:1100px){
   .tdy-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .tdy-split.has-sel{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:16px;align-items:start}
-  .tdy-split.has-sel .tdy-grid{grid-template-columns:1fr;max-height:calc(100vh - 230px);overflow:auto;padding-right:4px}
+  .tdy-split.has-sel .tdy-grid{grid-template-columns:1fr}
+  .tdy-split.has-sel .tdy-groups{max-height:calc(100vh - 230px);overflow:auto;padding-right:4px}
   .tdy-split.has-sel .tdy-detail{position:sticky;top:calc(var(--shell-bar-h) + 70px);max-height:calc(100vh - 230px);overflow:auto}
 }
 @media (max-width:640px){
@@ -98,6 +99,19 @@
   .tdy-sortlbl{display:none}
   input,select,textarea{font-size:16px}   /* Safari zooms into smaller fields */
 }
+/* redesign: grouped cards with a bold focal number and plain-English pills */
+.tdy-gh{margin:20px 0 10px;font-size:.78rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted-dim)}
+.tdy-gh span{text-transform:none;letter-spacing:0;font-weight:400;margin-left:6px}
+.tdy-card{background:linear-gradient(160deg,#121a30,#0d1424);border-radius:16px}
+.tdy-bigrow{display:flex;align-items:baseline;gap:8px;margin-top:6px}
+.tdy-bignum{font-size:1.9rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.tdy-biglbl{font-size:.8rem;color:var(--muted)}
+.tdy-pillrow{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.tdy-next{border-left:4px solid var(--kc,var(--bg-line))}
+.tdy-fill{background:var(--accent,#6aa6ff)}
+.wx-chip.up{color:#5fbf8f}.wx-chip.dn{color:#e0645c}
+.tdy-recd{margin:0 0 10px;font-size:.88rem;color:var(--muted)}
+.tdy-recd summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 @media (prefers-reduced-motion:no-preference){
   .tdy-fill{transition:width .3s ease}
 }

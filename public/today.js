@@ -28,7 +28,7 @@
 
   var FILTERS = [
     ["all", "All"],
-    ["big", "Big-move watch"],
+    ["big", "Big move likely"],
     ["event", "Event soon"],
     ["quiet", "Quiet"]
   ];
@@ -53,24 +53,25 @@
     return true;
   }
 
-  /* ---------- weather: one line always, the full tape on tap ---------- */
+  /* ---------- market today: one line always, the full tape on tap. Facts only, no mood score. ---------- */
   function weather(w) {
     var box = $("weather");
     box.textContent = "";
-    if (!w || !w.available) { box.appendChild(el("p", "ev-thin", "Market weather is not available: " + ((w && w.note) || "no data") + ".")); return; }
+    if (!w || !w.available) { box.appendChild(el("p", "ev-thin", "Market numbers are not available: " + ((w && w.note) || "no data") + ".")); return; }
     var gp = w.gaps_at_open || {}, oc = w.open_to_close || {};
+    function cls(x) { return x == null ? "" : x >= 0 ? " up" : " dn"; }
     var det = el("details");
     var sum = el("summary", "wx-sum");
-    sum.appendChild(el("span", "wx-k", "Weather"));
-    sum.appendChild(el("span", "wx-chip", "SPY " + sgn(gp.SPY)));
-    sum.appendChild(el("span", "wx-chip wx-opt", "QQQ " + sgn(gp.QQQ)));
-    sum.appendChild(el("span", "wx-chip wx-opt", "SMH " + sgn(gp.SMH)));
-    sum.appendChild(el("span", "wx-chip", "VIX " + (w.vix_prior_close == null ? "n/a" : String(w.vix_prior_close))));
-    sum.appendChild(el("span", "wx-chip wx-opt", pct(w.breadth_above20_prior_close, 0) + " above 20-day"));
+    sum.appendChild(el("span", "wx-k", "Market today"));
+    sum.appendChild(el("span", "wx-chip" + cls(gp.SPY), "S&P 500 " + sgn(gp.SPY)));
+    sum.appendChild(el("span", "wx-chip wx-opt" + cls(gp.QQQ), "Nasdaq " + sgn(gp.QQQ)));
+    sum.appendChild(el("span", "wx-chip wx-opt" + cls(gp.SMH), "Chips " + sgn(gp.SMH)));
+    sum.appendChild(el("span", "wx-chip", "Fear gauge " + (w.vix_prior_close == null ? "n/a" : String(w.vix_prior_close))));
+    sum.appendChild(el("span", "wx-chip wx-opt", pct(w.breadth_above20_prior_close, 0) + " of AI stocks trending up"));
     sum.appendChild(el("span", "wx-more", "Details"));
     det.appendChild(sum);
     var body = el("div", "wx-body");
-    body.appendChild(el("p", "wx-note", "Market weather, session of " + w.session + " (context, not a forecast)"));
+    body.appendChild(el("p", "wx-note", "Market weather for the session of " + w.session + ". This is context, not a forecast."));
     var g = el("div", "wx-grid");
     function tile(label, value, sub) {
       var t = el("div", "wx-tile");
@@ -79,21 +80,21 @@
       if (sub) t.appendChild(el("span", null, sub));
       g.appendChild(t);
     }
-    tile("SPY gap at the open", sgn(gp.SPY), "open to close " + sgn(oc.SPY));
-    tile("QQQ gap at the open", sgn(gp.QQQ), "open to close " + sgn(oc.QQQ));
-    tile("SMH gap at the open", sgn(gp.SMH), "open to close " + sgn(oc.SMH));
-    tile("VIX prior close", w.vix_prior_close == null ? "n/a" : String(w.vix_prior_close), "1-day change " + sgn(w.vix_chg1_prior));
-    tile("AI names above their 20-day average", pct(w.breadth_above20_prior_close, 0), "at the prior close, of " + w.names_in_breadth + " names");
-    tile("AI names gapping up", pct(w.breadth_gap_up, 0), "at the open of " + w.session);
+    tile("S&P 500 at the open (SPY)", sgn(gp.SPY), "open to close " + sgn(oc.SPY));
+    tile("Nasdaq-100 at the open (QQQ)", sgn(gp.QQQ), "open to close " + sgn(oc.QQQ));
+    tile("Chip stocks at the open (SMH)", sgn(gp.SMH), "open to close " + sgn(oc.SMH));
+    tile("Fear gauge (VIX), prior close", w.vix_prior_close == null ? "n/a" : String(w.vix_prior_close), "1-day change " + sgn(w.vix_chg1_prior));
+    tile("AI stocks above their 20-day average", pct(w.breadth_above20_prior_close, 0), "at the prior close, of " + w.names_in_breadth + " stocks");
+    tile("AI stocks that opened higher", pct(w.breadth_gap_up, 0), "at the open of " + w.session);
     body.appendChild(g);
     body.appendChild(el("p", "wx-note", w.label));
     if (w.note) body.appendChild(el("p", "wx-note", w.note));
     det.appendChild(body);
     var behind = weekdaysBehind(w.session);
     if (behind != null && behind > 1) {
-      var s = el("span", "tdy-tag warn", "STALE: this weather is " + behind + " sessions old (Calgary date)");
-      s.setAttribute("role", "status");
-      box.appendChild(s);
+      var st = el("span", "tdy-tag warn", "Out of date: these market numbers are " + behind + " sessions old (Calgary date)");
+      st.setAttribute("role", "status");
+      box.appendChild(st);
     }
     box.appendChild(det);
   }
@@ -102,11 +103,12 @@
     var box = $("record");
     box.textContent = "";
     if (!r) return;
-    var p = el("p", "tdy-line tdy-rec");
-    p.textContent = r.top_fifth_big_share != null
-      ? "Track record (graded, before-bell guesses): of the days in the top fifth of guesses, " + pct(r.top_fifth_big_share, 0) + " were big (n=" + r.n_top + "); the rest, " + pct(r.others_big_share, 0) + " (n=" + r.n_others + ")."
-      : (r.note || "No record yet.");
-    box.appendChild(p);
+    var det = el("details", "tdy-recd");
+    det.appendChild(el("summary", null, "How have our guesses done?"));
+    det.appendChild(el("p", "tdy-line", r.top_fifth_big_share != null
+      ? "When we flagged a day as one of the most likely big days (top fifth of guesses), " + pct(r.top_fifth_big_share, 0) + " really were big (" + r.n_top + " days). On the other days, " + pct(r.others_big_share, 0) + " were (" + r.n_others + " days). Only guesses made before the opening bell count."
+      : (r.note || "No record yet.")));
+    box.appendChild(det);
   }
 
   function section(title, items, render) {
@@ -128,13 +130,16 @@
   }
   function bigLine(b) {
     var rel = b.base_rate == null ? "" : (b.p_big > b.base_rate ? " (above the usual " : " (at or below the usual ") + pct(b.base_rate, 0) + ")";
-    return "Chance of a big move over the next 5 sessions: " + pct(b.p_big, 0) + rel + ". Otherwise a quiet stretch.";
+    return "Chance of a big move over the next 5 trading days: " + pct(b.p_big, 0) + rel + ". Otherwise a quiet stretch.";
   }
   function priceText(c) {
     return c.price ? c.price.close + " · close of " + c.price.date : "no price file";
   }
 
-  /* ---------- the card: 4 facts ---------- */
+  /* ---------- the card: price, the big number, the 50/50 badge, the next date ---------- */
+  function dirShort(c) { return String(c.direction || "50/50").split(",")[0]; }
+  function nextSoon(c) { var ne = nextEvent(c); var n = ne ? daysAway(ne.lands) : null; return n != null && n >= 0 && n <= 5; }
+  function matters(c) { return aboveUsual(c) || nextSoon(c); }
   function card(c) {
     var d = el("article", "tdy-card");
     d.dataset.ticker = c.ticker;
@@ -145,31 +150,43 @@
     a.href = "/stock/" + encodeURIComponent(c.ticker);
     h3.appendChild(a);
     h.appendChild(h3);
-    h.appendChild(el("span", "tdy-px", priceText(c)));                                   // fact 1
+    h.appendChild(el("span", "tdy-px", c.price ? "$" + c.price.close + " · close of " + c.price.date.slice(5) : "no price file"));
     d.appendChild(h);
     var b = c.big_move;
-    if (b && b.p_big != null) {                                                          // fact 2
+    if (b && b.p_big != null) {
+      var hot = aboveUsual(c);
+      var big = el("div", "tdy-bigrow");
+      big.appendChild(el("span", "tdy-bignum", pct(b.p_big, 0)));
+      big.appendChild(el("span", "tdy-biglbl", "chance of a big move (usual " + pct(b.base_rate, 0) + ")"));
+      d.appendChild(big);
       d.appendChild(meter(b));
-      d.appendChild(el("p", "tdy-line", "Big move: " + pct(b.p_big, 0) + " (usual " + pct(b.base_rate, 0) + ")"));
+      var pr = el("div", "tdy-pillrow");
+      pr.appendChild(el("span", "an-pill " + (hot ? "hot" : "quiet"), hot ? "Big move likely" : "Quiet stretch"));
+      pr.appendChild(el("span", "an-pill dir", "Direction: " + dirShort(c)));
+      d.appendChild(pr);
     } else {
-      d.appendChild(el("p", "tdy-line ev-thin", "No big-move guess stored for this name yet."));
+      d.appendChild(el("p", "tdy-line ev-thin", "No big-move guess stored for this stock yet."));
+      var pr2 = el("div", "tdy-pillrow");
+      pr2.appendChild(el("span", "an-pill dir", "Direction: " + dirShort(c)));
+      d.appendChild(pr2);
     }
-    d.appendChild(el("p", "tdy-dir", "Direction: " + c.direction));                       // fact 3
-    var ne = nextEvent(c);                                                               // fact 4
+    var ne = nextEvent(c);
     var badge = el("p", "tdy-next");
     if (ne) {
       var n = daysAway(ne.lands);
-      badge.textContent = "Next: " + (n == null ? ne.lands : (n === 0 ? "today" : n === 1 ? "tomorrow" : "in " + n + " days")) + " · " + ne.label;
+      var kind = window.Anchors ? window.Anchors.kindOf(ne.label) : "other";
+      badge.className = "tdy-next " + (window.Anchors ? window.Anchors.KINDS[kind].cls : "");
+      badge.textContent = "Next: " + ne.label + " " + (n == null ? ne.lands : (n === 0 ? "today" : n === 1 ? "tomorrow" : "in " + n + " days"));
     } else {
-      badge.textContent = "No dated event";
+      badge.textContent = "Next: nothing dated";
       badge.classList.add("none");
     }
     d.appendChild(badge);
     var flags = el("p", "tdy-flags");
-    if (c.thin) flags.appendChild(el("span", "tdy-tag warn", "thin sample: not in the size model"));
-    if (b && b.stale) flags.appendChild(el("span", "tdy-tag warn", "STALE guess"));
+    if (c.thin) flags.appendChild(el("span", "tdy-tag warn", "Too few past cases for a guess"));
+    if (b && b.stale) flags.appendChild(el("span", "tdy-tag warn", "Out of date: made before the last close"));
     if (flags.childNodes.length) d.appendChild(flags);
-    var btn = el("button", "tdy-btn", "Evidence");
+    var btn = el("button", "tdy-btn", "Why we say this");
     btn.type = "button";
     btn.addEventListener("click", function (e) { e.stopPropagation(); evidence(c); });
     d.appendChild(btn);
@@ -197,29 +214,29 @@
     if (b && b.p_big != null) {
       box.appendChild(meter(b));
       box.appendChild(el("p", "tdy-line", bigLine(b)));
-      var meta = el("p", "tdy-src", "Guess made " + b.made_at + " from the close of " + b.feature_date + (b.before_bell ? " (before the bell)" : " (after the bell, not scored)"));
-      if (b.stale) meta.appendChild(el("span", "tdy-tag warn", "STALE guess"));
+      var meta = el("p", "tdy-src", "Guess made " + b.made_at + " from the close of " + b.feature_date + (b.before_bell ? " (before the bell)" : " (after the bell, so it is not scored)"));
+      if (b.stale) meta.appendChild(el("span", "tdy-tag warn", "Out of date: made before the last close"));
       box.appendChild(meta);
     }
     box.appendChild(el("p", "tdy-dir", "Direction: " + c.direction));
-    if (c.events && c.events.length) box.appendChild(section("Events landing", c.events, function (li, e) {
-      li.textContent = e.lands + ": " + e.label + (e.merged > 1 ? " (" + e.merged + " sources merged)" : "");
+    if (c.events && c.events.length) box.appendChild(section("Dates coming up", c.events, function (li, e) {
+      li.textContent = e.lands + ": " + e.label + (e.merged > 1 ? " (" + e.merged + " sources agree)" : "");
       li.appendChild(el("span", "tdy-src", " [" + e.source + "]"));
     }));
-    if (c.speakers && c.speakers.length) box.appendChild(section("Speaker context (not a forecast)", c.speakers, function (li, s) {
-      li.textContent = s.speaker + " · " + s.kind.replace(/_/g, " ") + " · " + s.date + " · power " + s.power + " of 3 (" + s.power_basis + ") · earlier events " + s.earlier_events + ": " + s.track;
+    if (c.speakers && c.speakers.length) box.appendChild(section("Speakers (context, not a forecast)", c.speakers, function (li, s) {
+      li.textContent = s.speaker + " · " + s.kind.replace(/_/g, " ") + " · " + s.date + " · market-moving: " + (window.Anchors ? window.Anchors.powerName(s.power) : s.power) + " (our judgement, not measured) · past talks in our data: " + s.earlier_events + (s.track === "too few cases" ? ", too few to say how the stock reacts" : "");
     }));
-    if (c.links && c.links.length) box.appendChild(section("Linked names (sourced facts, no percentages)", c.links, function (li, l) {
+    if (c.links && c.links.length) box.appendChild(section("Related companies (sourced facts, no percentages)", c.links, function (li, l) {
       var a = el("a", null, l.relation.replace(/_/g, " ") + ": " + (l.direction === "from" ? "to " : "from ") + l.other);
       a.href = l.source; a.rel = "noopener noreferrer"; a.target = "_blank";
       li.appendChild(a);
       li.appendChild(el("span", "tdy-src", " [" + l.status + ", retrieved " + l.retrieved + "]"));
     }));
     var row = el("div", "tdy-actions");
-    var full = el("a", "tdy-btn tdy-link", "Open full page");
+    var full = el("a", "tdy-btn tdy-link", "Open the stock page");
     full.href = "/stock/" + encodeURIComponent(c.ticker);
     row.appendChild(full);
-    var ev = el("button", "tdy-btn", "Evidence");
+    var ev = el("button", "tdy-btn", "Why we say this");
     ev.type = "button";
     ev.addEventListener("click", function () { evidence(c); });
     row.appendChild(ev);
@@ -229,7 +246,7 @@
   function evidence(c) {
     var body = $("sheet-body");
     body.textContent = "";
-    $("sheet-title").textContent = "Evidence for " + c.ticker;
+    $("sheet-title").textContent = "Why we say this: " + c.ticker;
     var keys = ["big_move", "direction", "weather"];
     if (c.speakers && c.speakers.length) keys.push("witness");
     if (c.links && c.links.length) keys.push("links");
@@ -246,7 +263,7 @@
       dl.appendChild(row);
     });
     body.appendChild(dl);
-    body.appendChild(el("p", "tdy-src", "Guess times and the board's own build time are Calgary time. Board built " + T.made_at + "."));
+    body.appendChild(el("p", "tdy-src", "All times are Calgary time. Board built " + T.made_at + "."));
     var dlg = $("sheet");
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
   }
@@ -263,6 +280,18 @@
     render();
   }
 
+  function group(title, hint, cards) {
+    var wrap = el("section", "tdy-group");
+    if (title) {
+      var h = el("h2", "tdy-gh", title);
+      if (hint) h.appendChild(el("span", null, hint));
+      wrap.appendChild(h);
+    }
+    var grid = el("div", "tdy-grid");
+    cards.forEach(function (c) { grid.appendChild(card(c)); });
+    wrap.appendChild(grid);
+    return wrap;
+  }
   function render() {
     var sort = $("sort").value;
     var cards = (T.cards || []).filter(passes);
@@ -274,8 +303,11 @@
     });
     var box = $("cards");
     box.textContent = "";
-    cards.forEach(function (c) { box.appendChild(card(c)); });
-    if (!cards.length) box.appendChild(el("p", "ev-thin", "No stock matches that filter."));
+    if (!cards.length) { box.appendChild(el("p", "ev-thin", "No stock matches that filter.")); return; }
+    if (state.filter !== "all") { box.appendChild(group(null, null, cards)); return; }
+    var hot = cards.filter(matters), rest = cards.filter(function (c) { return !matters(c); });
+    if (hot.length) box.appendChild(group("Stocks that matter today", " a bigger move than usual is likely, or a key date is within 5 days", hot));
+    if (rest.length) box.appendChild(group(hot.length ? "The rest" : null, " quiet stretch, nothing dated soon", rest));
   }
 
   function pills() {

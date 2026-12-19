@@ -11,8 +11,10 @@
 <link rel="stylesheet" href="/stock.css">
 <link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/today.css">
+<link rel="stylesheet" href="/anchors.css">
 <script src="/shell.js" defer></script>
 <script src="/glossary.js" defer></script>
+<script src="/anchors.js" defer></script>
 <script src="/event-chart.js" defer></script>
 <script src="/stock-chart.js" defer></script>
 <script src="/stock-page.js" defer></script>
@@ -30,28 +32,35 @@
     <div id="all" class="sk-chips"></div>
   </section>
 
-  <!-- /stock/NVDA: price chart, events, sourced context -->
+  <!-- /stock/NVDA: price, big-move guess, dated chart, anchor strip, what is driving it -->
   <section id="ev" hidden>
     <div class="sk-head">
-      <h1 class="shell-title" id="ev-title"></h1>
-      <p class="tdy-px" id="ev-px"></p>
+      <div>
+        <h1 class="shell-title" id="ev-title"></h1>
+        <p class="sk-px" id="ev-px"></p>
+      </div>
+      <p class="sk-price" id="ev-price" aria-live="polite"></p>
     </div>
-    <p class="shell-sub">Research only, not advice. <strong>Direction is 50/50</strong>: no test has earned a lean. Times are Calgary time.</p>
-    <div id="ev-big"></div>
-    <h2 class="sk-h">Price and events</h2>
-    <div id="chart" class="sk-chart"></div>
-    <p class="sk-legend">Line = closing price. Circles = events the reader labelled (green good, red bad, amber watch; bigger = higher grade). Dashed lines = earnings and macro dates (brighter when still ahead). Small ticks = volume at least 2x normal. Tap a circle for details.</p>
-    <div id="chart-detail" class="sk-detail"></div>
+    <p class="shell-sub">Research only, not advice. <strong>Direction is 50/50</strong>: no test has earned a lean, so we only say whether a big move or a quiet stretch is more likely. Times are Calgary time.</p>
+    <div id="ev-big" class="an-panel"></div>
+    <div class="an-panel" id="chartpanel">
+      <h2 class="an-h">Price and key dates <span class="sk-hint">Tap a dot or a chip to see what happened or what is coming</span></h2>
+      <div id="chart" class="sk-chart"></div>
+      <div id="strip" class="an-strip" role="group" aria-label="Key dates, past and upcoming"></div>
+      <div id="chart-detail" class="an-detail" aria-live="polite"></div>
+      <p class="sk-legend">Line = closing price. Each dot is a dated event: earnings, macro, options expiry (OPEX), a speaker or a filing. Hollow dot with a dashed line = still ahead. Green or red shading = news the stock was reacting to. Small ticks = unusually busy trading days.</p>
+    </div>
     <div class="sk-cols">
-      <div><h2 class="sk-h">Coming up</h2><div id="upcoming"></div></div>
-      <div><h2 class="sk-h">Recent events</h2><div id="recent-ev"></div></div>
+      <div class="an-panel"><h2 class="an-h">What is driving it</h2><div id="why"></div></div>
+      <div class="an-panel" id="doorspanel" hidden><h2 class="an-h" id="doors-h">Both doors</h2><div id="doors"></div></div>
     </div>
     <div id="speakers"></div>
     <div id="links"></div>
-    <button type="button" class="tdy-btn" id="ev-evidence">Evidence</button>
+    <p><a class="sk-more" href="/calendar">All key dates, every stock</a></p>
+    <button type="button" class="tdy-btn" id="ev-evidence">Why we say this</button>
     <dialog id="sheet" class="tdy-sheet" aria-labelledby="sheet-title">
       <div class="tdy-sheet-in">
-        <h2 id="sheet-title">Evidence</h2>
+        <h2 id="sheet-title">Why we say this</h2>
         <div id="sheet-body"></div>
         <button type="button" class="tdy-btn" id="sheet-close">Close</button>
       </div>
@@ -60,7 +69,7 @@
 
   <!-- the Stock Desk card (assessment record) for this ticker, if one exists -->
   <details id="deskwrap" class="sk-desk" hidden>
-    <summary>Stock Desk card</summary>
+    <summary>Stock Desk card <span class="sk-sample">older view</span></summary>
     <p class="advice ui-banner" role="note"><strong>Advice only, not buy orders.</strong> The desk advises; you place every trade yourself.</p>
     <div id="card" class="fc" aria-live="polite"><p class="muted">Loading the card…</p></div>
   </details>

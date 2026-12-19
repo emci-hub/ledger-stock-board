@@ -1,0 +1,50 @@
+/* Shared look for Today, Stock and Calendar: panels, pills, anchor chips and tags. Phone first, 44px targets.
+   Colour is never the only signal: every tag and pill prints a word. */
+:root{--an-earn:#b9a6ff;--an-macro:#6aa7ff;--an-opex:#7fd0e6;--an-spk:#d6a84a;--an-file:#5fbf8f;--an-other:#8a96b0;--an-up:#5fbf8f;--an-dn:#e0645c}
+.k-earn{--kc:var(--an-earn)}.k-macro{--kc:var(--an-macro)}.k-opex{--kc:var(--an-opex)}.k-spk{--kc:var(--an-spk)}.k-file{--kc:var(--an-file)}.k-other{--kc:var(--an-other)}
+.up{color:var(--an-up)}.dn{color:var(--an-dn)}
+
+.an-panel{background:linear-gradient(160deg,#121a30,#0d1424);border:1px solid var(--bg-line,#26304f);border-radius:16px;padding:14px 16px;margin:14px 0}
+.an-h{margin:0 0 8px;font-size:.78rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted-dim,#8a96b0)}
+.an-note{margin:6px 0 0;font-size:.8rem;color:var(--muted,#c5d0e0)}
+.an-pill{display:inline-flex;align-items:center;min-height:28px;padding:0 12px;border-radius:999px;font-size:.8rem;font-weight:700;white-space:nowrap}
+.an-pill.hot{background:#3a2a10;color:#f0be5a;border:1px solid #6b5420}
+.an-pill.quiet{background:#12303a;color:#7fd0e6;border:1px solid #1f4a58}
+.an-pill.dir{background:#1c2440;color:var(--muted,#c5d0e0);border:1px solid var(--bg-line,#26304f);font-weight:600}
+.an-pill.warn{background:#3a2f12;color:#e8b84f;border:1px solid #6b5420}
+.an-pill.none{background:transparent;color:var(--muted-dim,#8a96b0);border:1px solid var(--bg-line,#26304f)}
+
+.an-tag{display:inline-flex;align-items:center;gap:6px;font-size:.75rem;font-weight:700;color:var(--kc);padding:2px 9px 2px 8px;border-radius:999px;border:1px solid var(--kc);background:#0d1320}
+.an-tag::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--kc)}
+
+/* the strip under the chart */
+.an-strip{display:flex;gap:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;padding:10px 2px 6px;scrollbar-width:thin}
+.an-chip{flex:0 0 auto;scroll-snap-align:start;min-height:52px;min-width:44px;text-align:left;padding:7px 14px;border:1px solid var(--bg-line,#26304f);border-left:4px solid var(--kc);border-radius:12px;background:#151e38;color:inherit;font:inherit;cursor:pointer}
+.an-chip small{display:block;font-size:.7rem;color:var(--muted-dim,#8a96b0);text-transform:uppercase;letter-spacing:.04em}
+.an-chip b{font-size:.85rem;white-space:nowrap}
+.an-chip.is-up{border-style:dashed;border-left-style:solid}
+.an-chip[aria-pressed="true"]{outline:2px solid #fff;outline-offset:1px;background:#222d52}
+.an-chip:focus-visible,.an-more:focus-visible{outline:2px solid var(--accent,#3ee0ff);outline-offset:2px}
+.an-more{flex:0 0 auto;min-height:52px;min-width:44px;padding:0 14px;border:1px dashed var(--bg-line,#26304f);border-radius:12px;background:transparent;color:var(--muted,#c5d0e0);font:inherit;cursor:pointer}
+.an-detail{margin-top:8px;padding:12px 14px;border:1px solid var(--bg-line,#26304f);border-radius:12px;background:#0d1424}
+.an-detail .an-top{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.an-detail b.an-title{font-size:1.05rem}
+.an-detail p{margin:6px 0 0;color:var(--muted,#c5d0e0)}
+.an-detail .an-src{font-size:.78rem;color:var(--muted-dim,#8a96b0)}
+
+/* both doors */
+.an-dbar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:8px 0 6px;background:#222a44}
+.an-dbar i{display:block;height:100%}
+.an-dbar i.up{background:var(--an-up)}.an-dbar i.dn{background:var(--an-dn)}
+.an-drow{display:flex;justify-content:space-between;gap:10px;font-size:.88rem;font-weight:600;flex-wrap:wrap}
+
+/* reasons list: "What's driving it" */
+.an-why{list-style:none;margin:0;padding:0}
+.an-why li{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--bg-line,#26304f)}
+.an-why li:last-child{border:0}
+.an-dot{flex:0 0 auto;width:10px;height:10px;border-radius:50%;margin-top:6px;background:var(--kc)}
+.an-why b{display:block}
+.an-why span{color:var(--muted,#c5d0e0);font-size:.88rem}
+
+@media (prefers-reduced-motion:no-preference){.an-chip{transition:background .15s ease}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

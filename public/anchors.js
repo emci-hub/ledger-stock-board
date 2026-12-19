@@ -1,0 +1,120 @@
+/* Shared anchor language for Today, Stock and Calendar: the five date types (Earnings, Macro, OPEX, Speaker, Filing),
+   their colours, plain-English wording, and the "both doors" sentence. Display only: nothing here computes a model
+   number. OPEX is the monthly options-expiry day (third Friday), a calendar rule, and is labelled rule-based.
+   Text is set with textContent only; nothing from the data is parsed as HTML. */
+(function () {
+  "use strict";
+  var KINDS = {
+    earnings: { label: "Earnings", cls: "k-earn", color: "#b9a6ff" },
+    macro: { label: "Macro", cls: "k-macro", color: "#6aa7ff" },
+    opex: { label: "OPEX", cls: "k-opex", color: "#7fd0e6" },
+    speaker: { label: "Speaker", cls: "k-spk", color: "#d6a84a" },
+    filing: { label: "Filing", cls: "k-file", color: "#5fbf8f" },
+    other: { label: "Event", cls: "k-other", color: "#8a96b0" }
+  };
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function kindOf(label) {
+    var s = String(label || "").toLowerCase();
+    if (/earn|results|quarter/.test(s)) return "earnings";
+    if (/expir|opex|options/.test(s)) return "opex";
+    if (/speak|keynote|press conf|testimony|talk/.test(s)) return "speaker";
+    if (/8-k|filing|10-k|10-q|sec /.test(s)) return "filing";
+    if (/fed|fomc|cpi|jobs|payroll|inflation|rate|gdp|macro|pce/.test(s)) return "macro";
+    return "other";
+  }
+  function parts(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    return m ? { y: +m[1], m: +m[2] - 1, d: +m[3] } : null;
+  }
+  function short(iso) { var p = parts(iso); return p ? MON[p.m] + " " + p.d : "undated"; }
+  function full(iso) { var p = parts(iso); return p ? MON[p.m] + " " + p.d + ", " + p.y : "undated"; }
+  function todayCalgary() { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Edmonton" }).format(new Date()); }
+  function daysBetween(a, b) { return Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 86400000); }
+  function daysAway(iso) { var p = parts(iso); return p ? daysBetween(todayCalgary(), String(iso).slice(0, 10)) : null; }
+  function inWords(n) {
+    if (n == null) return "";
+    if (n === 0) return "today";
+    if (n === 1) return "tomorrow";
+    if (n === -1) return "yesterday";
+    return n > 0 ? "in " + n + " days" : Math.abs(n) + " days ago";
+  }
+  /* third Fridays (monthly options expiry) between two ISO dates, inclusive */
+  function thirdFridays(fromIso, toIso) {
+    var a = parts(fromIso), b = parts(toIso), out = [];
+    if (!a || !b) return out;
+    for (var y = a.y, m = a.m; y < b.y || (y === b.y && m <= b.m); m++) {
+      if (m > 11) { m = 0; y++; }
+      var first = new Date(Date.UTC(y, m, 1)).getUTCDay();
+      var day = 1 + ((5 - first + 7) % 7) + 14;
+      var iso = y + "-" + String(m + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+      if (iso >= fromIso && iso <= toIso) out.push(iso);
+      if (y === b.y && m === b.m) break;
+    }
+    return out;
+  }
+
+  /* ---------- plain-English words ---------- */
+  function pct(p) { return p == null ? "?" : Math.round(p * 100) + "%"; }
+  function mv(m) { return m == null ? "size n/a" : (m > 0 ? "+" : "") + m.toFixed(1) + "%"; }
+  function timesNormal(x) { return x == null ? "size not recorded" : "Moved " + x + "x its normal day"; }
+  function newsName(tier) {
+    return tier === "confirmed" ? "Bad news flagged" : tier === "good" ? "Good news flagged (by rule)" : "Possible bad news (watch list)";
+  }
+  function powerName(n) { return n >= 3 ? "high" : n === 2 ? "medium" : n === 1 ? "low" : "not rated"; }
+  function stateName(s) { return s === "wait" ? "Could go either way" : s === "good" ? "Leans good" : s === "bad" ? "Leans bad" : String(s || ""); }
+  function doorsText(i) {
+    if (i.kind !== "binary") return "One-sided date (" + (i.state === "bad" ? "leans bad" : "leans good") + "), the other door is not hidden: it can still go the other way.";
+    if (i.thin || !i.good || !i.bad || i.good.p == null) return "Both doors: too few past cases, no percentage stated.";
+    return "Both doors: up " + pct(i.good.p) + " (avg " + mv(i.good.move) + ", " + i.good.n + " cases) / down " + pct(i.bad.p) + " (avg " + mv(i.bad.move) + ", " + i.bad.n + " cases).";
+  }
+  /* two small bars for both doors; only when the counted history is deep enough */
+  function doorsBars(i) {
+    if (i.kind !== "binary" || i.thin || !i.good || !i.bad || i.good.p == null || i.bad.p == null) return null;
+    var box = el("div", "an-doors");
+    var bar = el("div", "an-dbar");
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", "Up " + pct(i.good.p) + ", down " + pct(i.bad.p));
+    var g = el("i", "up"); g.style.width = Math.round(i.good.p * 100) + "%";
+    var b = el("i", "dn"); b.style.width = Math.round(i.bad.p * 100) + "%";
+    bar.appendChild(g); bar.appendChild(b);
+    box.appendChild(bar);
+    var row = el("div", "an-drow");
+    row.appendChild(el("span", "up", "Up " + pct(i.good.p) + " · avg " + mv(i.good.move)));
+    row.appendChild(el("span", "dn", "Down " + pct(i.bad.p) + " · avg " + mv(i.bad.move)));
+    box.appendChild(row);
+    box.appendChild(el("p", "an-note", "From " + Math.min(i.good.n || 0, i.bad.n || 0) + "+ past cases like this. Both doors are always shown. Not a prediction."));
+    return box;
+  }
+
+  /* a coloured kind tag: the word is always printed, colour is never the only signal */
+  function tag(kind) {
+    var k = KINDS[kind] || KINDS.other;
+    var t = el("span", "an-tag " + k.cls, k.label);
+    return t;
+  }
+  /* tappable chip for the strip under the chart. a = {key, kind, date, upcoming, title} */
+  function chip(a, onTap) {
+    var k = KINDS[a.kind] || KINDS.other;
+    var b = el("button", "an-chip " + k.cls + (a.upcoming ? " is-up" : ""));
+    b.type = "button";
+    b.dataset.key = a.key;
+    b.setAttribute("aria-pressed", "false");
+    b.appendChild(el("small", null, (a.upcoming ? "Upcoming" : "Past") + " · " + k.label));
+    b.appendChild(el("b", null, short(a.date) + " · " + a.title));
+    b.addEventListener("click", function () { onTap(a); });
+    return b;
+  }
+
+  window.Anchors = {
+    KINDS: KINDS, kindOf: kindOf, short: short, full: full, daysAway: daysAway, daysBetween: daysBetween, inWords: inWords,
+    todayCalgary: todayCalgary, thirdFridays: thirdFridays, timesNormal: timesNormal, newsName: newsName, powerName: powerName,
+    stateName: stateName, doorsText: doorsText, doorsBars: doorsBars, tag: tag, chip: chip, pct: pct, mv: mv, el: el
+  };
+}());

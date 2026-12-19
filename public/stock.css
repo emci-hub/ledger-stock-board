@@ -77,3 +77,19 @@
 .sk-desk{margin:28px 0 0;border:1px solid var(--bg-line,#101722);border-radius:12px;padding:0 14px;background:#0d1320}
 .sk-desk > summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
 @media (max-width:760px){.sk-cols{grid-template-columns:1fr}}
+
+/* Stock page, redesigned: price + verdict + dated chart + anchor strip (shared look in anchors.css) */
+.sk-head{display:flex;justify-content:space-between;align-items:flex-end;gap:8px 16px;flex-wrap:wrap}
+.sk-px{margin:0;color:var(--muted,#c5d0e0);font-size:.88rem}
+.sk-price{margin:0;font-size:clamp(1.9rem,6vw,2.4rem);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.sk-chg{font-size:1rem;margin-left:10px;font-weight:700}
+.sk-verdict{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:6px 0}
+.sk-bignum{font-size:2rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.sk-biglbl{color:var(--muted,#c5d0e0);font-size:.9rem}
+.sk-hint{text-transform:none;letter-spacing:0;font-weight:400;margin-left:8px}
+.sk-chart{padding:0;border:0;background:transparent}
+.sk-chart svg{display:block;max-width:100%;height:auto}
+.sk-chart g[data-key]:focus-visible circle.dot{stroke:#fff}
+.sk-sample{margin-left:8px;font-size:.7rem;padding:2px 8px;border:1px dashed #d6a84a;border-radius:6px;color:#d6a84a}
+.sk-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}
+@media (max-width:760px){.sk-cols{grid-template-columns:1fr}.sk-hint{display:block;margin:2px 0 0}}

@@ -38,6 +38,7 @@ try {
     if ($aiOff) { '== -Ai ignored: Anthropic API is off (zero-dollar rule, 2026-12-17); free steps only' | Tee-Object -FilePath $log -Append }
     Step "filing dates (SEC, free)" @($Python, "crowd-data\fetch_filings.py")
     Step "8-K text (SEC, free, cached)" @($Python, "crowd-data\driver_lab.py", "text")
+    Step "insider Form 4s (SEC, free, NVDA pilot)" @($Python, "crowd-data\fetch_insiders.py")
     Step "new 8-Ks list" @($Python, "crowd-data\driver_lab.py", "daily-list")
     if ($Ai) { Step "capped AI run" @($Python, "crowd-data\driver_lab.py", "daily-ai", "--reason", "daily run $day", "--confirm") }
     Step "reader feed" @($Python, "crowd-data\driver_lab.py", "reader-feed")

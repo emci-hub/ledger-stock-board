@@ -22,22 +22,29 @@
     return n;
   }
 
-  var T = null;
+  var T = null, DOC = null;
   var wide = window.matchMedia ? window.matchMedia("(min-width: 1100px)") : { matches: false };
   var state = { filter: "all", query: "", selected: null };
 
   var FILTERS = [
     ["all", "All"],
-    ["big", "Big move likely"],
+    ["big", "Above usual"],
     ["event", "Event soon"],
     ["quiet", "Quiet"]
   ];
 
   function bigOf(c) { return c.big_move && c.big_move.p_big != null ? c.big_move.p_big : null; }
   function aboveUsual(c) { var b = c.big_move; return !!(b && b.p_big != null && b.base_rate != null && b.p_big > b.base_rate); }
+  /* This stock's OWN dated, upcoming events only. A pillar's headline linked onto this name (kind "linked") is news, not a date. */
   function nextEvent(c) {
-    var ev = (c.events || []).slice().sort(function (a, b) { return String(a.lands) < String(b.lands) ? -1 : 1; });
+    var today = window.Anchors.todayCalgary();
+    var ev = (c.events || []).filter(function (e) { return e.kind !== "linked" && String(e.lands) >= today; })
+      .sort(function (a, b) { return String(a.lands) < String(b.lands) ? -1 : 1; });
     return ev.length ? ev[0] : null;
+  }
+  function newsOf(c) {
+    var all = (c.news || []).concat((c.events || []).filter(function (e) { return e.kind === "linked"; }));
+    return all.length ? all[0] : null;
   }
   function daysAway(iso) {
     if (!/^\d{4}-\d{2}-\d{2}/.test(String(iso))) return null;
@@ -66,7 +73,6 @@
     sum.appendChild(el("span", "wx-chip" + cls(gp.SPY), "S&P 500 " + sgn(gp.SPY)));
     sum.appendChild(el("span", "wx-chip wx-opt" + cls(gp.QQQ), "Nasdaq " + sgn(gp.QQQ)));
     sum.appendChild(el("span", "wx-chip wx-opt" + cls(gp.SMH), "Chips " + sgn(gp.SMH)));
-    sum.appendChild(el("span", "wx-chip", "Fear gauge " + (w.vix_prior_close == null ? "n/a" : String(w.vix_prior_close))));
     sum.appendChild(el("span", "wx-chip wx-opt", pct(w.breadth_above20_prior_close, 0) + " of AI stocks trending up"));
     sum.appendChild(el("span", "wx-more", "Details"));
     det.appendChild(sum);
@@ -83,7 +89,6 @@
     tile("S&P 500 at the open (SPY)", sgn(gp.SPY), "open to close " + sgn(oc.SPY));
     tile("Nasdaq-100 at the open (QQQ)", sgn(gp.QQQ), "open to close " + sgn(oc.QQQ));
     tile("Chip stocks at the open (SMH)", sgn(gp.SMH), "open to close " + sgn(oc.SMH));
-    tile("Fear gauge (VIX), prior close", w.vix_prior_close == null ? "n/a" : String(w.vix_prior_close), "1-day change " + sgn(w.vix_chg1_prior));
     tile("AI stocks above their 20-day average", pct(w.breadth_above20_prior_close, 0), "at the prior close, of " + w.names_in_breadth + " stocks");
     tile("AI stocks that opened higher", pct(w.breadth_gap_up, 0), "at the open of " + w.session);
     body.appendChild(g);
@@ -96,18 +101,47 @@
       st.setAttribute("role", "status");
       box.appendChild(st);
     }
+    box.appendChild(fearGauge(w));
     box.appendChild(det);
   }
 
+  /* Tappable fear gauge: the VIX number, a four-band bar with a marker, and the band word. Tap opens the bands. */
+  function fearGauge(w) {
+    var v = w.vix_prior_close;
+    var wrap = el("div", "tdy-fear");
+    if (v == null) return wrap;
+    var fb = window.Anchors.fearBand(v);
+    var btn = el("button", "tdy-fearbtn"); btn.type = "button"; btn.setAttribute("aria-expanded", "false");
+    var lab = window.Anchors.term("vix"); btn.appendChild(lab);
+    btn.appendChild(el("b", "tdy-fearnum", v.toFixed(1)));
+    var bar = el("span", "tdy-fearbar"); bar.setAttribute("aria-hidden", "true");
+    window.Anchors.FEAR.forEach(function (b) { var seg = el("i"); seg.style.background = b[2]; bar.appendChild(seg); });
+    var mk = el("u"); mk.style.left = Math.max(2, Math.min(98, (v - 10) / 30 * 100)) + "%"; bar.appendChild(mk);
+    btn.appendChild(bar);
+    btn.appendChild(el("span", "tdy-fearword", fb.word));
+    var more = el("p", "tdy-fearmore"); more.hidden = true;
+    more.textContent = "Prior close" + (w.vix_chg1_prior != null ? ", " + sgn(w.vix_chg1_prior) + " on the day" : "") + ". Under 15 calm · 15 to 25 normal · 25 to 30 elevated · 30+ high.";
+    btn.addEventListener("click", function () { more.hidden = !more.hidden; btn.setAttribute("aria-expanded", String(!more.hidden)); });
+    wrap.appendChild(btn); wrap.appendChild(more);
+    return wrap;
+  }
+
+  /* "How accurate are we?": a fill bar toward the sample size needed before any score is stated. Honest while empty. */
   function record(r) {
     var box = $("record");
     box.textContent = "";
     if (!r) return;
     var det = el("details", "tdy-recd");
-    det.appendChild(el("summary", null, "How have our guesses done?"));
+    var sum = el("summary", null);
+    sum.appendChild(el("b", null, "How accurate are we? "));
+    var need = r.need || 30;
+    sum.appendChild(el("span", "an-pill " + (r.graded >= need ? "fresh" : "dir"), "graded " + r.graded + " of " + need));
+    det.appendChild(sum);
+    var bar = el("div", "tdy-meter"); bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Graded " + r.graded + " of " + need + " needed");
+    var f = el("span", "tdy-fill"); f.style.width = Math.max(2, Math.min(100, r.graded / need * 100)) + "%"; bar.appendChild(f); det.appendChild(bar);
     det.appendChild(el("p", "tdy-line", r.top_fifth_big_share != null
       ? "When we flagged a day as one of the most likely big days (top fifth of guesses), " + pct(r.top_fifth_big_share, 0) + " really were big (" + r.n_top + " days). On the other days, " + pct(r.others_big_share, 0) + " were (" + r.n_others + " days). Only guesses made before the opening bell count."
-      : (r.note || "No record yet.")));
+      : (r.note || "No record yet.") + (r.pending ? " " + r.pending + " guesses are waiting to be graded." : "")));
     box.appendChild(det);
   }
 
@@ -136,6 +170,21 @@
     return c.price ? c.price.close + " · close of " + c.price.date : "no price file";
   }
 
+  /* Never a move alone: today's change next to the chip-stock fund (SMH), so -0.6% on a +1.2% day reads as lagging. */
+  function dayVsBench(c, ch) {
+    if (!ch || !ch.close || ch.close.length < 2) return null;
+    var n = ch.close.length, a = ch.close[n - 2], b = ch.close[n - 1];
+    if (a == null || b == null) return null;
+    var mv = (b / a - 1) * 100, row = el("p", "tdy-daymove");
+    row.appendChild(el("b", mv >= 0 ? "up" : "dn", (mv >= 0 ? "▲ " : "▼ ") + Math.abs(mv).toFixed(1) + "%"));
+    var sm = T && T.bench && T.bench.smh;
+    if (sm && sm.close && sm.close.length > 1 && sm.dates[sm.dates.length - 1] === ch.dates[n - 1]) {
+      var m2 = (sm.close[sm.close.length - 1] / sm.close[sm.close.length - 2] - 1) * 100;
+      row.appendChild(document.createTextNode(" last session · chips (SMH) " + (m2 >= 0 ? "▲ " : "▼ ") + Math.abs(m2).toFixed(1) + "%"));
+    } else row.appendChild(document.createTextNode(" last session"));
+    return row;
+  }
+
   /* ---------- the card: price, the big number, the 50/50 badge, the next date ---------- */
   function dirShort(c) { return String(c.direction || "50/50").split(",")[0]; }
   function nextSoon(c) { var ne = nextEvent(c); var n = ne ? daysAway(ne.lands) : null; return n != null && n >= 0 && n <= 5; }
@@ -154,21 +203,22 @@
     d.appendChild(h);
     var b = c.big_move;
     if (b && b.p_big != null) {
-      var hot = aboveUsual(c);
+      var ri = window.Anchors.ratioInfo(b);
       var big = el("div", "tdy-bigrow");
-      big.appendChild(el("span", "tdy-bignum", pct(b.p_big, 0)));
-      big.appendChild(el("span", "tdy-biglbl", "chance of a big move (usual " + pct(b.base_rate, 0) + ")"));
+      var bn = el("span", "tdy-bignum"); window.Anchors.countUp(bn, b.p_big * 100, function (v) { return Math.round(v) + "%"; }); big.appendChild(bn);
+      big.appendChild(el("span", "an-pill " + (ri ? ri.cls : "dir"), ri ? ri.text : "usual n/a"));
       d.appendChild(big);
       d.appendChild(meter(b));
+      var ch = DOC && DOC.charts && DOC.charts[c.ticker];
       var pr = el("div", "tdy-pillrow");
-      pr.appendChild(el("span", "an-pill " + (hot ? "hot" : "quiet"), hot ? "Big move likely" : "Quiet stretch"));
-      pr.appendChild(el("span", "an-pill dir", "Direction: " + dirShort(c)));
+      pr.appendChild(el("span", "tdy-biglbl", "Swing chance, 5 sessions · usual " + pct(b.base_rate, 0)));
       d.appendChild(pr);
+      var dm = dayVsBench(c, ch);
+      if (dm) d.appendChild(dm);
+      var sp = ch && ch.close ? window.Anchors.sparkline(ch.close.slice(-30), 200, 34) : null;
+      if (sp) d.appendChild(sp);
     } else {
       d.appendChild(el("p", "tdy-line ev-thin", "No big-move guess stored for this stock yet."));
-      var pr2 = el("div", "tdy-pillrow");
-      pr2.appendChild(el("span", "an-pill dir", "Direction: " + dirShort(c)));
-      d.appendChild(pr2);
     }
     var ne = nextEvent(c);
     var badge = el("p", "tdy-next");
@@ -176,16 +226,20 @@
       var n = daysAway(ne.lands);
       var kind = window.Anchors ? window.Anchors.kindOf(ne.label) : "other";
       badge.className = "tdy-next " + (window.Anchors ? window.Anchors.KINDS[kind].cls : "");
-      badge.textContent = "Next: " + ne.label + " " + (n == null ? ne.lands : (n === 0 ? "today" : n === 1 ? "tomorrow" : "in " + n + " days"));
+      badge.textContent = window.Anchors.short(ne.lands) + " · " + ne.label + " · " + window.Anchors.inWords(n);
     } else {
-      badge.textContent = "Next: nothing dated";
+      badge.textContent = "No dated event";
       badge.classList.add("none");
     }
     d.appendChild(badge);
+    var nw = newsOf(c);
+    if (nw) { var nl = el("p", "tdy-news"); nl.appendChild(el("span", "tdy-newsk", "News")); nl.appendChild(document.createTextNode(" " + nw.label)); d.appendChild(nl); }
     var flags = el("p", "tdy-flags");
+    flags.appendChild(el("span", "an-pill dir", "Direction " + dirShort(c)));
     if (c.thin) flags.appendChild(el("span", "tdy-tag warn", "Too few past cases for a guess"));
-    if (b && b.stale) flags.appendChild(el("span", "tdy-tag warn", "Out of date: made before the last close"));
-    if (flags.childNodes.length) d.appendChild(flags);
+    var fs = window.Anchors.freshStamp(b);
+    if (fs) flags.appendChild(el("span", "an-pill " + fs.cls, fs.text));
+    d.appendChild(flags);
     var btn = el("button", "tdy-btn", "Why we say this");
     btn.type = "button";
     btn.addEventListener("click", function (e) { e.stopPropagation(); evidence(c); });
@@ -306,8 +360,8 @@
     if (!cards.length) { box.appendChild(el("p", "ev-thin", "No stock matches that filter.")); return; }
     if (state.filter !== "all") { box.appendChild(group(null, null, cards)); return; }
     var hot = cards.filter(matters), rest = cards.filter(function (c) { return !matters(c); });
-    if (hot.length) box.appendChild(group("Stocks that matter today", " a bigger move than usual is likely, or a key date is within 5 days", hot));
-    if (rest.length) box.appendChild(group(hot.length ? "The rest" : null, " quiet stretch, nothing dated soon", rest));
+    if (hot.length) box.appendChild(group("Stocks that matter today", "above-usual swing chance or a date within 5 days", hot));
+    if (rest.length) box.appendChild(group(hot.length ? "The rest" : null, null, rest));
   }
 
   function pills() {
@@ -326,13 +380,16 @@
     fetch("/api/events", { headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (r) { if (!r.ok) throw new Error("status " + r.status); return r.json(); })
       .then(function (doc) {
+        DOC = doc;
         T = doc.today;
         if (!T || T.error || !T.cards) { $("state-msg").textContent = "The Today board has not been pushed yet" + (T && T.error ? " (" + T.error + ")" : "") + "."; return; }
         $("state-msg").textContent = "";
-        $("asof").textContent = "Built " + T.made_at + " · Calgary time";
+        $("asof").textContent = "Updated " + T.made_at;
         if (window.Shell) window.Shell.setTickers(T.cards.map(function (c) { return c.ticker; }));
         weather(T.weather);
         record(T.record);
+        var busy = T.cards.filter(aboveUsual).length, vd = el("p", "tdy-verdict", busy + " of " + T.cards.length + " stocks above usual swing chance (next 5 sessions)");
+        $("asof").parentNode.insertBefore(vd, $("asof").nextSibling);
         $("bar").hidden = false;
         pills();
         $("sort").addEventListener("change", render);

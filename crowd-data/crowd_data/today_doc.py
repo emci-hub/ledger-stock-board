@@ -74,7 +74,7 @@ def record_block(root: Path, cfg: dict) -> dict:
     """Honest scoreboard: what the guesses did once graded. Counts only; no streaks, no badges that move on engagement."""
     f = Path(root) / cfg["league"]["out_dir"] / cfg["league"]["guesses"]["file"]
     if not f.exists():
-        return {"graded": 0, "note": "No guesses stored yet."}
+        return {"graded": 0, "need": int(settings(cfg)["record_min_n"]), "note": "No guesses stored yet."}
     g = pd.read_parquet(f)
     if len(g):
         g = g.copy()
@@ -82,9 +82,9 @@ def record_block(root: Path, cfg: dict) -> dict:
     gg = g[g["big"].notna() & g["before_bell"].astype(bool) & ~g["stale"].astype(bool)] if len(g) else g
     n = int(len(gg))
     if n < int(settings(cfg)["record_min_n"]):
-        return {"graded": n, "pending": int(g["big"].isna().sum()) if len(g) else 0, "note": f"Too few graded guesses to say anything (n={n}, need {settings(cfg)['record_min_n']})."}
+        return {"graded": n, "need": int(settings(cfg)["record_min_n"]), "pending": int(g["big"].isna().sum()) if len(g) else 0, "note": f"Too few graded guesses to say anything (n={n}, need {settings(cfg)['record_min_n']})."}
     top = gg["p_boost"] >= gg["p_boost"].quantile(0.8)
-    return {"graded": n, "top_fifth_big_share": _f(float(gg.loc[top, "big"].mean()), 3), "n_top": int(top.sum()), "others_big_share": _f(float(gg.loc[~top, "big"].mean()), 3), "n_others": int((~top).sum()),
+    return {"graded": n, "need": int(settings(cfg)["record_min_n"]), "top_fifth_big_share": _f(float(gg.loc[top, "big"].mean()), 3), "n_top": int(top.sum()), "others_big_share": _f(float(gg.loc[~top, "big"].mean()), 3), "n_others": int((~top).sum()),
             "note": "Share of graded days that were big, for the guesses in the top fifth vs the rest. Before-bell, non-stale guesses only."}
 
 
@@ -129,8 +129,12 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         big = None
         if g is not None:
             big = {"p_big": _f(g.get("p_boost"), 3), "base_rate": _f(g.get("p_base_rate"), 3), "feature_date": str(pd.Timestamp(g["feature_date"]).date()), "made_at": CAL.show(g["made_at"]),
-                   "stale": bool(pd.Timestamp(g["feature_date"]) < last_closed_now), "before_bell": bool(g.get("before_bell", False))}
-        evs = [{"lands": e.get("lands"), "label": e.get("label"), "source": e.get("source"), "kind": e.get("kind"), "merged": e.get("merged", 1)} for e in (structure.get(t, {}).get("events") or [])][:int(S["max_events"])]
+                   "stale": bool(pd.Timestamp(g["feature_date"]) < last_closed_now), "before_bell": bool(g.get("before_bell", False)),
+                   "thr": _f(g.get("thr"), 4)}   # the guess's own "big move" line (abnormal 5-session move); None on older guess files
+        allev = [{"lands": e.get("lands"), "label": e.get("label"), "source": e.get("source"), "kind": e.get("kind"), "merged": e.get("merged", 1)} for e in (structure.get(t, {}).get("events") or [])]
+        # emci 2026-12-19: a pillar's headline linked onto this name (kind "linked") is news, never this name's own dated event, so it can't show up as "Next:".
+        evs = [e for e in allev if e["kind"] != "linked"][:int(S["max_events"])]
+        news = [e for e in allev if e["kind"] == "linked"][:int(S["max_events"])]
         spk = []
         for e in near[(near["ticker"].str.upper() == t.upper()) | (near["ticker"].str.lower() == "macro")].itertuples():
             prior = int(((ev_all["speaker"] == e.speaker) & (ev_all["event_date"] < e.event_date)).sum())
@@ -138,8 +142,14 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
                         "style": style.get(e.speaker, ""), "prior_stance": e.prior_stance, "earlier_events": prior, "track": "too few cases" if prior < int(cfg["league"]["phase2"]["witness"]["min_cases"]) else "track record not wired", "source": e.source_url})
         links = [{"other": x.to_ticker if x.from_ticker == t else x.from_ticker, "relation": x.relation, "direction": "from" if x.from_ticker == t else "to", "status": x.status, "source": x.source_url, "retrieved": x.retrieved}
                  for x in rel.itertuples() if t in (x.from_ticker, x.to_ticker)]
-        cards.append({"ticker": t, "layer": r.layer, "thin": r.status == "thin", "price": px, "big_move": big, "direction": "50/50, no lean (no test has earned one)", "events": evs, "speakers": spk, "links": links})
+        cards.append({"ticker": t, "layer": r.layer, "thin": r.status == "thin", "price": px, "big_move": big, "direction": "50/50, no lean (no test has earned one)", "events": evs, "news": news, "speakers": spk, "links": links})
     ev = dict(S["evidence"])
-    return {"schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
+    from . import insiders as INS
+    ins = {t: INS.load(root, t) for t in names}
+    ins = {t: [{k: r[k] for k in ("date", "who", "title", "kind", "shares", "price", "value")} for r in rows] for t, rows in ins.items() if rows}   # Form 4 buys and sales, pilot names only
+    keep = int(S.get("history_sessions", 500))
+    bench = {k: {"dates": [str(x.date()) for x in bars[W[k]]["date"].tail(keep)], "close": [_f(x, 2) for x in bars[W[k]]["adj_close" if "adj_close" in bars[W[k]] else "close"].tail(keep)]} for k in ("spy", "smh") if W[k] in bars}
+    vix_hist = None if vix is None or not len(vix) else {"source": "FRED VIXCLS", "dates": [str(x.date()) for x in vix.index[-keep:]], "close": [_f(float(x), 2) for x in vix.iloc[-keep:]]}
+    return {"bench": bench, "vix_history": vix_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
             "weather": weather_block(bars, vix, names, cfg), "record": record_block(root, cfg), "cards": cards, "evidence": ev,
             "notes": [f"relationship rows left out: {w}" for w in rel_why] + [f"speaker events left out: {w}" for w in ev_why]}

@@ -100,6 +100,8 @@
       list.push({ key: "cal:" + d + ":" + i.label, kind: kind, date: d, upcoming: d >= today, title: i.label, cal: i });
     });
     ((ch && ch.events) || []).forEach(function (e) {
+      var twin = list.filter(function (a) { return a.kind === "earnings" && Math.abs(A.daysBetween(a.date, e.day0)) <= 2; })[0];
+      if (twin && /RESULTS|EARN/.test(String(e.category || e.pool || ""))) { twin.ev = e; return; }   // "Earnings report" + "Earnings beat" are one card
       list.push({ key: "f:" + e.day0 + ":" + e.category, kind: "filing", date: e.day0, upcoming: false, title: plainCat(e), ev: e, size: 5 + (e.grade == null ? 1 : e.grade) * 0.8 });
     });
     ((c && c.speakers) || []).forEach(function (s) {
@@ -109,7 +111,7 @@
       var last = ch.dates[ch.dates.length - 1], horizon = new Date(new Date(last + "T12:00:00Z").getTime() + 62 * 86400000).toISOString().slice(0, 10);
       A.thirdFridays(today > last ? today : last, horizon).slice(0, 2).forEach(function (d) {
         if (list.some(function (a) { return a.kind === "opex" && a.date === d; })) return;
-        list.push({ key: "opex:" + d, kind: "opex", date: d, upcoming: d >= today, title: "Options expiry (monthly)", rule: true });
+        list.push({ key: "opex:" + d, kind: "opex", date: d, upcoming: d >= today, title: "OPEX · options expiry day", rule: true });
       });
     }
     list.forEach(function (a) { a.upcoming = a.date >= today; });
@@ -129,26 +131,27 @@
     if (a.kind === "earnings") {
       if (!a.upcoming) {
         var sp = a.src && a.src.surprise_pct;
-        out.push("Company reported." + (sp == null ? "" : " Result was " + Math.abs(sp) + "% " + (sp >= 0 ? "above" : "below") + " what was expected."));
-        if (mv != null) out.push("The stock moved " + signed(mv) + " that day.");
+        if (!sp && a.ev && a.ev.x != null) out.push("Reaction " + Math.abs(a.ev.x).toFixed(1) + "× a normal day.");
+        out.push("Reported" + (sp == null ? "." : " · " + Math.abs(sp) + "% " + (sp >= 0 ? "above" : "below") + " forecast."));
+        if (mv != null) out.push("Stock " + signed(mv) + " that day.");
       } else {
         var am = avgEarningsMove(ch);
-        if (am) out.push("The last " + am.n + " reports in this chart moved the stock " + am.avg.toFixed(1) + "% on average.");
+        if (am) out.push("Last " + am.n + (am.n === 1 ? " report" : " reports") + ": average move " + am.avg.toFixed(1) + "%.");
       }
     } else if (a.kind === "macro") {
-      if (mv != null) out.push("The stock moved " + signed(mv) + " that day. Macro dates hit the whole market, not just this stock.");
-      else if (a.upcoming) out.push("Hits the whole market, not just this stock.");
+      if (mv != null) out.push("Stock " + signed(mv) + " that day · hits the whole market.");
+      else if (a.upcoming) out.push("Hits the whole market.");
     } else if (a.kind === "filing" && a.ev) {
-      out.push(A.newsName(a.ev.tier) + ". " + A.timesNormal(a.ev.x) + ".");
+      out.push(A.newsName(a.ev.tier) + (mv != null ? ". Stock " + signed(mv) + " that day" : "") + (a.ev.x != null ? " (" + Math.abs(a.ev.x).toFixed(1) + "× usual)." : "."));
       var cx = a.ev.context || {};
       if (cx.volume_x != null) out.push("Trading was " + cx.volume_x + "x busier than normal.");
     } else if (a.kind === "speaker" && a.spk) {
       out.push(a.spk.kind.replace(/_/g, " ") + ". Market-moving: " + A.powerName(a.spk.power) + " (our judgement, not measured). " + (a.spk.track === "too few cases" ? "Too few past cases to say how the stock reacts." : ""));
     } else if (a.kind === "opex") {
-      out.push("Monthly options expiry (third Friday). A calendar rule, not from a data feed. Lots of options settle this day, so trading can be busier.");
+      out.push("Options expiry day · third Friday · calendar rule.");
     }
     if (a.cal) {
-      out.push(A.stateName(a.cal.state) + ".");
+      if (a.cal.state) out.push(A.stateName(a.cal.state) + ".");
       out.push(A.doorsText(a.cal));
       if (a.cal.implied_pct != null) out.push("Options imply about ±" + a.cal.implied_pct.toFixed(1) + "%.");
     }
@@ -158,7 +161,7 @@
   var selected = null;
   function select(a, ch, scroll) {
     selected = a.key;
-    Array.prototype.forEach.call($("strip").querySelectorAll(".an-chip"), function (b) { b.setAttribute("aria-pressed", b.dataset.key === a.key ? "true" : "false"); });
+    Array.prototype.forEach.call(document.querySelectorAll("#strip .an-chip, #nextup .ec-next"), function (b) { b.setAttribute("aria-pressed", b.dataset.key === a.key ? "true" : "false"); });
     var onChart = window.EventChart.highlight($("chart"), a.key);
     var box = $("chart-detail"); box.textContent = "";
     var top = A.el("div", "an-top");
@@ -189,7 +192,6 @@
       strip.appendChild(more);
     }
     shown.forEach(function (a) { strip.appendChild(put(a)); });
-    up.forEach(function (a) { strip.appendChild(put(a)); });
     if (!list.length) strip.appendChild(A.el("p", "ev-thin", "No dated events stored for this stock yet."));
   }
 
@@ -267,6 +269,71 @@
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
   }
 
+
+  /* ---------- NEXT UP countdowns, pinned first ---------- */
+  function nextUp(list, ch) {
+    var box = $("nextup"); box.textContent = "";
+    var up = list.filter(function (a) { return a.upcoming; }).slice(0, 6);
+    if (!up.length) { box.appendChild(A.el("p", "ev-thin", "Nothing dated ahead in our data.")); return; }
+    up.forEach(function (a) {
+      var b = A.el("button", "ec-next " + A.KINDS[a.kind].cls);
+      b.type = "button"; b.dataset.key = a.key; b.setAttribute("aria-pressed", "false");
+      b.appendChild(A.el("small", null, A.KINDS[a.kind].label));
+      b.appendChild(A.el("b", null, A.inWords(A.daysAway(a.date)).replace(/^in /, "")));
+      b.appendChild(A.el("em", null, A.short(a.date) + (a.cal && a.cal.implied_pct != null ? " · ±" + a.cal.implied_pct.toFixed(1) + "%" : "")));
+      b.addEventListener("click", function () { select(a, ch); });
+      box.appendChild(b);
+    });
+  }
+  /* 52-week range bar (from the closes in this chart; only when the chart holds a full year) */
+  function rangeBar(ch, c) {
+    var box = $("ev-range"); box.textContent = "";
+    if (!ch || !ch.close || ch.close.length < 200) return;
+    var win = ch.close.slice(-252).filter(function (x) { return x != null; }), lo = Math.min.apply(0, win), hi = Math.max.apply(0, win), last = ch.close[ch.close.length - 1];
+    if (!(hi > lo)) return;
+    box.appendChild(A.el("span", null, "$" + lo.toFixed(0)));
+    var rb = A.el("div", "ec-rb"), mk = A.el("i"); mk.style.left = ((last - lo) / (hi - lo) * 100) + "%"; rb.appendChild(mk); box.appendChild(rb);
+    box.appendChild(A.el("span", null, "$" + hi.toFixed(0)));
+    box.appendChild(A.el("span", "ec-rl", "52-week"));
+  }
+  /* last four earnings moves: close before the report to close after it */
+  function earnStrip(list, ch) {
+    var box = $("earnstrip"); box.textContent = ""; box.hidden = true;
+    var em = list.filter(function (a) { return a.kind === "earnings" && !a.upcoming; }).slice(-4), cells = [];
+    em.forEach(function (a) {
+      var i = -1; for (var j = 0; j < ch.dates.length; j++) if (ch.dates[j] >= a.date) { i = j; break; }
+      if (i < 1 || i + 1 >= ch.close.length || ch.close[i - 1] == null || ch.close[i + 1] == null) return;
+      cells.push({ d: a.date, m: (ch.close[i + 1] / ch.close[i - 1] - 1) * 100 });
+    });
+    if (!cells.length) return;
+    box.hidden = false;
+    box.appendChild(A.el("h2", "an-h", cells.length === 1 ? "Last earnings move" : "Last " + cells.length + " earnings moves"));
+    var row = A.el("div", "ec-eq");
+    cells.forEach(function (x) { var d = A.el("div", x.m >= 0 ? "up" : "dn", (x.m >= 0 ? "▲ " : "▼ ") + signed(x.m)); d.appendChild(A.el("small", null, A.short(x.d))); row.appendChild(d); });
+    box.appendChild(row);
+    box.appendChild(A.el("p", "an-note", "Close the day before the report to the close the day after."));
+  }
+  /* Did past swing bands hold? Learned on the first 70% of history, scored on the last 30% */
+  function coneCard(cone, b) {
+    var box = $("conecheck"); box.textContent = ""; box.hidden = false;
+    box.appendChild(A.el("h2", "an-h", "Band scoreboard"));
+    if (!cone || !cone.enough) { box.appendChild(A.el("p", "ev-thin", "Too few past cases to score" + (cone ? " (" + cone.n + " of 30 windows)." : "."))); return; }
+    var row = A.el("div", "ec-score");
+    var big = A.el("span", "ec-scorenum"); A.countUp(big, cone.calCoverage * 100, function (v) { return Math.round(v) + "%"; }); row.appendChild(big);
+    var side = A.el("div", "ec-scoreside");
+    side.appendChild(A.el("b", null, "held · target " + Math.round(cone.target * 100) + "%"));
+    side.appendChild(A.el("small", null, "last " + cone.nTest + " five-session moves landed inside the band"));
+    row.appendChild(side);
+    box.appendChild(row);
+    var bar = A.el("div", "tdy-meter"); bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Band held " + Math.round(cone.calCoverage * 100) + " percent, target " + Math.round(cone.target * 100));
+    var f = A.el("span", "tdy-fill"); f.style.width = Math.round(cone.calCoverage * 100) + "%"; bar.appendChild(f);
+    var u = A.el("span", "tdy-base"); u.style.left = Math.round(cone.target * 100) + "%"; bar.appendChild(u); box.appendChild(bar);
+    var how = A.el("details", "sk-fold sk-mini"); how.appendChild(A.el("summary", null, "How this is scored"));
+    how.appendChild(A.el("p", "an-note", "Plain volatility band held " + Math.round(cone.rawCoverage * 100) + "%, so it is widened ×" + cone.k.toFixed(2) + ". Widening is learned on older windows and scored on the newer ones. Windows overlap: about " + cone.indep + " independent ones in " + cone.n + ". A rough check, not proof."));
+    if (cone.bigShare != null && b && b.base_rate != null) how.appendChild(A.el("p", "an-note", "Raw moves past the big-move line: " + Math.round(cone.bigShare * 100) + "% of windows (usual " + Math.round(b.base_rate * 100) + "%; raw, not market-relative)."));
+    box.appendChild(how);
+  }
+
   function stockView(t) {
     var cards = (doc.today && doc.today.cards) || [];
     var c = cards.filter(function (x) { return x.ticker === t; })[0] || null;
@@ -287,13 +354,13 @@
     var big = $("ev-big"); big.textContent = "";
     var b = c && c.big_move;
     if (b && b.p_big != null) {
-      var hot = b.base_rate != null && b.p_big > b.base_rate;
+      var ri = A.ratioInfo(b);
       var row = A.el("div", "sk-verdict");
       var lhs = A.el("div");
-      lhs.appendChild(A.el("span", "sk-bignum", pct(b.p_big)));
-      lhs.appendChild(A.el("span", "sk-biglbl", " chance of a big move over the next 5 trading days (usual " + pct(b.base_rate) + ")"));
+      var bnum = A.el("span", "sk-bignum"); A.countUp(bnum, b.p_big * 100, function (v) { return Math.round(v) + "%"; }); lhs.appendChild(bnum);
+      lhs.appendChild(A.el("span", "sk-biglbl", " swing chance · 5 sessions · usual " + pct(b.base_rate)));
       row.appendChild(lhs);
-      row.appendChild(A.el("span", "an-pill " + (hot ? "hot" : "quiet"), hot ? "Big move likely" : "Quiet stretch"));
+      if (ri) row.appendChild(A.el("span", "an-pill " + ri.cls, ri.text));
       big.appendChild(row);
       var m = A.el("div", "tdy-meter");
       m.setAttribute("role", "img");
@@ -302,10 +369,12 @@
       if (b.base_rate != null) { var bs = A.el("span", "tdy-base"); bs.style.left = Math.max(0, Math.min(100, b.base_rate * 100)) + "%"; m.appendChild(bs); }
       big.appendChild(m);
       var foot = A.el("div", "sk-verdict");
-      foot.appendChild(A.el("span", "an-pill dir", "Direction: " + (c ? c.direction : "50/50")));
-      if (b.stale) foot.appendChild(A.el("span", "an-pill warn", "Out of date: made before the last close"));
+      foot.appendChild(A.el("span", "an-pill dir", "Direction: 50/50"));
+      var fs = A.freshStamp(b); if (fs) foot.appendChild(A.el("span", "an-pill " + fs.cls, fs.text));
       big.appendChild(foot);
-      big.appendChild(A.el("p", "an-note", "A \"big move\" means a bigger swing than usual, up or down. Guess made " + b.made_at + " from the close of " + b.feature_date + (b.before_bell ? " (before the bell)" : " (after the bell, so it is not scored)") + "."));
+      var info = A.el("details", "sk-fold sk-mini"); info.appendChild(A.el("summary", null, "About this guess"));
+      info.appendChild(A.el("p", "an-note", "A swing = a bigger move than usual, up or down. Made " + b.made_at + " on the " + b.feature_date + " close" + (b.before_bell ? ", before the bell." : ", after the bell (not scored).")));
+      big.appendChild(info);
     } else {
       big.appendChild(A.el("p", "tdy-line ev-thin", "No big-move guess stored for this stock yet."));
       big.appendChild(A.el("span", "an-pill dir", "Direction: " + (c ? c.direction : "50/50")));
@@ -314,10 +383,19 @@
     var chartBox = $("chart"); chartBox.textContent = "";
     var drew = false;
     if (ch && ch.close && window.EventChart) {
-      drew = window.EventChart.draw(chartBox, ch, { ticker: t, sessions: narrow ? 120 : 260, narrow: narrow, anchors: list, onAnchor: function (a) { select(a, ch); } });
+      var T0 = doc.today || {}, bn = {};
+      if (T0.bench && T0.bench.smh) bn.SMH = T0.bench.smh;
+      if (T0.bench && T0.bench.spy) bn.SPY = T0.bench.spy;
+      drew = window.EventChart.mount(chartBox, ch, { ticker: t, narrow: narrow, anchors: list, onAnchor: function (a) { select(a, ch); }, thr: b && b.thr != null ? b.thr : null, fear: T0.vix_history || null, bench: bn, insiders: (T0.insiders && T0.insiders[t]) || null });
     }
     if (!drew) chartBox.appendChild(A.el("p", "ev-thin", "No price chart is stored for " + t + "."));
     buildStrip(list, ch);
+    nextUp(list, ch);
+    rangeBar(ch, c);
+    earnStrip(list, ch);
+    coneCard(chartBox.__cone, b);
+    $("legend-btn").addEventListener("click", function () { var lg = $("legend"); lg.hidden = !lg.hidden; $("legend-btn").setAttribute("aria-expanded", String(!lg.hidden)); });
+    $("legend").textContent = "Line = close. Shapes = dated events (hollow = ahead). Band = 5-session swing from recent volatility, widened to match how often past bands held. Dashed lines = the guess's own big-move size. Launches and keynotes are context pins. Direction is 50/50.";
     var first = list.filter(function (a) { return a.upcoming && a.kind !== "opex"; })[0] || list.filter(function (a) { return a.upcoming; })[0] || list[list.length - 1];
     if (first) select(first, ch);
     else $("chart-detail").appendChild(A.el("p", "ev-thin", "Nothing dated to show."));

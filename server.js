@@ -123,7 +123,7 @@ const {
 } = require("./services/boardSectionService");
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const DAILY_AV_LIMIT = DATA_SOURCES.alpha_vantage.rateLimit.limit;
 /** Alpha Vantage is mostly reserved for NEWS_SENTIMENT (~1 call / search when news is stale). */
 const AV_CALLS_PER_SEARCH_NEWS = 1;

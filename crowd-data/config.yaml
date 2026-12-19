@@ -72,7 +72,7 @@ twelvedata:              # main stock-price source (fast: one request per ticker
   daily_budget: 300       # research slice of the 800/day plan, so the site keeps the rest (rev 18)
   daily_extra: []   # retired 2026-12-18: the live price list is the frozen AI-only universe + benchmarks + pillars (universe.live_prices); the 41 extra league names are no longer fetched daily (stored history stays)
   fresh_days: 4           # a saved raw download this recent is reused instead of downloaded again
-  update_after_days: 1    # library older than this many days -> fetch just the newest days (1 credit)
+  update_after_days: 0    # library older than this many days -> fetch just the newest days (1 credit). 0 so the 6 PM run picks up the same day's close (was 1: Friday's close was skipped, 2026-12-18)
   tail_overlap_days: 10   # ...starting this many days before the last stored day
   full_refresh_days: 7    # full 3-credit download at least this often (picks up dividends)
   split_check_move_pct: 30  # a new day moving more than this % triggers a full download (likely a split)
@@ -1148,7 +1148,7 @@ driver_lab:
       - {src: ORCL, dst: ANT, type: customer, status: unverified, note: "the brief's circular loop: NO source links Oracle to Anthropic; excluded from weights"}
   chart_view:                     # per-ticker price chart + extra inputs already in our store (emci 2026-12-11; frozen before results)
     enabled: false                # dial (flipped on with the first PC run)
-    show_days: 250                # sessions drawn per ticker
+    show_days: 500                # sessions drawn per ticker
     upcoming_days: 45             # anchors (earnings, macro dates) shown this far ahead
     volume_window: 20             # abnormal volume = today / trailing median of the prior 20 sessions
     volume_flag_x: 2.0
@@ -1803,6 +1803,7 @@ today:                             # Phase 3 Today board (display only): what th
   speaker_days_back: 3             # a speaker card shows on days with a sourced event this many calendar days back ...
   speaker_days_ahead: 7            # ... and this many ahead; otherwise it stays quiet
   max_events: 8
+  history_sessions: 500            # VIX and SPY/SMH series sent for the chart layers (about 2 years)
   evidence:                        # one entry per claim on the page: what was tested, the number, the verdict, where it is written down
     big_move: {claim: "Big move / quiet day likelihood", test: "size model arm E vs base rate and plain volatility", result: "beats base rate (+0.087 Brier skill, 36 names, blind 2025-26); does not beat plain volatility (+0.077) on the 36-name run", verdict: "context", doc: "docs/plans/blind/BLIND-RESULTS.md and PHASE2-RESULTS.md"}
     direction: {claim: "Direction 50/50", test: "direction head, blind walk-forward", result: "AUC 0.498; witness agree/fight buckets could not reach n >= 30", verdict: "no lean earned", doc: "docs/plans/blind/BLIND-RESULTS.md"}
@@ -1810,3 +1811,8 @@ today:                             # Phase 3 Today board (display only): what th
     witness: {claim: "Speaker card", test: "SP vs S (two trials, 18 then 34 scheduled events, no stance)", result: "gain -0.0004, lower bound -0.0009", verdict: "does not earn a place; shown as context where events exist", doc: "docs/plans/blind/PHASE2-RESULTS.md"}
     lean: {claim: "Calendar flags", test: "L vs E and L vs C, 2025", result: "-0.0156 and -0.0072", verdict: "not adopted", doc: "docs/plans/blind/PHASE2-RESULTS.md"}
     links: {claim: "Linked names", test: "none (documented facts only)", result: "spillover % parked: 0 edges survive SMH removal", verdict: "sourced facts shown, no percentages", doc: "calendars/relationships.csv"}
+
+insiders:                          # SEC Form 4 open-market buys / sales, free (emci yes 2026-12-19: NVDA pilot first, show the result before more names)
+  tickers: [NVDA]
+  days_back: 400
+  max_filings: 300                 # per ticker per run; raw XML is cached, so a rerun reads only new filings

@@ -46,8 +46,11 @@ def test_fetch_writes_raw_prices_and_skips_fresh(tmp_path):
     df = pd.read_parquet(tmp_path / "store" / "stocks" / "AAA.parquet")
     assert set(df["source"]) == {"twelvedata"} and df["close"].iloc[-1] == 14
     assert pd.isna(df["volume"].iloc[0])                                                # blank stays null
-    td.run(CFG, tmp_path, series, only=["AAA", "BBB"], **kw)
-    assert len(calls) == 2 * len(td.KINDS)                                                            # up to date: skipped
+    last = pd.read_parquet(tmp_path / "store" / "stocks" / "AAA.parquet")["date"].max().date()
+    td.run(CFG, tmp_path, series, only=["AAA", "BBB"], log=lambda *_: None, today=last)
+    assert len(calls) == 2 * len(td.KINDS)                                                            # same-day close already stored: skipped
+    td.run(CFG, tmp_path, series, only=["AAA"], log=lambda *_: None, today=date(2024, 6, 8))
+    assert len(calls) > 2 * len(td.KINDS)                                                             # update_after_days 0: a day-old library is topped up (the Dec 18 close was skipped at 1)
 
 
 def test_error_body_fails_that_ticker_only(tmp_path):

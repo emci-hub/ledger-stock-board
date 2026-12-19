@@ -93,3 +93,35 @@
 .sk-sample{margin-left:8px;font-size:.7rem;padding:2px 8px;border:1px dashed #d6a84a;border-radius:6px;color:#d6a84a}
 .sk-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}
 @media (max-width:760px){.sk-cols{grid-template-columns:1fr}.sk-hint{display:block;margin:2px 0 0}}
+
+/* step 2: interactive chart, next-up chips, range bar, accuracy cards */
+.ec-pills,.ec-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.ec-pill{min-height:44px;min-width:44px;padding:0 11px;border-radius:999px;border:1px solid var(--bg-line,#26304f);background:transparent;color:var(--muted,#c5d0e0);font:inherit;font-weight:700;cursor:pointer}
+.ec-pill[aria-pressed="true"]{background:#e9eefb;color:#0b1020;border-color:#e9eefb}
+.ec-layer{border-style:dashed}.ec-layer[aria-pressed="true"]{background:#243056;color:#fff;border-style:solid;border-color:#6aa7ff}
+.ec-readout{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-height:30px;font-variant-numeric:tabular-nums}
+.ec-ro-p{font-size:1.15rem}.ec-ro-d,.ec-ro-t{color:var(--muted,#c5d0e0);font-size:.85rem}.ec-ro-c.up{color:#5fbf8f}.ec-ro-c.dn{color:#e0645c}
+.ec-ro-e{font-size:.8rem;padding:2px 10px;border-radius:999px;border:1px solid #6aa7ff}
+.ec-wrap svg{display:block;max-width:100%}
+.ec-hint{font-size:.78rem;color:var(--muted-dim,#8a96b0);margin:4px 0}
+.ec-nextup{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+.ec-next{flex:0 0 auto;min-width:116px;min-height:64px;text-align:left;padding:8px 12px;border-radius:12px;border:1px solid var(--bg-line,#26304f);border-left:4px solid var(--kc,#8a96b0);background:#101830;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column}
+.ec-next small{font-size:.7rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--kc,#8a96b0)}
+.ec-next b{font-size:1.25rem}.ec-next em{font-style:normal;font-size:.78rem;color:var(--muted,#c5d0e0)}
+.ec-next[aria-pressed="true"]{border-color:#fff}
+.ec-range{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--muted,#c5d0e0);margin:4px 0}
+.ec-rb{position:relative;flex:0 1 140px;min-width:80px;height:6px;border-radius:3px;background:#26304f}.ec-rb i{position:absolute;top:-4px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#fff;border:2px solid #0b1020}
+.ec-eq{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px}
+.ec-eq div{border-radius:10px;padding:8px;text-align:center;font-weight:800}.ec-eq div.up{background:#12301f;color:#5fbf8f}.ec-eq div.dn{background:#331818;color:#e0645c}.ec-eq small{display:block;font-weight:400;color:var(--muted,#c5d0e0)}
+.sk-i{width:28px;height:28px;border-radius:50%;border:1px solid var(--bg-line,#26304f);background:transparent;color:inherit;font:inherit;cursor:pointer;margin-left:6px}
+.sk-mini summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--muted-dim,#8a96b0);font-size:.85rem}
+@media (max-width:640px){.ec-nextup{margin-right:-4px}}
+
+/* sticky price + verdict so context never scrolls away; visible focus on chart markers and chips */
+.sk-head{position:sticky;top:calc(var(--shell-bar-h,52px) + env(safe-area-inset-top));z-index:20;background:#0b1020;padding:6px 0}
+.ec-wrap g[role="button"]:focus-visible .dot{stroke:#fff;stroke-width:4}
+.ec-wrap g[role="button"]:focus{outline:none}
+
+.ec-score{display:flex;align-items:center;gap:14px;margin:4px 0 8px}
+.ec-scorenum{flex:none;white-space:nowrap;font-size:2.4rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.ec-scoreside{display:flex;flex-direction:column}.ec-scoreside small{color:var(--muted,#c5d0e0);font-size:.8rem}

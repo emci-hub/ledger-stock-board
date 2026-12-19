@@ -5,7 +5,7 @@
 param([string]$Python = "python", [ValidateSet("read", "grade")][string]$Mode = "read")
 $ErrorActionPreference = "Continue"
 Set-Location (Split-Path -Parent $PSScriptRoot)
-foreach ($name in @("CROWD_DATA_ROOT", "FINNHUB_API_KEY", "SEC_USER_AGENT", "TWELVE_DATA_API_KEY", "FMP_API_KEY")) {
+foreach ($name in @("CROWD_DATA_ROOT", "CROWD_SIGNAL_SYNC_TOKEN", "FINNHUB_API_KEY", "SEC_USER_AGENT", "TWELVE_DATA_API_KEY", "FMP_API_KEY")) {
     if (-not [Environment]::GetEnvironmentVariable($name, "Process")) {
         $v = [Environment]::GetEnvironmentVariable($name, "User")
         if ($v) { [Environment]::SetEnvironmentVariable($name, $v, "Process") }
@@ -27,10 +27,15 @@ if ($Mode -eq "read") {
     Push-Location $tableRepo
     & $Python crowd-data\driver_lab.py event-objects 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
     Pop-Location
+    Step "weather-fetch"   # VIX history (FRED, free), so the Stock chart has its Market Fear layer
     Step "prop"
     Step "guess-record"
     Step "morning"
+    "--- $(Get-Date -Format s) push Today/Stock snapshot (fresh guesses)" | Out-File -FilePath $log -Append -Encoding utf8
+    & $Python crowd-data\push_events.py 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
 } else {
     Step "grade"
     Step "guess-grade"
+    "--- $(Get-Date -Format s) push Today/Stock snapshot (after the close and grading)" | Out-File -FilePath $log -Append -Encoding utf8
+    & $Python crowd-data\push_events.py 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
 }

@@ -12,12 +12,28 @@ vm.runInNewContext(read("anchors.js"), { window: win, document: {}, Intl, Date }
 const A = win.Anchors;
 
 test("the five date types plus a neutral one", () => {
-  assert.deepEqual(Object.keys(A.KINDS), ["earnings", "macro", "opex", "speaker", "filing", "other"]);
+  assert.deepEqual(Object.keys(A.KINDS), ["earnings", "macro", "opex", "speaker", "filing", "policy", "other"]);
   assert.equal(A.kindOf("Earnings report"), "earnings");
   assert.equal(A.kindOf("Fed rate decision"), "macro");
   assert.equal(A.kindOf("Monthly options expiry"), "opex");
   assert.equal(A.kindOf("Keynote talk"), "speaker");
   assert.equal(A.kindOf("8-K filing"), "filing");
+  assert.equal(A.kindOf("SEC response due"), "policy");
+  assert.equal(A.kindOf("Warren chairs Banking Committee"), "policy");
+});
+
+test("big-move chance is shown as a multiple of usual, never as a bare 'big move likely'", () => {
+  assert.equal(A.ratioInfo({ p_big: 0.555, base_rate: 0.25 }).text, "2.2× usual");
+  assert.equal(A.ratioInfo({ p_big: 0.555, base_rate: 0.25 }).word, "Above usual");
+  assert.equal(A.ratioInfo({ p_big: 0.301, base_rate: 0.25 }).word, "Near usual");
+  assert.equal(A.ratioInfo({ p_big: 0.1, base_rate: 0.25 }).word, "Below usual");
+  assert.equal(A.ratioInfo({ p_big: null, base_rate: 0.25 }), null);
+});
+
+test("a stale guess says so and a fresh one says so", () => {
+  assert.equal(A.freshStamp({ stale: true, feature_date: "2026-12-11" }).cls, "stale");
+  assert.equal(A.freshStamp({ stale: false, feature_date: "2026-12-17" }).cls, "fresh");
+  assert.equal(A.freshStamp(null), null);
 });
 
 test("OPEX is the third Friday of the month, a calendar rule", () => {
@@ -46,4 +62,20 @@ test("the chart has a date axis and tappable markers (not hover-only)", () => {
   assert.match(js, /role: "button"/);
   assert.match(read("anchors.css"), /min-height:52px/);
   assert.match(read("anchors.css"), /prefers-reduced-motion:reduce/);
+});
+
+test("count-up lands on the final number at once under reduced motion, and a sparkline needs 5 closes", () => {
+  const node = { textContent: "" };
+  const w2 = {}; vm.runInNewContext(read("anchors.js"), { window: w2, document: {}, Intl, Date, requestAnimationFrame: () => { throw new Error("must not animate"); } });
+  w2.matchMedia = () => ({ matches: true }); w2.Anchors.countUp(node, 42.4, (v) => Math.round(v) + "%");
+  assert.equal(node.textContent, "42%");
+  assert.equal(win.Anchors.sparkline([1, 2, 3], 200, 34), null);
+  for (const f of ["today.js", "stock-page.js"]) assert.match(read(f), /countUp/);
+});
+
+test("each date type has its own marker shape on the chart and its own tag shape", () => {
+  const js = read("event-chart.js"), css = read("anchors.css");
+  for (const k of ["macro", "opex", "speaker", "policy", "filing"]) assert.match(js, new RegExp('kind === "' + k + '"'));
+  for (const c of ["k-macro", "k-opex", "k-spk", "k-file", "k-policy"]) assert.match(css, new RegExp("\\.an-tag\\." + c + "::before"));
+  assert.match(js, /Data as of:/);
 });

@@ -71,3 +71,13 @@ test("price ticks are round and inside the range", () => {
 test("dates older than the view are not drawn on its first day", () => {
   assert.match(read("event-chart.js"), /a\.date < ch\.dates\[a0\]\) return/);
 });
+
+test("the projection fan carries dollar labels, future date ticks and a readout you can scrub into", () => {
+  const js = read("event-chart.js");
+  assert.match(js, /dollar labels at the fan's right edge/);
+  assert.match(js, /function futDate\(q\)/);
+  assert.match(js, /the next 5 sessions get date ticks too/);
+  assert.match(js, /if \(i >= N\) \{/);                      // readout for a future session: band only, no price
+  assert.match(js, /N - 1 \+ \(SIG \? HORIZON : 0\)/);       // scrubbing may reach the last session of the fan
+  assert.match(js, /direction 50\/50/);
+});

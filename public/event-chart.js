@@ -41,6 +41,7 @@
     for (; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
     return out;
   }
+  function pctRank(arr, v) { var n = 0, m = 0; arr.forEach(function (x) { if (x != null) { m++; if (x < v) n++; } }); return m ? Math.round(n / m * 100) : 0; }
   function usd(v) { return "$" + (v >= 100 ? v.toFixed(0) : v.toFixed(2)); }
   function sgn(x, d) { return (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d == null ? 1 : d) + "%"; }
 
@@ -74,6 +75,59 @@
     return { enough: true, n: n, nTest: test.length, indep: Math.round(n / HORIZON), k: k, kIn: kIn, rawCoverage: raw / test.length, calCoverage: cal / test.length, bigShare: big, target: TARGET };
   }
 
+  /* ---------- better band: three volatility estimates, an earnings-week stretch, picked on held-out history (pure, tested) ---------- */
+  var LAMBDA = 0.94, ALPHA = 0.32, SWITCH_GAIN = 0.02;                   // EWMA decay (RiskMetrics daily); the 68% band misses 32% of the time; a new method must beat the plain band by 2% before it is used
+  function logRets(close) { var r = [], j; for (j = 1; j < close.length; j++) r.push(close[j] > 0 && close[j - 1] > 0 ? Math.log(close[j] / close[j - 1]) : 0); return r; }
+  function ewmaSeries(r) {                                               // sig2[t] = the EWMA variance known after return t (index into r), seeded with the first 30 returns
+    var out = [], v = 0, j;
+    for (j = 0; j < 30 && j < r.length; j++) v += r[j] * r[j]; v = v / Math.max(1, Math.min(30, r.length));
+    for (j = 0; j < r.length; j++) { v = LAMBDA * v + (1 - LAMBDA) * r[j] * r[j]; out.push(v); }
+    return out;
+  }
+  function median(a) { var b = a.slice().sort(function (x, y) { return x - y; }); return b.length ? b[Math.floor(b.length / 2)] : null; }
+  function quant(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]; }
+  function intervalScore(m, a) { return 2 * a + (2 / ALPHA) * Math.max(0, Math.abs(m) - a); }   // Gneiting-Raftery interval score of a symmetric band +/-a: width plus a penalty for every miss, lower is better
+  /* bandEval(close, dates, earnDates): earnDates = past earnings anchor dates (ISO). Returns the chosen method and its calibration, or {enough:false}. */
+  function bandEval(close, dates, earnDates) {
+    var N = close.length, r = logRets(close), ew = ewmaSeries(r), t, rows = [];
+    var isEarn = {}; (earnDates || []).forEach(function (d) { isEarn[d] = 1; });
+    for (t = VOLWIN; t + HORIZON < N; t++) {
+      if (close.slice(t - VOLWIN, t + HORIZON + 1).some(function (x) { return x == null || !(x > 0); })) continue;
+      var flat = sigmaAt(close, t), ewv = Math.sqrt(ew[t - 1]), m = Math.log(close[t + HORIZON] / close[t]), ev = false, ed = null, q;
+      for (q = 1; q <= HORIZON; q++) if (isEarn[dates[t + q]]) { ev = true; ed = dates[t + q]; }
+      if (!(flat > 0) || !(ewv > 0)) continue;
+      rows.push({ m: m, ev: ev, ed: ed, s: { flat60: flat, ewma: ewv, blend: (flat + ewv) / 2 } });
+    }
+    var n = rows.length; if (n < 100) return { enough: false, n: n };
+    var c1 = Math.floor(n * 0.5), c2 = Math.floor(n * 0.7), names = ["flat60", "ewma", "blend"], out = { enough: true, n: n, nTest: n - c2, indep: Math.round(n / HORIZON), cmp: {} };
+    /* earnings-week stretch: how much bigger the typical move runs in a window with earnings, learned on the first 70% (train + choose), only if >= 8 such windows */
+    function stretch(upto, nm) {
+      var e = [], q2 = [], seen = {}, nd = 0; rows.slice(0, upto).forEach(function (x) { var z = Math.abs(x.m) / (x.s[nm] * Math.sqrt(HORIZON)); (x.ev ? e : q2).push(z); if (x.ed && !seen[x.ed]) { seen[x.ed] = 1; nd++; } });
+      if (nd < 8 || q2.length < 20) return { mult: 1, nEv: nd };      /* needs 8 different past earnings dates, not 8 overlapping windows */
+      return { mult: Math.min(2.5, Math.max(1, median(e) / median(q2))), nEv: nd };
+    }
+    function fit(nm, upto) {                                             // k at 68% and 50%, from windows [0, upto), with the earnings stretch removed from event windows
+      var st = stretch(upto, nm), z = rows.slice(0, upto).map(function (x) { return Math.abs(x.m) / (x.s[nm] * Math.sqrt(HORIZON) * (x.ev ? st.mult : 1)); }).sort(function (a, b) { return a - b; });
+      return { k: Math.max(1, quant(z, TARGET)), kIn: Math.max(0.3, quant(z, 0.5)), mult: st.mult, nEv: st.nEv };
+    }
+    function score(nm, f, from, to) {
+      var tot = 0, hit = 0, i, c = 0;
+      for (i = from; i < to; i++) { var x = rows[i], a = f.k * x.s[nm] * Math.sqrt(HORIZON) * (x.ev ? f.mult : 1); tot += intervalScore(x.m, a); if (Math.abs(x.m) <= a) hit++; c++; }
+      return { is: tot / c, cover: hit / c };
+    }
+    var valid = {}; names.forEach(function (nm) { var f = fit(nm, c1); valid[nm] = score(nm, f, c1, c2); });
+    var best = "flat60";
+    names.forEach(function (nm) { if (nm !== "flat60" && valid[nm].is < valid[best].is * (best === "flat60" ? 1 - SWITCH_GAIN : 1)) best = nm; });
+    names.forEach(function (nm) { var f = fit(nm, c2), sc = score(nm, f, c2, n); out.cmp[nm] = { is: sc.is, cover: sc.cover, k: f.k }; });
+    var fb = fit(best, c2); out.method = best; out.k = fb.k; out.kIn = fb.kIn; out.mult = fb.mult; out.nEv = fb.nEv;
+    out.test = out.cmp[best]; out.base = out.cmp.flat60; out.gain = 1 - out.test.is / out.base.is;   // positive = tighter-and-safer than the plain 60-day band on the last 30% (never used to choose)
+    out.meanZ = rows.slice(0, c2).reduce(function (p, x) { return p + Math.abs(x.m) / (x.s[best] * Math.sqrt(HORIZON) * (x.ev ? fb.mult : 1)); }, 0) / c2;   // typical |move| in sigma units, for the options comparison
+    var last = N - 1; out.sigma = { flat60: sigmaAt(close, last), ewma: Math.sqrt(ewmaSeries(r)[r.length - 1]) }; out.sigma.blend = (out.sigma.flat60 + out.sigma.ewma) / 2;
+    out.sig = out.sigma[best];
+    return out;
+  }
+  function sessionsBetween(d0, d1) { var d = new Date(d0 + "T12:00:00Z"), e = new Date(d1 + "T12:00:00Z"), n = 0; while (d < e) { d = new Date(d.getTime() + 86400000); if (d.getUTCDay() % 6) n++; } return n; }
+
   /** mount(host, ch, opts): ch = doc.charts[ticker]. opts: ticker, narrow, anchors, onAnchor(a), thr, today (ISO), fear {dates, close}, bench {SPY|SMH: {dates, close}}. */
   function mount(host, ch, opts) {
     opts = opts || {};
@@ -82,11 +136,17 @@
     if (N < 3) return false;
     var S = { k: Math.min(63, N), layers: {}, scrub: null, sel: null };
     var cone = N > VOLWIN + HORIZON + 30 ? coneCheck(ch.close, opts.thr) : { enough: false, n: 0 };
+    var earnPast = [], earnNext = null;
+    (opts.anchors || []).forEach(function (a) { if (a.kind === "earnings") { if (a.upcoming) { if (!earnNext || a.date < earnNext) earnNext = a.date; } else earnPast.push(a.date); } });
+    var BE = N > VOLWIN + HORIZON + 100 ? bandEval(ch.close, ch.dates, earnPast) : { enough: false };
+    if (BE.enough) cone = Object.assign({}, cone, { k: BE.k, kIn: BE.kIn, calCoverage: BE.test.cover, nTest: BE.nTest, n: BE.n });
+    var earnSoon = BE.enough && earnNext && sessionsBetween(ch.dates[N - 1], earnNext) >= 1 && sessionsBetween(ch.dates[N - 1], earnNext) <= HORIZON;
     var SIG = N > VOLWIN + 1 ? sigmaAt(ch.close, N - 1) : null, LASTC = ch.close[N - 1];
+    var BSIG = SIG && BE.enough ? BE.sig * (earnSoon ? BE.mult : 1) : SIG;
     /* the swing band q sessions after the last close (q = 1..HORIZON): 68% and, when the check passed, the 50% core */
     function bandAt(q) {
       if (!SIG || !(LASTC > 0)) return null;
-      var w = SIG * Math.sqrt(q), k68 = cone.enough ? cone.k : 1;
+      var w = BSIG * Math.sqrt(q), k68 = cone.enough ? cone.k : 1;
       return { lo: LASTC * Math.exp(-w * k68), hi: LASTC * Math.exp(w * k68), lo50: cone.enough ? LASTC * Math.exp(-w * cone.kIn) : null, hi50: cone.enough ? LASTC * Math.exp(w * cone.kIn) : null };
     }
     /* the q-th weekday after the last close (exchange holidays are not known here, so a future date is a weekday estimate) */
@@ -95,9 +155,24 @@
       while (n < q) { d = new Date(d.getTime() + 86400000); if (d.getUTCDay() % 6) n++; }
       return d.toISOString().slice(0, 10);
     }
+    /* one plain paragraph: which volatility estimate the band uses and how it did on held-out history, the earnings stretch, and our typical move next to the options market's */
+    function methodNote(lastC) {
+      if (!BE.enough) return "";
+      var NM = { flat60: "the plain 60-day average", ewma: "a recent-days-weigh-more average (EWMA)", blend: "a mix of the 60-day and recent-days averages" }, t = " Band method: " + NM[BE.method] + ", chosen on older data and scored on newer data";
+      t += BE.method === "flat60" ? " (the newer methods did not beat it by 2%)" : ", " + (BE.gain >= 0 ? Math.round(BE.gain * 100) + "% better" : Math.round(-BE.gain * 100) + "% worse") + " than the plain band on the last " + BE.nTest + " windows";
+      t += ". Held out, it contained " + Math.round(BE.test.cover * 100) + "% of moves (aim 68%).";
+      if (BE.mult > 1) t += " Weeks with earnings ran " + BE.mult.toFixed(1) + "\u00d7 normal in this stock\u2019s history (" + BE.nEv + " weeks)" + (earnSoon ? ", so the band is stretched by that for the earnings on " + earnNext + "." : ".");
+      var im = opts.implied;
+      if (im && im.pct != null && im.to) {
+        var m = Math.max(1, Math.min(20, sessionsBetween(ch.dates[N - 1], im.to))), ours = BE.meanZ * BSIG * Math.sqrt(m) * 100;   // our typical absolute move to the same date, same kind of number as an options straddle
+        t += " Typical move to " + im.to + ": ours about \u00b1" + ours.toFixed(1) + "%, the options market about \u00b1" + im.pct.toFixed(1) + "%. We have no history of past option prices, so we cannot say which is right yet.";
+      }
+      return t;
+    }
     var narrow = !!opts.narrow, VW = narrow ? 520 : 900;
     var layerDefs = [];
     if (opts.fear && opts.fear.close && opts.fear.close.length) layerDefs.push(["fear", "VIX", "Fear index"]);
+    if (opts.vxn && opts.vxn.close && opts.vxn.close.length) layerDefs.push(["vxn", "VXN", "Tech fear index"]);
     var bk = Object.keys(opts.bench || {});
     if (bk.length) layerDefs.push(["bench", "vs " + (opts.bench.SMH ? "SMH" : bk[0]), opts.bench.SMH ? "Chip stocks fund" : "S&P 500 fund"]);
     if ((ch.volume_flags || []).length) layerDefs.push(["vol", "Volume", "Busy days"]);
@@ -128,8 +203,8 @@
       chips.appendChild(b);
     });
 
-    function fearAt(date) {
-      var f = opts.fear; if (!f) return null;
+    function fearAt(date, series) {
+      var f = series || opts.fear; if (!f) return null;
       var i = f.dates.indexOf(date);
       if (i < 0) { for (var q = f.dates.length - 1; q >= 0; q--) if (f.dates[q] <= date) { i = q; break; } }
       return i >= 0 ? f.close[i] : null;
@@ -152,6 +227,7 @@
       ro.appendChild(h("b", "ec-ro-p", p == null ? "n/a" : "$" + p.toFixed(2)));
       if (p != null && pv != null) { var c = (p / pv - 1) * 100; ro.appendChild(h("span", "ec-ro-c " + (c >= 0 ? "up" : "dn"), sgn(c))); }
       if (S.layers.fear) { var fv = fearAt(d); if (fv != null) ro.appendChild(h("span", "ec-ro-t", "VIX " + fv.toFixed(1) + " · " + band(fv))); }
+      if (S.layers.vxn) { var xv = fearAt(d, opts.vxn); if (xv != null) ro.appendChild(h("span", "ec-ro-t", "VXN " + xv.toFixed(1) + " · higher than " + pctRank(opts.vxn.close, xv) + "% of the past 2 years")); }
       var ev = (opts.anchors || []).filter(function (a) { return a.date === d; })[0];
       if (ev) ro.appendChild(h("span", "ec-ro-e", ev.title));
     }
@@ -163,25 +239,27 @@
       var shortD = function (d) { return window.Anchors ? window.Anchors.short(d) : d; }, lastOf = function (arr) { return arr && arr.length ? arr[arr.length - 1] : null; };
       var parts = ["Price " + shortD(ch.dates[N - 1])];
       if (S.layers.fear && opts.fear) parts.push("VIX " + shortD(lastOf(opts.fear.dates)) + " (FRED)");
+      if (S.layers.vxn && opts.vxn) parts.push("VXN " + shortD(lastOf(opts.vxn.dates)) + " (FRED, source CBOE)");
       if (S.layers.bench && bk.length) parts.push("vs " + (opts.bench.SMH ? "SMH" : bk[0]) + " " + shortD(lastOf((opts.bench.SMH || opts.bench[bk[0]]).dates)));
       if (S.layers.vol) parts.push("Volume " + shortD(ch.dates[N - 1]));
       if (S.layers.ins && opts.insiders && opts.insiders.length) parts.push("Insiders through " + shortD(opts.insiders[opts.insiders.length - 1].date) + " (SEC Form 4)");
       asof.textContent = "Data as of: " + parts.join(" · "); bandNote.textContent = "";
       var strips = [];
       if (S.layers.fear) strips.push("fear");
+      if (S.layers.vxn) strips.push("vxn");
       var SH = 50, PH = 250, VOLH = S.layers.vol ? 26 : 0, AX = 30, T0 = 8, L = narrow ? 46 : 52, R = 10;
       var H = 10 + PH + VOLH + strips.length * (SH + 8) + AX;
       var X = function (i) { return L + (i - a0) / (e0 - a0) * (VW - L - R); };
       var svg = sv("svg", { viewBox: "0 0 " + VW + " " + H, width: "100%", role: "img", "aria-label": (opts.ticker || "") + " price chart with dated events and a 5-session swing band", style: "touch-action:pan-y;user-select:none;-webkit-user-select:none" }, wrap);
       var lastC = ch.close[N - 1];
-      var sig = N > VOLWIN + 1 ? sigmaAt(ch.close, N - 1) : null;
+      var sig = N > VOLWIN + 1 ? sigmaAt(ch.close, N - 1) : null, bsig = sig ? BSIG : null;   // sig = the stock's normal day (guess units); bsig = the swing band's own volatility
       var kmul = cone.enough ? cone.k : 1;
       var vis = [], i;
       for (i = a0; i < N; i++) if (ch.close[i] != null) vis.push(ch.close[i]);
       var lo = Math.min.apply(0, vis), hi = Math.max.apply(0, vis);
       var thr = opts.thr, tf = thr != null && sig ? thr * sig : null;   // thr is in 'times a normal day' (guess units), so as a price fraction it is thr x daily volatility
       if (tf != null && !(tf > 0 && tf < 1)) tf = null;              // never let a bad number stretch the axis
-      if (sig) { var w5 = sig * Math.sqrt(HORIZON) * kmul; lo = Math.min(lo, lastC * Math.exp(-w5)); hi = Math.max(hi, lastC * Math.exp(w5)); if (tf != null) { lo = Math.min(lo, lastC * Math.exp(-tf)); hi = Math.max(hi, lastC * Math.exp(tf)); } }
+      if (sig) { var w5 = bsig * Math.sqrt(HORIZON) * kmul; lo = Math.min(lo, lastC * Math.exp(-w5)); hi = Math.max(hi, lastC * Math.exp(w5)); if (tf != null) { lo = Math.min(lo, lastC * Math.exp(-tf)); hi = Math.max(hi, lastC * Math.exp(tf)); } }
       var pad = (hi - lo) * 0.06 || 1; lo = Math.max(0, lo - pad); hi += pad;   // a price can never be below $0
       var EV = 24;                                                              // a thin strip at the top holds the date markers, so they never sit on the price line
       var Y = function (v) { return T0 + EV + (hi - v) / (hi - lo) * (PH - T0 - EV); };
@@ -193,11 +271,11 @@
       sv("rect", { x: xl, y: T0, width: xr - xl, height: PH - T0, fill: "#ffffff", opacity: 0.035 }, svg);
       if (sig) {
         var up = [], dn = [], q;
-        for (q = 0; q <= HORIZON; q++) { var sw = sig * Math.sqrt(q) * kmul; up.push(X(N - 1 + q) + "," + Y(lastC * Math.exp(sw))); dn.unshift(X(N - 1 + q) + "," + Y(lastC * Math.exp(-sw))); }
+        for (q = 0; q <= HORIZON; q++) { var sw = bsig * Math.sqrt(q) * kmul; up.push(X(N - 1 + q) + "," + Y(lastC * Math.exp(sw))); dn.unshift(X(N - 1 + q) + "," + Y(lastC * Math.exp(-sw))); }
         sv("polygon", { points: up.concat(dn).join(" "), fill: "#6aa7ff", opacity: 0.16 }, svg);
         if (cone.enough) {                                                       // inner band, darker: where half of the past moves ended (fan-chart style)
           var iu = [], idn = [], qq;
-          for (qq = 0; qq <= HORIZON; qq++) { var sw3 = sig * Math.sqrt(qq) * cone.kIn; iu.push(X(N - 1 + qq) + "," + Y(lastC * Math.exp(sw3))); idn.unshift(X(N - 1 + qq) + "," + Y(lastC * Math.exp(-sw3))); }
+          for (qq = 0; qq <= HORIZON; qq++) { var sw3 = bsig * Math.sqrt(qq) * cone.kIn; iu.push(X(N - 1 + qq) + "," + Y(lastC * Math.exp(sw3))); idn.unshift(X(N - 1 + qq) + "," + Y(lastC * Math.exp(-sw3))); }
           sv("polygon", { points: iu.concat(idn).join(" "), fill: "#6aa7ff", opacity: 0.22 }, svg);
         }
         var x5 = X(N - 1 + HORIZON), room = VW - R - x5;
@@ -209,8 +287,8 @@
           if (be.lo50 != null && Math.abs(Y(be.hi50) - Y(be.hi)) > 13) [be.hi50, be.lo50].forEach(function (v) { text(x5 + 5, Y(v) + 4, usd(v), "start", "#8fa8d4"); });
           text(x5 + 5, Y(lastC) + 4, usd(lastC), "start", "#9aa6c0");
         }
-        var lowB = lastC * Math.exp(-sig * Math.sqrt(HORIZON) * kmul), highB = lastC * Math.exp(sig * Math.sqrt(HORIZON) * kmul), lowI = cone.enough ? lastC * Math.exp(-sig * Math.sqrt(HORIZON) * cone.kIn) : null, highI = cone.enough ? lastC * Math.exp(sig * Math.sqrt(HORIZON) * cone.kIn) : null;
-        bandNote.textContent = "Next 5 sessions: the 68% swing band is " + usd(lowB) + " to " + usd(highB) + (lowI != null ? " (dark core, 50%: " + usd(lowI) + " to " + usd(highI) + ")" : "") + (tf != null ? ". Dashed lines: the guess\u2019s big-move size, " + ((Math.exp(tf) - 1) * 100).toFixed(0) + "% from the last close." : ".");
+        var lowB = lastC * Math.exp(-bsig * Math.sqrt(HORIZON) * kmul), highB = lastC * Math.exp(bsig * Math.sqrt(HORIZON) * kmul), lowI = cone.enough ? lastC * Math.exp(-bsig * Math.sqrt(HORIZON) * cone.kIn) : null, highI = cone.enough ? lastC * Math.exp(bsig * Math.sqrt(HORIZON) * cone.kIn) : null;
+        bandNote.textContent = "Next 5 sessions: the 68% swing band is " + usd(lowB) + " to " + usd(highB) + (lowI != null ? " (dark core, 50%: " + usd(lowI) + " to " + usd(highI) + ")" : "") + (tf != null ? ". Dashed lines: the guess\u2019s big-move size, " + ((Math.exp(tf) - 1) * 100).toFixed(0) + "% from the last close." : ".") + methodNote(lastC);
         svg.setAttribute("aria-label", (opts.ticker || "") + " price chart. Last close $" + lastC.toFixed(2) + ". Over the next 5 sessions the 68% swing band runs about $" + lowB.toFixed(0) + " to $" + highB.toFixed(0) + ". Direction is 50/50.");
       }
       /* benchmark ghost line: both series rebased to 100 at the left edge of the view */
@@ -267,6 +345,15 @@
       }
       /* fear strip: its own panel so the price axis is never distorted */
       strips.forEach(function (id) {
+        if (id === "vxn") {                                                 /* VXN has no agreed Calm/High cut-offs, so no invented bands: the line is scaled to its own range and the label says where today sits in it */
+          var xs = opts.vxn, y1 = yb + 6, vals = xs.close.filter(function (v) { return v != null; }), vl = Math.min.apply(null, vals), vh = Math.max.apply(null, vals), px = [];
+          sv("rect", { x: L, y: y1, width: VW - L - R, height: SH, fill: "#222a44" }, svg);
+          for (i = Math.max(0, a0); i < N; i++) { var xv2 = fearAt(ch.dates[i], xs); if (xv2 != null) px.push(X(i) + "," + (y1 + SH - (xv2 - vl) / (vh - vl || 1) * SH)); }
+          if (px.length > 1) sv("polyline", { points: px.join(" "), fill: "none", stroke: "#b48cf2", "stroke-width": 1.6 }, svg);
+          text(L - 6, y1 + 14, "VXN", "end");
+          var lx = fearAt(ch.dates[N - 1], xs); if (lx != null) text(VW - R - 4, y1 + 12, "VXN " + lx.toFixed(1) + " · higher than " + pctRank(xs.close, lx) + "% of the past 2 years", "end", "#b48cf2");
+          yb += SH + 8; return;
+        }
         var y0 = yb + 6, f = opts.fear, lo2 = 10, hi2 = 40, pts2 = [];
         FEAR_BANDS.forEach(function (bd) { var ya = y0 + SH - (Math.min(bd[1], hi2) - lo2) / (hi2 - lo2) * SH, yz = y0 + SH - (Math.max(bd[0], lo2) - lo2) / (hi2 - lo2) * SH; if (ya < yz) sv("rect", { x: L, y: ya, width: VW - L - R, height: yz - ya, fill: bd[2] }, svg); });
         for (i = Math.max(0, a0); i < N; i++) { var fv = fearAt(ch.dates[i]); if (fv != null) pts2.push(X(i) + "," + (y0 + SH - (Math.min(hi2, Math.max(lo2, fv)) - lo2) / (hi2 - lo2) * SH)); }
@@ -345,5 +432,5 @@
     return found;
   }
 
-  window.EventChart = { mount: mount, highlight: highlight, coneCheck: coneCheck, niceTicks: niceTicks };
+  window.EventChart = { mount: mount, highlight: highlight, coneCheck: coneCheck, bandEval: bandEval, sessionsBetween: sessionsBetween, niceTicks: niceTicks };
 }());

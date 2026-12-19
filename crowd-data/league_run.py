@@ -163,21 +163,24 @@ def main(argv: list[str]) -> int:
         (bout / "blind_report.md").write_text(res["md"], encoding="utf-8")
         print(res["md"])
         return 0
-    if a.task == "weather-fetch":                                   # one request: FRED's public daily VIX close (VIXCLS), a free keyless CSV; stored as store/macro/VIXCLS.csv
+    if a.task == "weather-fetch":                                   # FRED's public daily closes, free keyless CSVs, one request each: VIXCLS (S&P 500 fear) and VXNCLS (Nasdaq-100 fear, CBOE, citation required)
         import requests
+        from crowd_data import push_guard as PG
         dst = root / "store" / "macro"
         dst.mkdir(parents=True, exist_ok=True)
-        r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": "VIXCLS", "cosd": cfg["training"]["stock_history_start"]}, timeout=60)
-        r.raise_for_status()
-        from crowd_data import push_guard as PG
-        old = (dst / "VIXCLS.csv").read_text(encoding="utf-8") if (dst / "VIXCLS.csv").exists() else None
-        good, why = PG.vix_text_ok(r.text, old)
-        if not good:                                                # a short or broken reply must never replace the stored history
-            print(f"VIXCLS.csv NOT replaced: {why}. The stored file is unchanged.")
-            return 1
-        (dst / "VIXCLS.csv").write_text(r.text, encoding="utf-8")
-        print(f"VIXCLS.csv: {len(r.text.splitlines()) - 1} rows, saved to {dst}")
-        return 0
+        bad = 0
+        for sid in ("VIXCLS", "VXNCLS"):
+            r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": sid, "cosd": cfg["training"]["stock_history_start"]}, timeout=60)
+            r.raise_for_status()
+            old = (dst / f"{sid}.csv").read_text(encoding="utf-8") if (dst / f"{sid}.csv").exists() else None
+            good, why = PG.vix_text_ok(r.text, old)
+            if not good:                                            # a short or broken reply must never replace the stored history
+                print(f"{sid}.csv NOT replaced: {why}. The stored file is unchanged.")
+                bad = 1
+                continue
+            (dst / f"{sid}.csv").write_text(r.text, encoding="utf-8")
+            print(f"{sid}.csv: {len(r.text.splitlines()) - 1} rows, saved to {dst}")
+        return bad
     if a.task in ("phase2-list", "phase2"):
         from crowd_data import phase2 as P2
         from crowd_data import witness as WT2

@@ -85,6 +85,24 @@
       r.forEach(function (t) { var a = el("a", "sk-chip", t); a.href = "/stock/" + encodeURIComponent(t); row.appendChild(a); });
       rb.appendChild(row);
     }
+    var sn = $("since"); sn.textContent = "";
+    if (window.Changes) {
+      var store = null; try { store = window.localStorage; } catch (e) { store = null; }
+      var prevSnap = store ? window.Changes.load(store) : null, ch0 = cards.length ? charts[cards[0].ticker] : null, sess = ch0 && ch0.dates ? ch0.dates[ch0.dates.length - 1] : null;
+      var C = window.Changes.compute(R, charts, prevSnap, today, sess);
+      sn.appendChild(el("h2", "sk-h", "What changed since yesterday"));
+      var any = false, line = function (txt) { any = true; sn.appendChild(el("p", "sk-chg-line", txt)); };
+      if (C.moved.length) line("Big moves at the last close" + (sess ? " (" + A.short(sess) + ")" : "") + ": " + C.moved.slice(0, 6).map(function (m) { return m.ticker + " " + signedPct(m.pct) + " (" + m.x.toFixed(1) + "\u00D7 usual)"; }).join(" \u00B7 ") + (C.moved.length > 6 ? " and " + (C.moved.length - 6) + " more" : "") + ".");
+      if (C.landed.length) line("New dated items in the last session: " + C.landed.slice(0, 6).map(function (x) { return x.ticker + " " + (x.kind === "earnings" ? "earnings" : "filing") + " " + A.short(x.date); }).join(" \u00B7 ") + (C.landed.length > 6 ? " and " + (C.landed.length - 6) + " more" : "") + ".");
+      if (C.since) {
+        if (C.newlyHot.length) line("Newly hot since your visit on " + A.short(C.since) + ": " + C.newlyHot.map(function (x) { return x.ticker; }).join(", ") + ".");
+        if (C.cooled.length) line("No longer hot since " + A.short(C.since) + ": " + C.cooled.map(function (x) { return x.ticker; }).join(", ") + ".");
+        if (!C.newlyHot.length && !C.cooled.length) line("The hot list is the same as on your visit on " + A.short(C.since) + ".");
+      } else line("Hot-list changes will show here from your next visit on a different day (this browser remembers it, nothing is sent anywhere).");
+      if (!C.moved.length && !C.landed.length) line("No big moves and no new dated items at the last close.");
+      sn.appendChild(el("p", "sk-rule", "Facts only. Big move = 2\u00D7 or more this stock\u2019s usual day. It never says which way the next day goes."));
+      if (store) window.Changes.save(store, window.Changes.snapshot(R, today), prevSnap);
+    }
     var hb = $("hot"); hb.textContent = "";
     hb.appendChild(el("h2", "sk-h", "Hot spots \u00B7 why each is on the list"));
     if (R.hot.length) {
@@ -442,7 +460,8 @@
       var T0 = doc.today || {}, bn = {};
       if (T0.bench && T0.bench.smh) bn.SMH = T0.bench.smh;
       if (T0.bench && T0.bench.spy) bn.SPY = T0.bench.spy;
-      drew = window.EventChart.mount(chartBox, ch, { ticker: t, narrow: narrow, anchors: list, onAnchor: function (a) { select(a, ch); }, thr: b && b.thr != null ? b.thr : null, fear: T0.vix_history || null, bench: bn, insiders: (T0.insiders && T0.insiders[t]) || null });
+      var imp = list.filter(function (x) { return x.upcoming && x.cal && x.cal.implied_pct != null && x.cal.implied_to; })[0];
+      drew = window.EventChart.mount(chartBox, ch, { ticker: t, narrow: narrow, anchors: list, onAnchor: function (a) { select(a, ch); }, thr: b && b.thr != null ? b.thr : null, fear: T0.vix_history || null, vxn: T0.vxn_history || null, implied: imp ? { pct: imp.cal.implied_pct, to: imp.cal.implied_to } : null, bench: bn, insiders: (T0.insiders && T0.insiders[t]) || null });
     }
     if (!drew) chartBox.appendChild(A.el("p", "ev-thin", "No price chart is stored for " + t + "."));
     buildStrip(list, ch);

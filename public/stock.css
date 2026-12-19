@@ -116,3 +116,8 @@
 .sk-i{width:28px;height:28px;border-radius:50%;border:1px solid var(--bg-line,#26304f);background:transparent;color:inherit;font:inherit;cursor:pointer;margin-left:6px}
 .sk-mini summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--muted-dim,#8a96b0);font-size:.85rem}
 @media (max-width:640px){.ec-nextup{margin-right:-4px}}
+
+/* sticky price + verdict so context never scrolls away; visible focus on chart markers and chips */
+.sk-head{position:sticky;top:calc(var(--shell-bar-h,52px) + env(safe-area-inset-top));z-index:20;background:#0b1020;padding:6px 0}
+.ec-wrap g[role="button"]:focus-visible .dot{stroke:#fff;stroke-width:4}
+.ec-wrap g[role="button"]:focus{outline:none}

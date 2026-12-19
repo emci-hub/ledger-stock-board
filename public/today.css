@@ -138,3 +138,4 @@
 @media (max-width:640px){.tdy-grid{grid-template-columns:minmax(0,1fr)}}
 .tdy-verdict{margin:4px 0 8px;font-weight:700;font-size:1.02rem}
 .tdy-recd summary b{margin-right:6px}
+.tdy-daymove{margin:4px 0 0;font-size:.85rem;color:var(--muted,#c5d0e0)}.tdy-daymove b.up{color:#5fbf8f}.tdy-daymove b.dn{color:#e0645c}

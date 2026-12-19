@@ -58,10 +58,11 @@
     if (n < 30) return { n: n, enough: false };
     var cut = Math.floor(n * 0.7), train = z.slice(0, cut).sort(function (a, b) { return a - b; });
     var k = Math.max(1, train[Math.min(train.length - 1, Math.floor(TARGET * train.length))]);
+    var kIn = Math.max(0.3, train[Math.min(train.length - 1, Math.floor(0.5 * train.length))]);     // inner band: the same method at 50%
     var test = z.slice(cut), raw = 0, cal = 0, big = null, i;
     for (i = 0; i < test.length; i++) { if (test[i] <= 1) raw++; if (test[i] <= k) cal++; }
     if (thr != null) { big = 0; for (i = cut; i < n; i++) if (mv[i] > thr) big++; big = big / test.length; }
-    return { enough: true, n: n, nTest: test.length, indep: Math.round(n / HORIZON), k: k, rawCoverage: raw / test.length, calCoverage: cal / test.length, bigShare: big, target: TARGET };
+    return { enough: true, n: n, nTest: test.length, indep: Math.round(n / HORIZON), k: k, kIn: kIn, rawCoverage: raw / test.length, calCoverage: cal / test.length, bigShare: big, target: TARGET };
   }
 
   /** mount(host, ch, opts): ch = doc.charts[ticker]. opts: ticker, narrow, anchors, onAnchor(a), thr, today (ISO), fear {dates, close}, bench {SPY|SMH: {dates, close}}. */
@@ -158,11 +159,19 @@
       if (sig) {
         var up = [], dn = [], q;
         for (q = 0; q <= HORIZON; q++) { var sw = sig * Math.sqrt(q) * kmul; up.push(X(N - 1 + q) + "," + Y(lastC * Math.exp(sw))); dn.unshift(X(N - 1 + q) + "," + Y(lastC * Math.exp(-sw))); }
-        sv("polygon", { points: up.concat(dn).join(" "), fill: "#6aa7ff", opacity: 0.18 }, svg);
+        sv("polygon", { points: up.concat(dn).join(" "), fill: "#6aa7ff", opacity: 0.16 }, svg);
+        if (cone.enough) {                                                       // inner band, darker: where half of the past moves ended (fan-chart style)
+          var iu = [], idn = [], qq;
+          for (qq = 0; qq <= HORIZON; qq++) { var sw3 = sig * Math.sqrt(qq) * cone.kIn; iu.push(X(N - 1 + qq) + "," + Y(lastC * Math.exp(sw3))); idn.unshift(X(N - 1 + qq) + "," + Y(lastC * Math.exp(-sw3))); }
+          sv("polygon", { points: iu.concat(idn).join(" "), fill: "#6aa7ff", opacity: 0.22 }, svg);
+        }
         var x5 = X(N - 1 + HORIZON);
         sv("line", { x1: xl, x2: x5, y1: Y(lastC), y2: Y(lastC), stroke: "#9aa6c0", "stroke-dasharray": "2 3" }, svg);
         if (thr != null) [1, -1].forEach(function (s) { var yy = Y(lastC * (1 + s * thr)); sv("line", { x1: xl, x2: x5 + 14, y1: yy, y2: yy, stroke: "#e8b84f", "stroke-dasharray": "5 4" }, svg); text(x5 + 16, yy + 4, (s > 0 ? "+" : "−") + (thr * 100).toFixed(0) + "%", "start", "#e8b84f"); });
         text(xl + 4, PH - 6, "next 5 sessions", "start", "#9aa6c0");
+        if (cone.enough) text(xl + 4, Y(lastC) - 5, "inner 50% · outer 68%", "start", "#cfe0ff");
+        var lowB = lastC * Math.exp(-sig * Math.sqrt(HORIZON) * kmul), highB = lastC * Math.exp(sig * Math.sqrt(HORIZON) * kmul);
+        svg.setAttribute("aria-label", (opts.ticker || "") + " price chart. Last close $" + lastC.toFixed(2) + ". Over the next 5 sessions the 68% swing band runs about $" + lowB.toFixed(0) + " to $" + highB.toFixed(0) + ". Direction is 50/50.");
       }
       /* benchmark ghost line: both series rebased to 100 at the left edge of the view */
       if (S.layers.bench) {

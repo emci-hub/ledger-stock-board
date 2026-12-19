@@ -150,6 +150,21 @@
     return c.price ? c.price.close + " · close of " + c.price.date : "no price file";
   }
 
+  /* Never a move alone: today's change next to the chip-stock fund (SMH), so -0.6% on a +1.2% day reads as lagging. */
+  function dayVsBench(c, ch) {
+    if (!ch || !ch.close || ch.close.length < 2) return null;
+    var n = ch.close.length, a = ch.close[n - 2], b = ch.close[n - 1];
+    if (a == null || b == null) return null;
+    var mv = (b / a - 1) * 100, row = el("p", "tdy-daymove");
+    row.appendChild(el("b", mv >= 0 ? "up" : "dn", (mv >= 0 ? "▲ " : "▼ ") + Math.abs(mv).toFixed(1) + "%"));
+    var sm = T && T.bench && T.bench.smh;
+    if (sm && sm.close && sm.close.length > 1 && sm.dates[sm.dates.length - 1] === ch.dates[n - 1]) {
+      var m2 = (sm.close[sm.close.length - 1] / sm.close[sm.close.length - 2] - 1) * 100;
+      row.appendChild(document.createTextNode(" last session · chips (SMH) " + (m2 >= 0 ? "▲ " : "▼ ") + Math.abs(m2).toFixed(1) + "%"));
+    } else row.appendChild(document.createTextNode(" last session"));
+    return row;
+  }
+
   /* ---------- the card: price, the big number, the 50/50 badge, the next date ---------- */
   function dirShort(c) { return String(c.direction || "50/50").split(",")[0]; }
   function nextSoon(c) { var ne = nextEvent(c); var n = ne ? daysAway(ne.lands) : null; return n != null && n >= 0 && n <= 5; }
@@ -175,6 +190,8 @@
       d.appendChild(big);
       d.appendChild(meter(b));
       var ch = DOC && DOC.charts && DOC.charts[c.ticker];
+      var dm = dayVsBench(c, ch);
+      if (dm) d.appendChild(dm);
       var sp = ch && ch.close ? window.Anchors.sparkline(ch.close.slice(-30), 200, 34) : null;
       if (sp) d.appendChild(sp);
       var pr = el("div", "tdy-pillrow");

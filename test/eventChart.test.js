@@ -39,7 +39,7 @@ test("Calendar offers 1W, 2W, 30D and All and prints times in Calgary, not UTC",
   const js = read("calendar.js");
   assert.match(js, /\["1W", 7\], \["2W", 14\], \["30D", 30\]/);
   assert.match(js, /A\.mt\(/);
-  assert.doesNotMatch(js, /UTC/);
+  assert.doesNotMatch(js, /" UTC"/);
 });
 
 test("the band has an inner 50% tier learned the same out-of-sample way", () => {

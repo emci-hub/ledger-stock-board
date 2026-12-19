@@ -111,7 +111,7 @@
       var last = ch.dates[ch.dates.length - 1], horizon = new Date(new Date(last + "T12:00:00Z").getTime() + 62 * 86400000).toISOString().slice(0, 10);
       A.thirdFridays(today > last ? today : last, horizon).slice(0, 2).forEach(function (d) {
         if (list.some(function (a) { return a.kind === "opex" && a.date === d; })) return;
-        list.push({ key: "opex:" + d, kind: "opex", date: d, upcoming: d >= today, title: "Options expiry (monthly)", rule: true });
+        list.push({ key: "opex:" + d, kind: "opex", date: d, upcoming: d >= today, title: "OPEX · options expiry day", rule: true });
       });
     }
     list.forEach(function (a) { a.upcoming = a.date >= today; });
@@ -132,15 +132,15 @@
       if (!a.upcoming) {
         var sp = a.src && a.src.surprise_pct;
         if (!sp && a.ev && a.ev.x != null) out.push("Reaction " + Math.abs(a.ev.x).toFixed(1) + "× a normal day.");
-        out.push("Company reported." + (sp == null ? "" : " Result was " + Math.abs(sp) + "% " + (sp >= 0 ? "above" : "below") + " what was expected."));
-        if (mv != null) out.push("The stock moved " + signed(mv) + " that day.");
+        out.push("Reported" + (sp == null ? "." : " · " + Math.abs(sp) + "% " + (sp >= 0 ? "above" : "below") + " forecast."));
+        if (mv != null) out.push("Stock " + signed(mv) + " that day.");
       } else {
         var am = avgEarningsMove(ch);
-        if (am) out.push("The last " + am.n + " reports in this chart moved the stock " + am.avg.toFixed(1) + "% on average.");
+        if (am) out.push("Last " + am.n + (am.n === 1 ? " report" : " reports") + ": average move " + am.avg.toFixed(1) + "%.");
       }
     } else if (a.kind === "macro") {
-      if (mv != null) out.push("The stock moved " + signed(mv) + " that day. Macro dates hit the whole market, not just this stock.");
-      else if (a.upcoming) out.push("Hits the whole market, not just this stock.");
+      if (mv != null) out.push("Stock " + signed(mv) + " that day · hits the whole market.");
+      else if (a.upcoming) out.push("Hits the whole market.");
     } else if (a.kind === "filing" && a.ev) {
       out.push(A.newsName(a.ev.tier) + (mv != null ? ". Stock " + signed(mv) + " that day" : "") + (a.ev.x != null ? " (" + Math.abs(a.ev.x).toFixed(1) + "× usual)." : "."));
       var cx = a.ev.context || {};
@@ -148,7 +148,7 @@
     } else if (a.kind === "speaker" && a.spk) {
       out.push(a.spk.kind.replace(/_/g, " ") + ". Market-moving: " + A.powerName(a.spk.power) + " (our judgement, not measured). " + (a.spk.track === "too few cases" ? "Too few past cases to say how the stock reacts." : ""));
     } else if (a.kind === "opex") {
-      out.push("Monthly options expiry (third Friday). A calendar rule, not from a data feed. Lots of options settle this day, so trading can be busier.");
+      out.push("Options expiry day · third Friday · calendar rule.");
     }
     if (a.cal) {
       if (a.cal.state) out.push(A.stateName(a.cal.state) + ".");
@@ -316,17 +316,22 @@
   /* Did past swing bands hold? Learned on the first 70% of history, scored on the last 30% */
   function coneCard(cone, b) {
     var box = $("conecheck"); box.textContent = ""; box.hidden = false;
-    box.appendChild(A.el("h2", "an-h", "How well has the swing band held?"));
-    if (!cone || !cone.enough) { box.appendChild(A.el("p", "ev-thin", "Too few past cases to grade this band" + (cone ? " (" + cone.n + " windows, need 30)." : "."))); return; }
-    var p1 = A.el("p", "an-line");
-    p1.appendChild(A.el("b", null, Math.round(cone.calCoverage * 100) + "%"));
-    p1.appendChild(document.createTextNode(" of the last " + cone.nTest + " five-session moves ended inside the band (target " + Math.round(cone.target * 100) + "%). A plain volatility band held " + Math.round(cone.rawCoverage * 100) + "%, so the band is widened ×" + cone.k.toFixed(2) + "."));
-    box.appendChild(p1);
+    box.appendChild(A.el("h2", "an-h", "Band scoreboard"));
+    if (!cone || !cone.enough) { box.appendChild(A.el("p", "ev-thin", "Too few past cases to score" + (cone ? " (" + cone.n + " of 30 windows)." : "."))); return; }
+    var row = A.el("div", "ec-score");
+    var big = A.el("span", "ec-scorenum"); A.countUp(big, cone.calCoverage * 100, function (v) { return Math.round(v) + "%"; }); row.appendChild(big);
+    var side = A.el("div", "ec-scoreside");
+    side.appendChild(A.el("b", null, "held · target " + Math.round(cone.target * 100) + "%"));
+    side.appendChild(A.el("small", null, "last " + cone.nTest + " five-session moves landed inside the band"));
+    row.appendChild(side);
+    box.appendChild(row);
     var bar = A.el("div", "tdy-meter"); bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Band held " + Math.round(cone.calCoverage * 100) + " percent, target " + Math.round(cone.target * 100));
     var f = A.el("span", "tdy-fill"); f.style.width = Math.round(cone.calCoverage * 100) + "%"; bar.appendChild(f);
     var u = A.el("span", "tdy-base"); u.style.left = Math.round(cone.target * 100) + "%"; bar.appendChild(u); box.appendChild(bar);
-    if (cone.bigShare != null && b && b.base_rate != null) box.appendChild(A.el("p", "an-line", "Raw moves past the big-move line: " + Math.round(cone.bigShare * 100) + "% of those windows (we call " + Math.round(b.base_rate * 100) + "% usual; this uses raw moves, not market-relative)."));
-    box.appendChild(A.el("p", "an-note", "Windows overlap: about " + cone.indep + " independent ones in " + cone.n + ". Widening is learned on older windows and scored on newer ones, so it is not marked on its own homework. A rough check, not proof."));
+    var how = A.el("details", "sk-fold sk-mini"); how.appendChild(A.el("summary", null, "How this is scored"));
+    how.appendChild(A.el("p", "an-note", "Plain volatility band held " + Math.round(cone.rawCoverage * 100) + "%, so it is widened ×" + cone.k.toFixed(2) + ". Widening is learned on older windows and scored on the newer ones. Windows overlap: about " + cone.indep + " independent ones in " + cone.n + ". A rough check, not proof."));
+    if (cone.bigShare != null && b && b.base_rate != null) how.appendChild(A.el("p", "an-note", "Raw moves past the big-move line: " + Math.round(cone.bigShare * 100) + "% of windows (usual " + Math.round(b.base_rate * 100) + "%; raw, not market-relative)."));
+    box.appendChild(how);
   }
 
   function stockView(t) {
@@ -353,7 +358,7 @@
       var row = A.el("div", "sk-verdict");
       var lhs = A.el("div");
       var bnum = A.el("span", "sk-bignum"); A.countUp(bnum, b.p_big * 100, function (v) { return Math.round(v) + "%"; }); lhs.appendChild(bnum);
-      lhs.appendChild(A.el("span", "sk-biglbl", " big-move chance, next 5 sessions (usual " + pct(b.base_rate) + ")"));
+      lhs.appendChild(A.el("span", "sk-biglbl", " swing chance · 5 sessions · usual " + pct(b.base_rate)));
       row.appendChild(lhs);
       if (ri) row.appendChild(A.el("span", "an-pill " + ri.cls, ri.text));
       big.appendChild(row);
@@ -368,7 +373,7 @@
       var fs = A.freshStamp(b); if (fs) foot.appendChild(A.el("span", "an-pill " + fs.cls, fs.text));
       big.appendChild(foot);
       var info = A.el("details", "sk-fold sk-mini"); info.appendChild(A.el("summary", null, "About this guess"));
-      info.appendChild(A.el("p", "an-note", "A big move = a bigger swing than usual, up or down. Made " + b.made_at + " from the close of " + b.feature_date + (b.before_bell ? " (before the bell)." : " (after the bell, so it is not scored).")));
+      info.appendChild(A.el("p", "an-note", "A swing = a bigger move than usual, up or down. Made " + b.made_at + " on the " + b.feature_date + " close" + (b.before_bell ? ", before the bell." : ", after the bell (not scored).")));
       big.appendChild(info);
     } else {
       big.appendChild(A.el("p", "tdy-line ev-thin", "No big-move guess stored for this stock yet."));
@@ -390,7 +395,7 @@
     earnStrip(list, ch);
     coneCard(chartBox.__cone, b);
     $("legend-btn").addEventListener("click", function () { var lg = $("legend"); lg.hidden = !lg.hidden; $("legend-btn").setAttribute("aria-expanded", String(!lg.hidden)); });
-    $("legend").textContent = "Line = closing price. Dots = dated events (hollow = still ahead). Shaded band = a normal 5-session swing from the stock's own recent volatility, adjusted by how often past bands held; dashed lines = this guess's own big-move size. Product launches and keynotes are context pins, not predictors. Direction is 50/50.";
+    $("legend").textContent = "Line = close. Shapes = dated events (hollow = ahead). Band = 5-session swing from recent volatility, widened to match how often past bands held. Dashed lines = the guess's own big-move size. Launches and keynotes are context pins. Direction is 50/50.";
     var first = list.filter(function (a) { return a.upcoming && a.kind !== "opex"; })[0] || list.filter(function (a) { return a.upcoming; })[0] || list[list.length - 1];
     if (first) select(first, ch);
     else $("chart-detail").appendChild(A.el("p", "ev-thin", "Nothing dated to show."));

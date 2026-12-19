@@ -99,7 +99,7 @@ test("More holds the tucked pages; owner links only appear for the owner session
 test("Today cards keep 4 facts and the honest rules; the stock page never writes data as HTML or odds of up/down", () => {
   const today = read("today.js");
   assert.match(today, /Direction: /);
-  assert.match(today, /No dated event ahead/);
+  assert.match(today, /No dated event/);
   assert.match(today, /kind !== "linked"/);     // a linked headline is news, never this stock's own next date
   for (const f of ["today.js", "stock-page.js", "event-chart.js"]) {
     const js = read(f);

@@ -28,7 +28,7 @@
     if (showTicker) { var ta = el("a", "cal-tka", i.ticker); ta.href = "/stock/" + encodeURIComponent(i.ticker); ta.addEventListener("click", function (e) { e.stopPropagation(); }); head.appendChild(ta); }
     head.appendChild(el("span", "lbl", i.label));
     what.appendChild(head);
-    what.appendChild(el("p", "cal-when", (i.date_end ? "period to " + A.short(i.date_end) : A.inWords(i.days_away)) + (i.approx ? " (approx)" : "")));
+    what.appendChild(el("p", "cal-when", (i.date_end ? "period to " + A.short(i.date_end) : A.inWords(i.days_away)) + (i.approx ? " (approx)" : "") + " · " + A.KINDS[kind].sub));
     r.appendChild(what);
     var side = el("div", "cal-side");
     if (i.implied_pct != null) side.appendChild(el("span", "cal-pm", "±" + i.implied_pct.toFixed(1) + "%"));
@@ -52,8 +52,31 @@
     }
     r.addEventListener("click", toggle);
     r.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
-    var wrap = el("div", "cal-card"); wrap.appendChild(r); wrap.appendChild(more);
+    var wrap = el("div", "cal-card"); wrap.dataset.day = String(i.lands).slice(0, 10); wrap.appendChild(r); wrap.appendChild(more);
     return wrap;
+  }
+
+  /* "At a glance": one cell per day for the next 2 weeks. Heat = how many dated items land that day (a count, not a forecast). Tap a day to jump to it. */
+  var DOW = ["S", "M", "T", "W", "T", "F", "S"];
+  function heatStrip(items) {
+    var span = Math.min(14, maxDays === 99999 ? 14 : maxDays), today = A.todayCalgary(), wrap = el("div", "cal-heat"), byDay = {};
+    wrap.appendChild(el("p", "cal-heatcap", "Next " + (span >= 14 ? "2 weeks" : span + " days") + " at a glance · dated items per day"));
+    wrap.setAttribute("role", "group"); wrap.setAttribute("aria-label", "Dated items per day, next " + span + " days");
+    items.forEach(function (i) { var d = String(i.lands).slice(0, 10); (byDay[d] = byDay[d] || []).push(i); });
+    var any = false;
+    for (var n = 0; n <= span; n++) {
+      var d = new Date(new Date(today + "T12:00:00Z").getTime() + n * 86400000), iso = d.toISOString().slice(0, 10), list = byDay[iso] || [];
+      if (list.length) any = true;
+      var cell = el("button", "cal-hc h" + Math.min(3, list.length)); cell.type = "button";
+      var mx = list.reduce(function (m, i) { return i.implied_pct != null && i.implied_pct > m ? i.implied_pct : m; }, 0);
+      cell.setAttribute("aria-label", A.short(iso) + ": " + list.length + " dated " + (list.length === 1 ? "item" : "items") + (mx ? ", largest options-implied move ±" + mx.toFixed(1) + "%" : ""));
+      cell.appendChild(el("small", null, DOW[d.getUTCDay()]));
+      cell.appendChild(el("b", null, String(d.getUTCDate())));
+      cell.appendChild(el("i", null, list.length ? String(list.length) : ""));
+      cell.addEventListener("click", function (day) { return function () { var t = document.querySelector('.cal-card[data-day="' + day + '"]'); if (t) t.scrollIntoView({ block: "center" }); }; }(iso));
+      wrap.appendChild(cell);
+    }
+    return any ? wrap : null;
   }
 
   var RANGES = [["1W", 7], ["2W", 14], ["30D", 30], ["All", 99999]];
@@ -82,7 +105,8 @@
     if (view === "all") {
       var all = (cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && keep(i); });
       if (!all.length) { box.appendChild(el("p", "ev-thin", "Nothing dated in this window.")); return; }
-      var last = "";
+      var last = "", hs = heatStrip(all);
+      if (hs) box.appendChild(hs);
       all.forEach(function (i) {
         var b = bucket(i);
         if (b !== last) { box.appendChild(el("h2", "cal-day", b)); last = b; }

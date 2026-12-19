@@ -63,3 +63,8 @@
 .an-pill.stale{border-color:#d6a84a;color:#d6a84a}
 .an-pill.fresh{border-color:#5fbf8f;color:#5fbf8f}
 .sk-inline{display:inline-block;vertical-align:middle}.sk-inline[open]{display:block}
+
+/* term + plain subtitle */
+.an-term{display:inline-flex;flex-direction:column;line-height:1.1;text-align:left}
+.an-term small{font-size:.66rem;font-weight:500;color:var(--muted-dim,#8a96b0);letter-spacing:.02em}
+.ec-pill .an-term{align-items:center}

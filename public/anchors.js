@@ -5,13 +5,13 @@
 (function () {
   "use strict";
   var KINDS = {
-    earnings: { label: "Earnings", cls: "k-earn", color: "#b9a6ff" },
-    macro: { label: "Macro", cls: "k-macro", color: "#6aa7ff" },
-    opex: { label: "OPEX", cls: "k-opex", color: "#7fd0e6" },
-    speaker: { label: "Speaker", cls: "k-spk", color: "#d6a84a" },
-    filing: { label: "Filing", cls: "k-file", color: "#5fbf8f" },
-    policy: { label: "Policy", cls: "k-policy", color: "#e58fd0" },
-    other: { label: "Event", cls: "k-other", color: "#8a96b0" }
+    earnings: { label: "Earnings", sub: "Company reports", cls: "k-earn", color: "#b9a6ff" },
+    macro: { label: "Macro", sub: "Whole market", cls: "k-macro", color: "#6aa7ff" },
+    opex: { label: "OPEX", sub: "Options expiry day", cls: "k-opex", color: "#7fd0e6" },
+    speaker: { label: "Speaker", sub: "Talk or keynote", cls: "k-spk", color: "#d6a84a" },
+    filing: { label: "Filing", sub: "SEC filing", cls: "k-file", color: "#5fbf8f" },
+    policy: { label: "Policy", sub: "Government or legal", cls: "k-policy", color: "#e58fd0" },
+    other: { label: "Event", sub: "Other", cls: "k-other", color: "#8a96b0" }
   };
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -125,8 +125,8 @@
   /* "Guess from 12-15 · stale" or "Fresh · made ...". The guess is old when its features predate the last close. */
   function freshStamp(b) {
     if (!b) return null;
-    var from = b.feature_date ? "from the close of " + short(b.feature_date) : "";
-    return b.stale ? { cls: "stale", text: "Guess is old · " + from } : { cls: "fresh", text: "Fresh guess · " + from };
+    var from = b.feature_date ? "Guess from " + short(b.feature_date) : "Guess";
+    return b.stale ? { cls: "stale", text: from + " · old" } : { cls: "fresh", text: from + " · fresh" };
   }
   function mt(iso) {
     var d = new Date(iso);
@@ -165,7 +165,21 @@
     return svg;
   }
 
+  /* The real term as the label, a 2-4 word plain subtitle under it. Subtitles come from the shared glossary (glossary.js). */
+  function term(key, cls) {
+    var g = window.GLOSSARY && window.GLOSSARY.terms && window.GLOSSARY.terms[key];
+    var w = el("span", "an-term" + (cls ? " " + cls : ""));
+    w.appendChild(el("b", null, g ? g.tech : key));
+    if (g) w.appendChild(el("small", null, g.plain));
+    return w;
+  }
+  function termWord(key) { var g = window.GLOSSARY && window.GLOSSARY.terms && window.GLOSSARY.terms[key]; return g ? g.tech : key; }
+  /* VIX rule-of-thumb bands (display wording only): under 15 calm, 15-25 normal, 25-30 elevated, 30+ high */
+  var FEAR = [[15, "Calm", "#5fbf8f"], [25, "Normal", "#6aa7ff"], [30, "Elevated", "#e8b84f"], [999, "High", "#e0645c"]];
+  function fearBand(v) { for (var i = 0; i < FEAR.length; i++) if (v < FEAR[i][0]) return { word: FEAR[i][1], color: FEAR[i][2], i: i }; return { word: "High", color: FEAR[3][2], i: 3 }; }
+
   window.Anchors = {
+    term: term, termWord: termWord, fearBand: fearBand, FEAR: FEAR,
     countUp: countUp, sparkline: sparkline, ratioInfo: ratioInfo, freshStamp: freshStamp, mt: mt,
     KINDS: KINDS, kindOf: kindOf, short: short, full: full, daysAway: daysAway, daysBetween: daysBetween, inWords: inWords,
     todayCalgary: todayCalgary, thirdFridays: thirdFridays, timesNormal: timesNormal, newsName: newsName, powerName: powerName,

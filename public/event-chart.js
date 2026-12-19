@@ -75,19 +75,19 @@
     var cone = N > VOLWIN + HORIZON + 30 ? coneCheck(ch.close, opts.thr) : { enough: false, n: 0 };
     var narrow = !!opts.narrow, VW = narrow ? 520 : 900;
     var layerDefs = [];
-    if (opts.fear && opts.fear.close && opts.fear.close.length) layerDefs.push(["fear", "Market Fear (VIX)"]);
+    if (opts.fear && opts.fear.close && opts.fear.close.length) layerDefs.push(["fear", "VIX", "Fear index"]);
     var bk = Object.keys(opts.bench || {});
-    if (bk.length) layerDefs.push(["bench", "vs " + (opts.bench.SMH ? "SMH" : bk[0])]);
-    if ((ch.volume_flags || []).length) layerDefs.push(["vol", "Volume"]);
-    if (opts.insiders && opts.insiders.length) layerDefs.push(["ins", "Insiders"]);
+    if (bk.length) layerDefs.push(["bench", "vs " + (opts.bench.SMH ? "SMH" : bk[0]), opts.bench.SMH ? "Chip stocks fund" : "S&P 500 fund"]);
+    if ((ch.volume_flags || []).length) layerDefs.push(["vol", "Volume", "Busy days"]);
+    if (opts.insiders && opts.insiders.length) layerDefs.push(["ins", "Insiders", "Form 4 buys, sales"]);
 
     var pills = h("div", "ec-pills");
     var ro = h("div", "ec-readout"); ro.setAttribute("aria-live", "polite");
     var wrap = h("div", "ec-wrap");
     var chips = h("div", "ec-chips");
-    var insNote = h("p", "ec-hint", "Insiders: ▲ open-market buy, ▼ open-market sale, hollow ▽ = pre-scheduled (10b5-1) sale. From SEC Form 4. Activity, not a prediction."); insNote.hidden = true;
+    var insNote = h("p", "ec-hint", "▲ buy · ▼ sale · hollow ▽ pre-scheduled sale (10b5-1). SEC Form 4."); insNote.hidden = true;
     var asof = h("p", "ec-hint ec-asof");
-    var hint = h("p", "ec-hint", "Drag a finger across the chart to read any day · pinch to zoom · double-tap to reset");
+    var hint = h("p", "ec-hint", "Drag to read · pinch to zoom · double-tap resets");
     host.appendChild(pills); host.appendChild(ro); host.appendChild(wrap);
     if (layerDefs.length) host.appendChild(chips);
     host.appendChild(insNote); host.appendChild(asof); host.appendChild(hint);
@@ -99,7 +99,8 @@
       pills.appendChild(b);
     });
     layerDefs.forEach(function (L) {
-      var b = h("button", "ec-pill ec-layer", L[1]); b.type = "button"; b.setAttribute("aria-pressed", "false");
+      var b = h("button", "ec-pill ec-layer"); b.type = "button"; b.setAttribute("aria-pressed", "false");
+      var lw = h("span", "an-term"); lw.appendChild(h("b", null, L[1])); if (L[2]) lw.appendChild(h("small", null, L[2])); b.appendChild(lw);
       b.addEventListener("click", function () { S.layers[L[0]] = !S.layers[L[0]]; insNote.hidden = !S.layers.ins; b.setAttribute("aria-pressed", S.layers[L[0]] ? "true" : "false"); draw(); });
       chips.appendChild(b);
     });
@@ -118,7 +119,7 @@
       ro.appendChild(h("span", "ec-ro-d", window.Anchors ? window.Anchors.full(d) : d));
       ro.appendChild(h("b", "ec-ro-p", p == null ? "n/a" : "$" + p.toFixed(2)));
       if (p != null && pv != null) { var c = (p / pv - 1) * 100; ro.appendChild(h("span", "ec-ro-c " + (c >= 0 ? "up" : "dn"), sgn(c))); }
-      if (S.layers.fear) { var fv = fearAt(d); if (fv != null) ro.appendChild(h("span", "ec-ro-t", "Fear " + fv.toFixed(1) + " · " + band(fv))); }
+      if (S.layers.fear) { var fv = fearAt(d); if (fv != null) ro.appendChild(h("span", "ec-ro-t", "VIX " + fv.toFixed(1) + " · " + band(fv))); }
       var ev = (opts.anchors || []).filter(function (a) { return a.date === d; })[0];
       if (ev) ro.appendChild(h("span", "ec-ro-e", ev.title));
     }
@@ -129,7 +130,7 @@
       Array.prototype.forEach.call(pills.children, function (b) { b.setAttribute("aria-pressed", String(+b.dataset.k === k || (b.textContent === "All" && k === N)) ); });
       var shortD = function (d) { return window.Anchors ? window.Anchors.short(d) : d; }, lastOf = function (arr) { return arr && arr.length ? arr[arr.length - 1] : null; };
       var parts = ["Price " + shortD(ch.dates[N - 1])];
-      if (S.layers.fear && opts.fear) parts.push("Market Fear " + shortD(lastOf(opts.fear.dates)) + " (FRED)");
+      if (S.layers.fear && opts.fear) parts.push("VIX " + shortD(lastOf(opts.fear.dates)) + " (FRED)");
       if (S.layers.bench && bk.length) parts.push("vs " + (opts.bench.SMH ? "SMH" : bk[0]) + " " + shortD(lastOf((opts.bench.SMH || opts.bench[bk[0]]).dates)));
       if (S.layers.vol) parts.push("Volume " + shortD(ch.dates[N - 1]));
       if (S.layers.ins && opts.insiders && opts.insiders.length) parts.push("Insiders through " + shortD(opts.insiders[opts.insiders.length - 1].date) + " (SEC Form 4)");
@@ -232,7 +233,7 @@
         for (i = Math.max(0, a0); i < N; i++) { var fv = fearAt(ch.dates[i]); if (fv != null) pts2.push(X(i) + "," + (y0 + SH - (Math.min(hi2, Math.max(lo2, fv)) - lo2) / (hi2 - lo2) * SH)); }
         if (pts2.length > 1) sv("polyline", { points: pts2.join(" "), fill: "none", stroke: "#e8b84f", "stroke-width": 1.6 }, svg);
         text(L - 6, y0 + 14, "VIX", "end");
-        var last = fearAt(ch.dates[N - 1]); if (last != null) text(VW - R - 4, y0 + 12, "Market Fear " + last.toFixed(1) + " · " + band(last), "end", "#e8b84f");
+        var last = fearAt(ch.dates[N - 1]); if (last != null) text(VW - R - 4, y0 + 12, "VIX " + last.toFixed(1) + " · " + band(last), "end", "#e8b84f");
         yb += SH + 8;
       });
       /* date axis: a tick at the first session of every month (every few days when zoomed in), year on January */

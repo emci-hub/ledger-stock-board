@@ -46,3 +46,11 @@
 .cal-side{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
 .cal-pm{font-weight:800;font-variant-numeric:tabular-nums;padding:2px 10px;border-radius:999px;background:#1c2440}
 .cal-more{padding:8px 14px 4px 18px;border-left:2px solid var(--bg-line,#26304f);margin-left:10px}
+
+/* at-a-glance heat strip */
+.cal-heat{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;margin:6px 0 12px}
+.cal-hc{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:52px;padding:2px 0;border-radius:8px;border:1px solid var(--bg-line,#26304f);background:#0d1320;color:inherit;font:inherit;cursor:pointer}
+.cal-hc small{font-size:.62rem;color:var(--muted-dim,#8a96b0)}.cal-hc b{font-size:.9rem}.cal-hc i{font-style:normal;font-size:.62rem;min-height:.8em}
+.cal-hc.h1{background:#17304a}.cal-hc.h2{background:#2c4a78;border-color:#6aa7ff}.cal-hc.h3{background:#4a3a78;border-color:#b9a6ff;font-weight:700}
+@media (max-width:640px){.cal-heat{grid-template-columns:repeat(8,minmax(0,1fr))}}
+.cal-heatcap{grid-column:1/-1;margin:0;font-size:.78rem;color:var(--muted-dim,#8a96b0)}

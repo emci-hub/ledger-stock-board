@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from . import calgary as CAL
+from . import direction_belief as DBL
 from . import league_blind as LB
 from . import market_weather as MW
 from . import relationships as RL
@@ -152,6 +153,17 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     vix_hist = None if vix is None or not len(vix) else {"source": "FRED VIXCLS", "dates": [str(x.date()) for x in vix.index[-keep:]], "close": [_f(float(x), 2) for x in vix.iloc[-keep:]]}
     vxn = MW.load_vix(Path(root), "VXNCLS")
     vxn_hist = None if vxn is None or not len(vxn) else {"source": "FRED VXNCLS (CBOE, citation required)", "dates": [str(x.date()) for x in vxn.index[-keep:]], "close": [_f(float(x), 2) for x in vxn.iloc[-keep:]]}
-    return {"bench": bench, "vix_history": vix_hist, "vxn_history": vxn_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
+    belief = None
+    try:                                                          # Direction BETA: an honest base-rate belief + an append-only live record. A failure here never blocks the Today board.
+        bel = DBL.beliefs(bars, names)
+        stamp = CAL.show(now)
+        DBL.grade(root, bars, stamp)
+        DBL.record(root, bel, bars, stamp)
+        DBL.grade(root, bars, stamp)
+        belief = {"label": "Beta, unproven", "horizon_sessions": DBL.HORIZON, "by_ticker": bel["by_ticker"], "pooled": bel["pooled"], "model_note": bel["model_note"], "scoreboard": DBL.scoreboard(root),
+                  "blind_auc": 0.498, "rule": "Beta comes off only on the bar in docs/plans/driver-lab/DIRECTION-BETA-PREREG.md"}
+    except Exception as e:                                        # noqa: BLE001
+        belief = {"error": f"{type(e).__name__}: {str(e)[:160]}"}
+    return {"bench": bench, "vix_history": vix_hist, "belief": belief, "vxn_history": vxn_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
             "weather": weather_block(bars, vix, names, cfg), "record": record_block(root, cfg), "cards": cards, "evidence": ev,
             "notes": [f"relationship rows left out: {w}" for w in rel_why] + [f"speaker events left out: {w}" for w in ev_why]}

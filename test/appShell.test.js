@@ -107,7 +107,7 @@ test("Today cards keep 4 facts and the honest rules; the stock page never writes
     assert.doesNotMatch(js, /(^|[^a-z_])(p_up|p_down)|feel score/i, f);
   }
   assert.match(read("stock-page.js"), /Direction: /);
-  assert.match(read("stock.html"), /Direction is 50\/50/);
+  assert.match(read("stock.html"), /Direction is Beta/);
 });
 
 test("the dead mockup is gone and nothing else points at it", () => {

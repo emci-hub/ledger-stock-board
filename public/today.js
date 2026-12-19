@@ -388,6 +388,7 @@
         if (window.Shell) window.Shell.setTickers(T.cards.map(function (c) { return c.ticker; }));
         weather(T.weather);
         record(T.record);
+        var bbx = $("belief-board"); if (bbx) { bbx.textContent = ""; if (window.Belief && T.belief && !T.belief.error) bbx.appendChild(window.Belief.board(document, T.belief)); }
         var busy = T.cards.filter(aboveUsual).length, vd = el("p", "tdy-verdict", busy + " of " + T.cards.length + " stocks above usual swing chance (next 5 sessions)");
         $("asof").parentNode.insertBefore(vd, $("asof").nextSibling);
         $("bar").hidden = false;

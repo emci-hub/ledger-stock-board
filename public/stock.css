@@ -150,3 +150,8 @@
 @media (max-width:640px){.sk-r2 .sk-spark{width:100%;flex:1 1 100%}}
 .sk-spark polyline{stroke:#8fb4ff!important}
 .sk-chg-line{margin:4px 0;font-size:.92rem;line-height:1.4}
+.bl-card{background:var(--panel,#141b33);border-radius:12px;padding:14px;margin:10px 0}
+.bl-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.bl-beta{border:1px solid #e8b84f;color:#e8b84f;border-radius:99px;padding:2px 9px;font-size:.72rem;font-weight:700;white-space:nowrap}
+.bl-big{font-size:2.1rem;font-weight:700;margin:6px 0}.bl-big small{font-size:.95rem;font-weight:400;color:#9aa6c0}
+.bl-p{margin:6px 0;font-size:.9rem;line-height:1.45}.bl-rec{border-top:1px solid #2a3350;margin-top:10px;padding-top:6px}

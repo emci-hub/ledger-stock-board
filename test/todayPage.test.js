@@ -42,7 +42,7 @@ test("tap targets are 44px, motion respects the preference, and the weather is l
   assert.match(css, /prefers-reduced-motion:no-preference/);
   assert.match(read("today.js"), /not a forecast/);
   assert.match(read("today.html"), /viewport-fit=cover/);
-  assert.match(read("today.html"), /Direction is 50\/50/);
+  assert.match(read("today.html"), /Direction is Beta/);
 });
 
 test("the nav links to Today", () => {

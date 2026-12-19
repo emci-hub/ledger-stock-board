@@ -85,6 +85,7 @@
       r.forEach(function (t) { var a = el("a", "sk-chip", t); a.href = "/stock/" + encodeURIComponent(t); row.appendChild(a); });
       rb.appendChild(row);
     }
+    var bb = $("belief-board"); if (bb) { bb.textContent = ""; var BL0 = doc && doc.today && doc.today.belief; if (window.Belief && BL0 && !BL0.error) bb.appendChild(window.Belief.board(document, BL0)); }
     var sn = $("since"); sn.textContent = "";
     if (window.Changes) {
       var store = null; try { store = window.localStorage; } catch (e) { store = null; }
@@ -443,7 +444,7 @@
       if (b.base_rate != null) { var bs = A.el("span", "tdy-base"); bs.style.left = Math.max(0, Math.min(100, b.base_rate * 100)) + "%"; m.appendChild(bs); }
       big.appendChild(m);
       var foot = A.el("div", "sk-verdict");
-      foot.appendChild(A.el("span", "an-pill dir", "Direction: 50/50"));
+      foot.appendChild(A.el("span", "an-pill dir", doc.today && doc.today.belief && !doc.today.belief.error ? "Direction: Beta, chance below" : "Direction: 50/50"));
       var fs = A.freshStamp(b); if (fs) foot.appendChild(A.el("span", "an-pill " + fs.cls, fs.text));
       big.appendChild(foot);
       var info = A.el("details", "sk-fold sk-mini"); info.appendChild(A.el("summary", null, "About this guess"));
@@ -453,6 +454,7 @@
       big.appendChild(A.el("p", "tdy-line ev-thin", "No big-move guess stored for this stock yet."));
       big.appendChild(A.el("span", "an-pill dir", "Direction: " + (c ? c.direction : "50/50")));
     }
+    var bx = $("ev-belief"); if (bx) { bx.textContent = ""; var BL = doc.today && doc.today.belief; if (window.Belief && BL && !BL.error) bx.appendChild(window.Belief.card(document, BL, t)); }
     var list = ch && ch.dates ? buildAnchors(t, c, ch) : buildAnchors(t, c, null);
     var chartBox = $("chart"); chartBox.textContent = "";
     var drew = false;

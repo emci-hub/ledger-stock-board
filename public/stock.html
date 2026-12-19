@@ -16,6 +16,7 @@
 <script src="/glossary.js" defer></script>
 <script src="/anchors.js" defer></script>
 <script src="/hot.js" defer></script>
+<script src="/belief.js" defer></script>
 <script src="/changes.js" defer></script>
 <script src="/event-chart.js" defer></script>
 <script src="/stock-chart.js" defer></script>
@@ -32,6 +33,7 @@
     <p class="shell-sub">Pick a stock, or type a ticker in the search box at the top. Research only, not advice.</p>
     <div id="recent"></div>
     <div id="since"></div>
+    <div id="belief-board"></div>
     <div id="hot"></div>
     <div class="tdy-pills" id="sorts" role="group" aria-label="Sort the list"></div>
     <div id="all"></div>
@@ -47,8 +49,9 @@
       <p class="sk-price" id="ev-price" aria-live="polite"></p>
     </div>
     <div class="ec-range" id="ev-range"></div>
-    <p class="shell-sub"><strong>Direction is 50/50.</strong> Research only, not advice. Times are Calgary time.</p>
+    <p class="shell-sub"><strong>Direction is Beta:</strong> a plain base-rate chance, with a live record. Research only, not advice. Times are Calgary time.</p>
     <div id="ev-big" class="an-panel"></div>
+    <div id="ev-belief"></div>
     <div class="an-panel" id="chartpanel">
       <h2 class="an-h">Price <button type="button" class="sk-i" id="legend-btn" aria-label="How to read this chart" aria-expanded="false">i</button></h2>
       <p class="sk-legend" id="legend" hidden></p>

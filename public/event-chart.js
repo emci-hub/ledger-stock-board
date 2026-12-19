@@ -28,6 +28,7 @@
     if (kind === "opex") return "M" + x + " " + (y - r - 1) + " L" + (x + r + 2) + " " + (y + r) + " L" + (x - r - 2) + " " + (y + r) + "Z";
     if (kind === "speaker") { for (i = 0; i < 10; i++) { var rr = i % 2 ? r * 0.55 : r + 3, an = -Math.PI / 2 + i * Math.PI / 5; p.push((i ? "L" : "M") + (x + rr * Math.cos(an)).toFixed(1) + " " + (y + rr * Math.sin(an)).toFixed(1)); } return p.join(" ") + "Z"; }
     if (kind === "policy") { for (i = 0; i < 6; i++) { var a2 = i * Math.PI / 3; p.push((i ? "L" : "M") + (x + (r + 2) * Math.cos(a2)).toFixed(1) + " " + (y + (r + 2) * Math.sin(a2)).toFixed(1)); } return p.join(" ") + "Z"; }
+    if (kind === "news") return "M" + (x - 2) + " " + (y - r - 2) + " h4 v" + (2 * r + 4) + " h-4Z";
     if (kind === "filing" || kind === "other") return "M" + (x - r) + " " + (y - r) + " h" + 2 * r + " v" + 2 * r + " h-" + 2 * r + "Z";
     return null;                                                                       // earnings: a circle
   }

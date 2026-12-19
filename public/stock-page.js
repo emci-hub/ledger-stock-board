@@ -173,6 +173,12 @@
       if (list.some(function (a) { return a.kind === kind && Math.abs(A.daysBetween(a.date, d)) <= 3; })) return;
       list.push({ key: "cal:" + d + ":" + i.label, kind: kind, date: d, upcoming: d >= today, title: i.label, cal: i });
     });
+    var hl = (doc.today && doc.today.headlines && doc.today.headlines[t]) || [], byDay = {}, firstDate = ch && ch.dates ? ch.dates[0] : "";
+    hl.forEach(function (h) { if (h.date >= firstDate) (byDay[h.date] = byDay[h.date] || []).push(h); });
+    Object.keys(byDay).sort().slice(-20).forEach(function (d) {                       // one marker per news day, the newest 20 days, this stock's OWN headlines only
+      var g = byDay[d];
+      list.push({ key: "news:" + d, kind: "news", date: d, upcoming: d > today, title: g[0].title + (g.length > 1 ? " (+" + (g.length - 1) + " more that day)" : ""), news: g });
+    });
     ((ch && ch.events) || []).forEach(function (e) {
       var twin = list.filter(function (a) { return a.kind === "earnings" && Math.abs(A.daysBetween(a.date, e.day0)) <= 2; })[0];
       if (twin && /RESULTS|EARN/.test(String(e.category || e.pool || ""))) { twin.ev = e; return; }   // "Earnings report" + "Earnings beat" are one card
@@ -244,8 +250,13 @@
     top.appendChild(A.el("b", "an-title", a.title));
     box.appendChild(top);
     plainLines(a, ch).forEach(function (l) { if (l) box.appendChild(A.el("p", null, l)); });
+    if (a.news) a.news.slice(0, 6).forEach(function (h) {
+      var p = A.el("p", "an-newsrow"), ln = h.url && /^https:\/\//.test(h.url) ? A.el("a", null, h.title) : A.el("span", null, h.title);
+      if (ln.tagName === "A") { ln.href = h.url; ln.target = "_blank"; ln.rel = "noopener noreferrer"; }
+      p.appendChild(ln); p.appendChild(A.el("small", null, " " + (h.source || "") + " \u00B7 " + h.published + " MT")); box.appendChild(p);
+    });
     if (a.cal) { var bars = A.doorsBars(a.cal); if (bars) box.appendChild(bars); }
-    var src = a.cal ? "Source: " + a.cal.source + (a.cal.manual ? " (typed from desk notes)" : "") : a.spk ? "Source: " + a.spk.source : a.ev ? "Source: SEC filing, read and labelled" : a.rule ? "Source: calendar rule" : "Source: stored price and calendar data";
+    var src = a.news ? "Source: Finnhub company news (free), only headlines that name " + ticker + ". A headline after the 4 PM New York close sits on the next session." : a.cal ? "Source: " + a.cal.source + (a.cal.manual ? " (typed from desk notes)" : "") : a.spk ? "Source: " + a.spk.source : a.ev ? "Source: SEC filing, read and labelled" : a.rule ? "Source: calendar rule" : "Source: stored price and calendar data";
     box.appendChild(A.el("p", "an-src", src));
     if (!onChart) box.appendChild(A.el("p", "an-src", "This date is off the edge of the chart, so it shows here only."));
   }

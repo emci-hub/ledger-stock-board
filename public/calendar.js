@@ -115,6 +115,7 @@
     var today = A.todayCalgary(), y = +today.slice(0, 4), m = +today.slice(5, 7) - 1, wrap = el("div", "cal-months");
     var by = {};
     items.forEach(function (i) { var d = String(i.lands).slice(0, 10); (by[d] = by[d] || []).push(i); });
+    Object.keys(by).forEach(function (d) { by[d].sort(function (a, b) { return (a.news ? 1 : 0) - (b.news ? 1 : 0); }); });   // dated items first, news dots after
     var months = [[y, m]];
     var nm = m === 11 ? [y + 1, 0] : [y, m + 1], key = nm[0] + "-" + String(nm[1] + 1).padStart(2, "0");
     if (Object.keys(by).some(function (d) { return d.slice(0, 7) === key; }) && +today.slice(8) >= 12) months.push(nm);
@@ -137,7 +138,7 @@
       sec.appendChild(g); wrap.appendChild(sec);
     });
     var lg = el("p", "cal-legend");
-    ["earnings", "macro", "opex", "speaker", "filing", "policy"].forEach(function (k) { var s = el("span", "cal-lg"); s.appendChild(shape(k)); s.appendChild(document.createTextNode(" " + A.KINDS[k].label)); lg.appendChild(s); });
+    ["earnings", "macro", "opex", "speaker", "filing", "policy", "news"].forEach(function (k) { var s = el("span", "cal-lg"); s.appendChild(shape(k)); s.appendChild(document.createTextNode(" " + A.KINDS[k].label)); lg.appendChild(s); });
     lg.appendChild(document.createTextNode(" · deeper blue = more dated items that day"));
     wrap.appendChild(lg);
     return wrap;
@@ -224,7 +225,9 @@
     if (!tickers.length) { box.appendChild(el("p", "ev-thin", "Nothing dated for this list yet.")); return; }
     var big = $("big"); big.textContent = "";
     var wide = (cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && i.days_away >= 0 && (kindFilter === "all" || A.kindOf(i.label) === kindFilter); });
-    big.appendChild(monthGrid(wide)); big.appendChild(heatMap(wide, tickers));
+    var hl = (ctx.doc && ctx.doc.today && ctx.doc.today.headlines) || {}, nitems = [], t0 = A.todayCalgary();
+    tickers.forEach(function (t) { var seen = {}; (hl[t] || []).forEach(function (h) { var da = A.daysBetween(t0, h.date); if (da >= -14 && da <= 3 && !seen[h.date]) { seen[h.date] = 1; nitems.push({ ticker: t, lands: h.date, label: "News: " + h.title, days_away: da, news: true }); } }); });
+    big.appendChild(monthGrid(wide.concat(nitems))); big.appendChild(heatMap(wide, tickers));
     if (view === "all") {
       var all = (cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && keep(i); });
       if (!all.length) { box.appendChild(el("p", "ev-thin", "Nothing dated in this window.")); return; }

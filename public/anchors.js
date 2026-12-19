@@ -11,6 +11,7 @@
     speaker: { label: "Speaker", sub: "Talk or keynote", cls: "k-spk", color: "#d6a84a" },
     filing: { label: "Filing", sub: "SEC filing", cls: "k-file", color: "#5fbf8f" },
     policy: { label: "Policy", sub: "Government or legal", cls: "k-policy", color: "#e58fd0" },
+    news: { label: "News", sub: "Company headline", cls: "k-news", color: "#f0a35e" },
     other: { label: "Event", sub: "Other", cls: "k-other", color: "#8a96b0" }
   };
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -23,6 +24,7 @@
   }
   function kindOf(label) {
     var s = String(label || "").toLowerCase();
+    if (/^news: /.test(s)) return "news";
     if (/earn|results|quarter/.test(s)) return "earnings";
     if (/expir|opex|options/.test(s)) return "opex";
     if (/hearing|committee|deadline|lawsuit|\bsuit\b|response due|senate|congress|tariff|export (rule|control)|ruling|antitrust/.test(s)) return "policy";

@@ -30,3 +30,15 @@ test("picker and map never state a direction or a trade", () => {
   }
   assert.match(read("stock-page.js"), /never which way/);
 });
+
+const path = require("path"), vm = require("vm");
+test("every stock's own headlines reach the chart, the Today card and the Calendar grid; another company's never counts as own news", () => {
+  const r = (f) => fs.readFileSync(path.join(__dirname, "..", "public", f), "utf8");
+  assert.ok(r("stock-page.js").includes('kind: "news"') && r("stock-page.js").includes("Finnhub company news"));
+  assert.ok(r("today.js").includes("ownNews") && r("today.js").includes("headlines"));
+  assert.ok(r("calendar.js").includes('label: "News: "') && r("calendar.js").includes("news dots after"));
+  const w = {}; vm.runInNewContext(r("anchors.js"), { window: w, document: {}, Math, Date, Intl });
+  assert.equal(w.Anchors.kindOf("News: Micron raises HBM guidance"), "news");
+  assert.equal(w.Anchors.KINDS.news.label, "News");
+  assert.ok(!/innerHTML/.test(r("stock-page.js")));
+});

@@ -46,7 +46,28 @@ test("the band has an inner 50% tier learned the same out-of-sample way", () => 
   const c = EC.coneCheck(walk(500, 11, 0.02), null);
   assert.ok(c.kIn > 0 && c.kIn < c.k);
   const js = read("event-chart.js");
-  assert.match(js, /"50% · 68%"/);
+  assert.match(js, /dark core, 50%/);
   assert.match(js, /68% swing band runs about/);          // plain-text summary for screen readers
   assert.match(read("today.js"), /chips \(SMH\)/);        // a move is never shown without the sector next to it
+});
+
+test("the guess's big-move line is in 'times a normal day', so 3.75 is not 375%", () => {
+  const c = EC.coneCheck(walk(600, 11, 0.02), 3.75);
+  assert.ok(c.bigShare > 0.005 && c.bigShare < 0.35, "share of windows past 3.75 normal days: " + c.bigShare);
+  const js = read("event-chart.js");
+  assert.doesNotMatch(js, /lastC \* \(1 [+-] s? ?\*? ?thr\)/);
+  assert.match(js, /thr \* sig/);
+  assert.match(js, /Math\.max\(0, lo - pad\)/);                 // a price axis never goes below $0
+});
+
+test("price ticks are round and inside the range", () => {
+  const t = EC.niceTicks(97.4, 131.2, 4);
+  assert.ok(t.length >= 3 && t.length <= 7);
+  t.forEach((v) => assert.ok(v >= 97.4 && v <= 131.2));
+  assert.ok(t.every((v) => Math.abs(v / 5 - Math.round(v / 5)) < 1e-9 || Math.abs(v * 2 - Math.round(v * 2)) < 1e-9));
+  assert.deepEqual(Array.from(EC.niceTicks(0, 100, 4)), [0, 25, 50, 75, 100]);
+});
+
+test("dates older than the view are not drawn on its first day", () => {
+  assert.match(read("event-chart.js"), /a\.date < ch\.dates\[a0\]\) return/);
 });

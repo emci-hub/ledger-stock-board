@@ -130,7 +130,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         if g is not None:
             big = {"p_big": _f(g.get("p_boost"), 3), "base_rate": _f(g.get("p_base_rate"), 3), "feature_date": str(pd.Timestamp(g["feature_date"]).date()), "made_at": CAL.show(g["made_at"]),
                    "stale": bool(pd.Timestamp(g["feature_date"]) < last_closed_now), "before_bell": bool(g.get("before_bell", False)),
-                   "thr": _f(g.get("thr"), 4)}   # the guess's own "big move" line (abnormal 5-session move); None on older guess files
+                   "thr": _f(g.get("thr"), 4)}   # the guess's own "big move" line: the 5-session abnormal move in TIMES A NORMAL DAY (e.g. 3.75), not a fraction; None on older guess files
         allev = [{"lands": e.get("lands"), "label": e.get("label"), "source": e.get("source"), "kind": e.get("kind"), "merged": e.get("merged", 1)} for e in (structure.get(t, {}).get("events") or [])]
         # emci 2026-12-19: a pillar's headline linked onto this name (kind "linked") is news, never this name's own dated event, so it can't show up as "Next:".
         evs = [e for e in allev if e["kind"] != "linked"][:int(S["max_events"])]

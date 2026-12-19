@@ -33,6 +33,15 @@
   }
   function kindColor(kind) { var K = window.Anchors && window.Anchors.KINDS; return (K && K[kind] ? K[kind].color : "#8a96b0"); }
   function dayDiff(a, b) { return Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 86400000); }
+  /* round price ticks: about `want` of them, on 1, 2, 2.5, 5 x 10^n steps */
+  function niceTicks(lo, hi, want) {
+    var raw = (hi - lo) / want, mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), step = mag, c = [1, 2, 2.5, 5, 10], j;
+    for (j = 0; j < c.length; j++) { step = c[j] * mag; if (step >= raw) break; }
+    var out = [], v = Math.ceil(lo / step) * step;
+    for (; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
+    return out;
+  }
+  function usd(v) { return "$" + (v >= 100 ? v.toFixed(0) : v.toFixed(2)); }
   function sgn(x, d) { return (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d == null ? 1 : d) + "%"; }
 
   /* ---------- the swing band and its honesty check (pure, tested) ---------- */
@@ -47,12 +56,12 @@
      70% of windows only; coverage is then reported on the LAST 30% (out of sample), so it is not marked on its own homework.
      Windows overlap, so the independent count is about n / HORIZON; the page says so. */
   function coneCheck(close, thr) {
-    var z = [], mv = [], t, N = close.length;
+    var z = [], mv = [], t, N = close.length;   /* mv = 5-session |move| in units of the stock's normal daily move, the same units as the guess's big-move line */
     for (t = VOLWIN; t + HORIZON < N; t++) {
       if (close.slice(t - VOLWIN, t + HORIZON + 1).some(function (x) { return x == null || !(x > 0); })) continue;
       var s = sigmaAt(close, t) * Math.sqrt(HORIZON), m = Math.abs(Math.log(close[t + HORIZON] / close[t]));
       if (!(s > 0)) continue;
-      z.push(m / s); mv.push(m);
+      z.push(m / s); mv.push(m / (s / Math.sqrt(HORIZON)));
     }
     var n = z.length;
     if (n < 30) return { n: n, enough: false };
@@ -86,11 +95,12 @@
     var wrap = h("div", "ec-wrap");
     var chips = h("div", "ec-chips");
     var insNote = h("p", "ec-hint", "▲ buy · ▼ sale · hollow ▽ pre-scheduled sale (10b5-1). SEC Form 4."); insNote.hidden = true;
+    var bandNote = h("p", "ec-hint ec-band");
     var asof = h("p", "ec-hint ec-asof");
     var hint = h("p", "ec-hint", "Drag to read · pinch to zoom · double-tap resets");
     host.appendChild(pills); host.appendChild(ro); host.appendChild(wrap);
     if (layerDefs.length) host.appendChild(chips);
-    host.appendChild(insNote); host.appendChild(asof); host.appendChild(hint);
+    host.appendChild(insNote); host.appendChild(bandNote); host.appendChild(asof); host.appendChild(hint);
 
     FRAMES.forEach(function (f) {
       var b = h("button", "ec-pill", f[0]); b.type = "button";
@@ -134,7 +144,7 @@
       if (S.layers.bench && bk.length) parts.push("vs " + (opts.bench.SMH ? "SMH" : bk[0]) + " " + shortD(lastOf((opts.bench.SMH || opts.bench[bk[0]]).dates)));
       if (S.layers.vol) parts.push("Volume " + shortD(ch.dates[N - 1]));
       if (S.layers.ins && opts.insiders && opts.insiders.length) parts.push("Insiders through " + shortD(opts.insiders[opts.insiders.length - 1].date) + " (SEC Form 4)");
-      asof.textContent = "Data as of: " + parts.join(" · ");
+      asof.textContent = "Data as of: " + parts.join(" · "); bandNote.textContent = "";
       var strips = [];
       if (S.layers.fear) strips.push("fear");
       var SH = 50, PH = 250, VOLH = S.layers.vol ? 26 : 0, AX = 30, T0 = 8, L = narrow ? 46 : 52, R = 10;
@@ -147,12 +157,14 @@
       var vis = [], i;
       for (i = a0; i < N; i++) if (ch.close[i] != null) vis.push(ch.close[i]);
       var lo = Math.min.apply(0, vis), hi = Math.max.apply(0, vis);
-      var thr = opts.thr;
-      if (sig) { var w5 = sig * Math.sqrt(HORIZON) * kmul; lo = Math.min(lo, lastC * Math.exp(-w5)); hi = Math.max(hi, lastC * Math.exp(w5)); if (thr != null) { lo = Math.min(lo, lastC * (1 - thr)); hi = Math.max(hi, lastC * (1 + thr)); } }
-      var pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
-      var Y = function (v) { return T0 + (hi - v) / (hi - lo) * (PH - T0); };
+      var thr = opts.thr, tf = thr != null && sig ? thr * sig : null;   // thr is in 'times a normal day' (guess units), so as a price fraction it is thr x daily volatility
+      if (tf != null && !(tf > 0 && tf < 1)) tf = null;              // never let a bad number stretch the axis
+      if (sig) { var w5 = sig * Math.sqrt(HORIZON) * kmul; lo = Math.min(lo, lastC * Math.exp(-w5)); hi = Math.max(hi, lastC * Math.exp(w5)); if (tf != null) { lo = Math.min(lo, lastC * Math.exp(-tf)); hi = Math.max(hi, lastC * Math.exp(tf)); } }
+      var pad = (hi - lo) * 0.06 || 1; lo = Math.max(0, lo - pad); hi += pad;   // a price can never be below $0
+      var EV = 24;                                                              // a thin strip at the top holds the date markers, so they never sit on the price line
+      var Y = function (v) { return T0 + EV + (hi - v) / (hi - lo) * (PH - T0 - EV); };
       var text = function (x, y, s, anchor, fill) { var t = sv("text", { x: x, y: y, fill: fill || "#8a96b0", "font-size": 12, "text-anchor": anchor || "start" }, svg); t.textContent = s; return t; };
-      [0.15, 0.5, 0.85].forEach(function (f) { var v = lo + (hi - lo) * f; sv("line", { x1: L, x2: VW - R, y1: Y(v), y2: Y(v), stroke: "#1c2542" }, svg); text(L - 6, Y(v) + 4, "$" + v.toFixed(0), "end"); });
+      niceTicks(lo, hi, 4).forEach(function (v) { sv("line", { x1: L, x2: VW - R, y1: Y(v), y2: Y(v), stroke: "#1c2542" }, svg); text(L - 6, Y(v) + 4, "$" + (v >= 100 || v % 1 === 0 ? v.toFixed(0) : v.toFixed(2)), "end"); });
 
       /* future zone */
       var xl = X(N - 1), xr = VW - R;
@@ -168,9 +180,9 @@
         }
         var x5 = X(N - 1 + HORIZON);
         sv("line", { x1: xl, x2: x5, y1: Y(lastC), y2: Y(lastC), stroke: "#9aa6c0", "stroke-dasharray": "2 3" }, svg);
-        if (thr != null) [1, -1].forEach(function (s) { var yy = Y(lastC * (1 + s * thr)); sv("line", { x1: xl, x2: x5 + 14, y1: yy, y2: yy, stroke: "#e8b84f", "stroke-dasharray": "5 4" }, svg); text(x5 + 16, yy + 4, (s > 0 ? "+" : "−") + (thr * 100).toFixed(0) + "%", "start", "#e8b84f"); });
-        if (cone.enough) text(xl + 4, Y(lastC) + 15, "50% · 68%", "start", "#cfe0ff");
-        var lowB = lastC * Math.exp(-sig * Math.sqrt(HORIZON) * kmul), highB = lastC * Math.exp(sig * Math.sqrt(HORIZON) * kmul);
+        if (tf != null) [1, -1].forEach(function (s) { var pv = lastC * Math.exp(s * tf), yy = Y(pv); sv("line", { x1: xl, x2: x5 + 14, y1: yy, y2: yy, stroke: "#e8b84f", "stroke-dasharray": "5 4" }, svg); text(x5 + 16, yy + 4, (s > 0 ? "+" : "−") + ((Math.exp(tf) - 1) * 100).toFixed(0) + "% " + usd(pv), "start", "#e8b84f"); });
+        var lowB = lastC * Math.exp(-sig * Math.sqrt(HORIZON) * kmul), highB = lastC * Math.exp(sig * Math.sqrt(HORIZON) * kmul), lowI = cone.enough ? lastC * Math.exp(-sig * Math.sqrt(HORIZON) * cone.kIn) : null, highI = cone.enough ? lastC * Math.exp(sig * Math.sqrt(HORIZON) * cone.kIn) : null;
+        bandNote.textContent = "Next 5 sessions: the 68% swing band is " + usd(lowB) + " to " + usd(highB) + (lowI != null ? " (dark core, 50%: " + usd(lowI) + " to " + usd(highI) + ")" : "") + (tf != null ? ". Dashed lines: the guess\u2019s big-move size, " + ((Math.exp(tf) - 1) * 100).toFixed(0) + "% from the last close." : ".");
         svg.setAttribute("aria-label", (opts.ticker || "") + " price chart. Last close $" + lastC.toFixed(2) + ". Over the next 5 sessions the 68% swing band runs about $" + lowB.toFixed(0) + " to $" + highB.toFixed(0) + ". Direction is 50/50.");
       }
       /* benchmark ghost line: both series rebased to 100 at the left edge of the view */
@@ -187,15 +199,15 @@
       var pp = []; for (i = a0; i < N; i++) if (ch.close[i] != null) pp.push(X(i) + "," + Y(ch.close[i]));
       sv("polyline", { points: pp.join(" "), fill: "none", stroke: "#dbe3f3", "stroke-width": narrow ? 2.3 : 1.9, "stroke-linejoin": "round" }, svg);
       sv("line", { x1: xl, x2: xl, y1: T0, y2: PH, stroke: "#ffffff", opacity: 0.25 }, svg);
-      text(xl - 4, T0 + 10, "last close", "end");
+      text(xl - 4, PH - 6, "last close", "end");
 
       /* anchors: finger-sized buttons */
       var stack = {};
       (opts.anchors || []).forEach(function (a) {
         var x, y, idx = -1, j;
-        if (a.date <= ch.dates[N - 1]) { for (j = a0; j < N; j++) if (ch.dates[j] >= a.date) { idx = j; break; } if (idx < 0) return; x = X(idx); y = ch.close[idx] != null ? Y(ch.close[idx]) : T0 + 20; }
-        else { var ah = Math.round(dayDiff(ch.dates[N - 1], a.date) * 5 / 7); if (ah > FUT) return; x = X(N - 1 + Math.max(1, ah)); y = T0 + 16; }
-        var col = kindColor(a.kind), n = stack[Math.round(x)] = (stack[Math.round(x)] || 0) + 1; y = y - (n - 1) * 22;
+        if (a.date <= ch.dates[N - 1]) { if (a.date < ch.dates[a0]) return; for (j = a0; j < N; j++) if (ch.dates[j] >= a.date) { idx = j; break; } if (idx < 0) return; x = X(idx); y = T0 + 12; }   // dates older than the view are simply not drawn (they used to pile up on its first day)
+        else { var ah = Math.round(dayDiff(ch.dates[N - 1], a.date) * 5 / 7); if (ah > FUT) return; x = X(N - 1 + Math.max(1, ah)); y = T0 + 12; }
+        var col = kindColor(a.kind), n = stack[Math.round(x)] = (stack[Math.round(x)] || 0) + 1; x += (n - 1) * 20;   // same day: side by side in the strip
         var r = a.size || (narrow ? 8 : 7);
         var g = sv("g", { "data-key": a.key, style: "cursor:pointer", tabindex: "0", role: "button", "aria-label": (a.title || a.kind) + ", " + a.date + (a.upcoming ? ", upcoming" : "") }, svg);
         sv("line", { x1: x, x2: x, y1: T0, y2: PH, stroke: col, "stroke-width": a.upcoming ? 1.6 : 1.1, "stroke-dasharray": a.upcoming ? "5 4" : "2 4", opacity: a.upcoming ? 0.95 : 0.45 }, g);
@@ -288,5 +300,5 @@
     return found;
   }
 
-  window.EventChart = { mount: mount, highlight: highlight, coneCheck: coneCheck };
+  window.EventChart = { mount: mount, highlight: highlight, coneCheck: coneCheck, niceTicks: niceTicks };
 }());

@@ -63,3 +63,19 @@ test("the chart has a date axis and tappable markers (not hover-only)", () => {
   assert.match(read("anchors.css"), /min-height:52px/);
   assert.match(read("anchors.css"), /prefers-reduced-motion:reduce/);
 });
+
+test("count-up lands on the final number at once under reduced motion, and a sparkline needs 5 closes", () => {
+  const node = { textContent: "" };
+  const w2 = {}; vm.runInNewContext(read("anchors.js"), { window: w2, document: {}, Intl, Date, requestAnimationFrame: () => { throw new Error("must not animate"); } });
+  w2.matchMedia = () => ({ matches: true }); w2.Anchors.countUp(node, 42.4, (v) => Math.round(v) + "%");
+  assert.equal(node.textContent, "42%");
+  assert.equal(win.Anchors.sparkline([1, 2, 3], 200, 34), null);
+  for (const f of ["today.js", "stock-page.js"]) assert.match(read(f), /countUp/);
+});
+
+test("each date type has its own marker shape on the chart and its own tag shape", () => {
+  const js = read("event-chart.js"), css = read("anchors.css");
+  for (const k of ["macro", "opex", "speaker", "policy", "filing"]) assert.match(js, new RegExp('kind === "' + k + '"'));
+  for (const c of ["k-macro", "k-opex", "k-spk", "k-file", "k-policy"]) assert.match(css, new RegExp("\\.an-tag\\." + c + "::before"));
+  assert.match(js, /Data as of:/);
+});

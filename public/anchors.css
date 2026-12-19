@@ -15,7 +15,15 @@
 .an-pill.none{background:transparent;color:var(--muted-dim,#8a96b0);border:1px solid var(--bg-line,#26304f)}
 
 .an-tag{display:inline-flex;align-items:center;gap:6px;font-size:.75rem;font-weight:700;color:var(--kc);padding:2px 9px 2px 8px;border-radius:999px;border:1px solid var(--kc);background:#0d1320}
-.an-tag::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--kc)}
+.an-tag::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--kc)}
+/* one shape per date type, so colour is never the only cue (same shapes as the chart markers) */
+.an-tag.k-earn::before{border-radius:50%}
+.an-tag.k-macro::before{border-radius:0;transform:rotate(45deg) scale(.85)}
+.an-tag.k-opex::before{border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.an-tag.k-spk::before{border-radius:0;clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)}
+.an-tag.k-file::before{border-radius:2px}
+.an-tag.k-policy::before{border-radius:0;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.an-spark{display:block;width:100%;height:34px;margin:4px 0}
 
 /* the strip under the chart */
 .an-strip{display:flex;gap:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;padding:10px 2px 6px;scrollbar-width:thin}
@@ -54,3 +62,4 @@
 .an-tag.k-policy{border-color:#e58fd0;color:#e58fd0}
 .an-pill.stale{border-color:#d6a84a;color:#d6a84a}
 .an-pill.fresh{border-color:#5fbf8f;color:#5fbf8f}
+.sk-inline{display:inline-block;vertical-align:middle}.sk-inline[open]{display:block}

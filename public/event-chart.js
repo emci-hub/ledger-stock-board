@@ -21,6 +21,16 @@
     return n;
   }
   function h(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  /* one marker shape per date type (same as the tag shapes): Earnings circle, Macro diamond, OPEX triangle, Speaker star, Filing square, Policy hexagon */
+  function markerPath(kind, x, y, r) {
+    var i, p = [];
+    if (kind === "macro") return "M" + x + " " + (y - r - 2) + " L" + (x + r + 2) + " " + y + " L" + x + " " + (y + r + 2) + " L" + (x - r - 2) + " " + y + "Z";
+    if (kind === "opex") return "M" + x + " " + (y - r - 1) + " L" + (x + r + 2) + " " + (y + r) + " L" + (x - r - 2) + " " + (y + r) + "Z";
+    if (kind === "speaker") { for (i = 0; i < 10; i++) { var rr = i % 2 ? r * 0.55 : r + 3, an = -Math.PI / 2 + i * Math.PI / 5; p.push((i ? "L" : "M") + (x + rr * Math.cos(an)).toFixed(1) + " " + (y + rr * Math.sin(an)).toFixed(1)); } return p.join(" ") + "Z"; }
+    if (kind === "policy") { for (i = 0; i < 6; i++) { var a2 = i * Math.PI / 3; p.push((i ? "L" : "M") + (x + (r + 2) * Math.cos(a2)).toFixed(1) + " " + (y + (r + 2) * Math.sin(a2)).toFixed(1)); } return p.join(" ") + "Z"; }
+    if (kind === "filing" || kind === "other") return "M" + (x - r) + " " + (y - r) + " h" + 2 * r + " v" + 2 * r + " h-" + 2 * r + "Z";
+    return null;                                                                       // earnings: a circle
+  }
   function kindColor(kind) { var K = window.Anchors && window.Anchors.KINDS; return (K && K[kind] ? K[kind].color : "#8a96b0"); }
   function dayDiff(a, b) { return Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 86400000); }
   function sgn(x, d) { return (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d == null ? 1 : d) + "%"; }
@@ -75,10 +85,11 @@
     var wrap = h("div", "ec-wrap");
     var chips = h("div", "ec-chips");
     var insNote = h("p", "ec-hint", "Insiders: ▲ open-market buy, ▼ open-market sale, hollow ▽ = pre-scheduled (10b5-1) sale. From SEC Form 4. Activity, not a prediction."); insNote.hidden = true;
+    var asof = h("p", "ec-hint ec-asof");
     var hint = h("p", "ec-hint", "Drag a finger across the chart to read any day · pinch to zoom · double-tap to reset");
     host.appendChild(pills); host.appendChild(ro); host.appendChild(wrap);
     if (layerDefs.length) host.appendChild(chips);
-    host.appendChild(insNote); host.appendChild(hint);
+    host.appendChild(insNote); host.appendChild(asof); host.appendChild(hint);
 
     FRAMES.forEach(function (f) {
       var b = h("button", "ec-pill", f[0]); b.type = "button";
@@ -115,6 +126,13 @@
       wrap.textContent = "";
       var k = Math.min(S.k, N), a0 = N - k, FUT = k <= 10 ? 10 : 15, e0 = N - 1 + FUT;
       Array.prototype.forEach.call(pills.children, function (b) { b.setAttribute("aria-pressed", String(+b.dataset.k === k || (b.textContent === "All" && k === N)) ); });
+      var shortD = function (d) { return window.Anchors ? window.Anchors.short(d) : d; }, lastOf = function (arr) { return arr && arr.length ? arr[arr.length - 1] : null; };
+      var parts = ["Price " + shortD(ch.dates[N - 1])];
+      if (S.layers.fear && opts.fear) parts.push("Market Fear " + shortD(lastOf(opts.fear.dates)) + " (FRED)");
+      if (S.layers.bench && bk.length) parts.push("vs " + (opts.bench.SMH ? "SMH" : bk[0]) + " " + shortD(lastOf((opts.bench.SMH || opts.bench[bk[0]]).dates)));
+      if (S.layers.vol) parts.push("Volume " + shortD(ch.dates[N - 1]));
+      if (S.layers.ins && opts.insiders && opts.insiders.length) parts.push("Insiders through " + shortD(opts.insiders[opts.insiders.length - 1].date) + " (SEC Form 4)");
+      asof.textContent = "Data as of: " + parts.join(" · ");
       var strips = [];
       if (S.layers.fear) strips.push("fear");
       var SH = 50, PH = 250, VOLH = S.layers.vol ? 26 : 0, AX = 30, T0 = 8, L = narrow ? 46 : 52, R = 10;
@@ -174,7 +192,8 @@
         sv("line", { x1: x, x2: x, y1: T0, y2: PH, stroke: col, "stroke-width": a.upcoming ? 1.6 : 1.1, "stroke-dasharray": a.upcoming ? "5 4" : "2 4", opacity: a.upcoming ? 0.95 : 0.45 }, g);
         sv("circle", { cx: x, cy: y, r: Math.max(20, r + 10), fill: "transparent" }, g);
         sv("circle", { class: "ring", cx: x, cy: y, r: r + 5, fill: "none", stroke: "#fff", "stroke-width": 2, opacity: S.sel === a.key ? 1 : 0 }, g);
-        var dot = sv("circle", { class: "dot", cx: x, cy: y, r: r, fill: a.upcoming ? "#0b1020" : col, stroke: col, "stroke-width": a.upcoming ? 3 : 2 }, g);
+        var mp = markerPath(a.kind, x, y, r), look = { class: "dot", fill: a.upcoming ? "#0b1020" : col, stroke: col, "stroke-width": a.upcoming ? 3 : 2 };
+        var dot = mp ? sv("path", Object.assign({ d: mp }, look), g) : sv("circle", Object.assign({ cx: x, cy: y, r: r }, look), g);
         sv("title", {}, dot).textContent = (a.title || a.kind) + " · " + a.date;
         var fire = function () { S.sel = a.key; if (opts.onAnchor) opts.onAnchor(a); };
         g.addEventListener("click", fire);

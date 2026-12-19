@@ -134,8 +134,39 @@
     return new Intl.DateTimeFormat("en-US", { timeZone: "America/Edmonton", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(d) + " MT";
   }
 
+  /* Count a number up to its value over ~0.6 s. Skipped (final value at once) when the person asked for reduced motion. */
+  function countUp(node, value, fmt) {
+    var f = fmt || function (v) { return String(Math.round(v)); };
+    node.textContent = f(value);
+    var rm = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (rm || typeof requestAnimationFrame !== "function" || !(value > 0)) return;
+    var t0 = null;
+    function step(t) {
+      if (t0 == null) t0 = t;
+      var k = Math.min(1, (t - t0) / 600);
+      node.textContent = f(value * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) requestAnimationFrame(step);
+    }
+    node.textContent = f(0);
+    requestAnimationFrame(step);
+  }
+  /* a tiny line of the last closes, for a Today card (shape of the month, no axis) */
+  function sparkline(closes, w, h) {
+    var vals = (closes || []).filter(function (x) { return x != null; });
+    if (vals.length < 5) return null;
+    var NS = "http://www.w3.org/2000/svg", lo = Math.min.apply(0, vals), hi = Math.max.apply(0, vals), sp = hi - lo || 1;
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h); svg.setAttribute("class", "an-spark"); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Last " + vals.length + " closes: " + (vals[vals.length - 1] >= vals[0] ? "higher" : "lower") + " than " + vals.length + " sessions ago");
+    var pts = vals.map(function (v, i) { return (i / (vals.length - 1) * (w - 4) + 2).toFixed(1) + "," + (h - 2 - (v - lo) / sp * (h - 4)).toFixed(1); }).join(" ");
+    var pl = document.createElementNS(NS, "polyline");
+    pl.setAttribute("points", pts); pl.setAttribute("fill", "none"); pl.setAttribute("stroke", vals[vals.length - 1] >= vals[0] ? "#5fbf8f" : "#e0645c"); pl.setAttribute("stroke-width", "2"); pl.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(pl);
+    return svg;
+  }
+
   window.Anchors = {
-    ratioInfo: ratioInfo, freshStamp: freshStamp, mt: mt,
+    countUp: countUp, sparkline: sparkline, ratioInfo: ratioInfo, freshStamp: freshStamp, mt: mt,
     KINDS: KINDS, kindOf: kindOf, short: short, full: full, daysAway: daysAway, daysBetween: daysBetween, inWords: inWords,
     todayCalgary: todayCalgary, thirdFridays: thirdFridays, timesNormal: timesNormal, newsName: newsName, powerName: powerName,
     stateName: stateName, doorsText: doorsText, doorsBars: doorsBars, tag: tag, chip: chip, pct: pct, mv: mv, el: el

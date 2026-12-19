@@ -352,7 +352,7 @@
       var ri = A.ratioInfo(b);
       var row = A.el("div", "sk-verdict");
       var lhs = A.el("div");
-      lhs.appendChild(A.el("span", "sk-bignum", pct(b.p_big)));
+      var bnum = A.el("span", "sk-bignum"); A.countUp(bnum, b.p_big * 100, function (v) { return Math.round(v) + "%"; }); lhs.appendChild(bnum);
       lhs.appendChild(A.el("span", "sk-biglbl", " big-move chance, next 5 sessions (usual " + pct(b.base_rate) + ")"));
       row.appendChild(lhs);
       if (ri) row.appendChild(A.el("span", "an-pill " + ri.cls, ri.text));

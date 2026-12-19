@@ -22,7 +22,7 @@
     return n;
   }
 
-  var T = null;
+  var T = null, DOC = null;
   var wide = window.matchMedia ? window.matchMedia("(min-width: 1100px)") : { matches: false };
   var state = { filter: "all", query: "", selected: null };
 
@@ -170,10 +170,13 @@
     if (b && b.p_big != null) {
       var ri = window.Anchors.ratioInfo(b);
       var big = el("div", "tdy-bigrow");
-      big.appendChild(el("span", "tdy-bignum", pct(b.p_big, 0)));
+      var bn = el("span", "tdy-bignum"); window.Anchors.countUp(bn, b.p_big * 100, function (v) { return Math.round(v) + "%"; }); big.appendChild(bn);
       big.appendChild(el("span", "an-pill " + (ri ? ri.cls : "dir"), ri ? ri.text : "usual n/a"));
       d.appendChild(big);
       d.appendChild(meter(b));
+      var ch = DOC && DOC.charts && DOC.charts[c.ticker];
+      var sp = ch && ch.close ? window.Anchors.sparkline(ch.close.slice(-30), 200, 34) : null;
+      if (sp) d.appendChild(sp);
       var pr = el("div", "tdy-pillrow");
       pr.appendChild(el("span", "tdy-biglbl", (ri ? ri.word + " · " : "") + "chance of a big move in 5 days (usual " + pct(b.base_rate, 0) + ")"));
       d.appendChild(pr);
@@ -340,6 +343,7 @@
     fetch("/api/events", { headers: { Accept: "application/json" }, credentials: "same-origin" })
       .then(function (r) { if (!r.ok) throw new Error("status " + r.status); return r.json(); })
       .then(function (doc) {
+        DOC = doc;
         T = doc.today;
         if (!T || T.error || !T.cards) { $("state-msg").textContent = "The Today board has not been pushed yet" + (T && T.error ? " (" + T.error + ")" : "") + "."; return; }
         $("state-msg").textContent = "";

@@ -196,7 +196,7 @@
     if (opts.vxn && opts.vxn.close && opts.vxn.close.length) layerDefs.push(["vxn", "VXN", "Tech fear index"]);
     var bk = Object.keys(opts.bench || {});
     if (bk.length) layerDefs.push(["bench", "vs " + (opts.bench.SMH ? "SMH" : bk[0]), opts.bench.SMH ? "Chip stocks fund" : "S&P 500 fund"]);
-    if ((ch.volume_flags || []).length) layerDefs.push(["vol", "Volume", "Busy days"]);
+    if ((ch.volume_flags || []).length || (ch.vol || []).some(function (v) { return v != null; })) layerDefs.push(["vol", "Volume", "Busy days"]);
     if (opts.insiders && opts.insiders.length) layerDefs.push(["ins", "Insiders", "Form 4 buys, sales"]);
 
     var pills = h("div", "ec-pills");
@@ -361,8 +361,13 @@
       /* volume spikes under the price */
       var yb = PH + 2;
       if (S.layers.vol) {
+        if (ch.vol) {                                                       /* every day's volume as a multiple of this stock's normal (1 = normal), capped at 3x for the bar height; busy days are drawn on top in colour */
+          var bw = Math.max(1, Math.min(4, (VW - L - R) / Math.max(1, e0 - a0) * 0.6));
+          for (i = Math.max(1, a0); i < N; i++) { var vx = ch.vol[i]; if (vx == null || !isFinite(vx)) continue; var bh = Math.max(1, Math.min(3, vx) / 3 * 20); sv("rect", { x: X(i) - bw / 2, y: yb + 22 - bh, width: bw, height: bh, fill: "#8a96b0", opacity: 0.45 }, svg); }
+          sv("line", { x1: L, x2: VW - R, y1: yb + 22 - 20 / 3, y2: yb + 22 - 20 / 3, stroke: "#8a96b0", "stroke-dasharray": "2 3", opacity: 0.5 }, svg);   // the 1x (normal) line
+        }
         (ch.volume_flags || []).forEach(function (vi) { if (vi < a0 || vi >= N || vi < 1) return; var upd = ch.close[vi] >= ch.close[vi - 1]; sv("rect", { x: X(vi) - 2, y: yb + 2, width: 4, height: 20, fill: upd ? "#5fbf8f" : "#e0645c", opacity: 0.85 }, svg); });
-        text(L - 6, yb + 16, "Busy", "end"); yb += VOLH;
+        text(L - 6, yb + 16, "Volume", "end"); yb += VOLH;
       }
       /* fear strip: its own panel so the price axis is never distorted */
       strips.forEach(function (id) {

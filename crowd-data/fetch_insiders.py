@@ -1,4 +1,4 @@
-"""Insider open-market buys and sales (SEC Form 4, free). Pilot list lives in config insiders.tickers (NVDA first).
+"""Insider open-market buys and sales (SEC Form 4, free). The list lives in config insiders.tickers ('frozen' = all 39 names).
 
     $env:SEC_USER_AGENT = "Ledger research you@example.com"
     python crowd-data/fetch_insiders.py

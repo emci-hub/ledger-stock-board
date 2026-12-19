@@ -1813,6 +1813,6 @@ today:                             # Phase 3 Today board (display only): what th
     links: {claim: "Linked names", test: "none (documented facts only)", result: "spillover % parked: 0 edges survive SMH removal", verdict: "sourced facts shown, no percentages", doc: "calendars/relationships.csv"}
 
 insiders:                          # SEC Form 4 open-market buys / sales, free (emci yes 2026-12-19: NVDA pilot first, show the result before more names)
-  tickers: [NVDA]
+  tickers: frozen                  # emci 2026-12-19: every stock gets its own Form 4 record (the 39 frozen names); a list of tickers still works
   days_back: 400
   max_filings: 300                 # per ticker per run; raw XML is cached, so a rerun reads only new filings

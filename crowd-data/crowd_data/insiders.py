@@ -50,7 +50,11 @@ def run(cfg: dict, root: Path, get_json, get_text, tickers: list[str] | None = N
     """Fetch and parse one ticker at a time into store/insiders/<TICKER>.json. Only the tickers named (config insiders.tickers by default)."""
     from .sources import sec_filings as SF
     I = cfg["insiders"]
-    names = [t.upper() for t in (tickers or I["tickers"])]
+    want = tickers or I["tickers"]
+    if want == "frozen" or want == ["frozen"]:                  # the 39 frozen names (same list the Today board uses)
+        from . import league_blind as LB
+        want = list(LB.frozen_universe(cfg)["ticker"])
+    names = [t.upper() for t in want]
     today = today or date.today()
     since = (today - timedelta(days=int(I["days_back"]))).isoformat()
     out_dir = Path(root) / "store" / "insiders"

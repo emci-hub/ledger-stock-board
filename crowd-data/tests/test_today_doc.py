@@ -123,3 +123,9 @@ def test_headline_points_keep_only_own_company_dedupe_and_land_after_close_on_ne
     assert len(titles) == 2                                         # near-identical wording collapses to one
     after = [r for r in out["MU"] if "notes" in r["title"]][0]
     assert after["date"] == "2026-12-21" and after["url"] == ""      # 5:30 PM ET Friday lands Monday; a non-https link is dropped
+
+
+def test_insiders_config_means_all_frozen_names():
+    import yaml, pathlib
+    cfg = yaml.safe_load(open(pathlib.Path(__file__).resolve().parent.parent / "config.yaml", encoding="utf-8"))
+    assert cfg["insiders"]["tickers"] == "frozen"

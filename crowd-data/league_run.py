@@ -169,6 +169,12 @@ def main(argv: list[str]) -> int:
         dst.mkdir(parents=True, exist_ok=True)
         r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": "VIXCLS", "cosd": cfg["training"]["stock_history_start"]}, timeout=60)
         r.raise_for_status()
+        from crowd_data import push_guard as PG
+        old = (dst / "VIXCLS.csv").read_text(encoding="utf-8") if (dst / "VIXCLS.csv").exists() else None
+        good, why = PG.vix_text_ok(r.text, old)
+        if not good:                                                # a short or broken reply must never replace the stored history
+            print(f"VIXCLS.csv NOT replaced: {why}. The stored file is unchanged.")
+            return 1
         (dst / "VIXCLS.csv").write_text(r.text, encoding="utf-8")
         print(f"VIXCLS.csv: {len(r.text.splitlines()) - 1} rows, saved to {dst}")
         return 0

@@ -41,3 +41,33 @@ def test_vxn_series_loads_by_name_and_goes_through_the_same_guard(tmp_path):
     assert ok
     bad, why = PG.vix_text_ok("observation_date,VXNCLS\n2025-01-01,20\n", txt)
     assert not bad
+
+
+def _doc(close=100.0, cdate="2026-12-18", chart=None, cdates=None):
+    ch = chart or [90, 95, 99, 100.0]
+    return {"today": {"cards": [{"ticker": "MU", "price": {"close": close, "date": cdate}}]}, "charts": {"MU": {"close": ch, "dates": cdates or ["2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]}}}
+
+
+def test_price_sanity_passes_matching_card_and_chart():
+    from crowd_data import push_guard as PG
+    b, w = PG.price_sanity(_doc())
+    assert b == [] and w == []
+
+
+def test_price_sanity_blocks_a_card_that_does_not_match_its_own_chart():
+    from crowd_data import push_guard as PG
+    b, _ = PG.price_sanity(_doc(close=151.3))                        # KLAC-like number under MU
+    assert b and "differs from its chart" in b[0]
+    b, _ = PG.price_sanity(_doc(cdate="2026-12-17"))
+    assert b and "date" in b[0]
+    d = _doc(); d["charts"] = {}
+    b, _ = PG.price_sanity(d)
+    assert b and "no chart" in b[0]
+    b, _ = PG.price_sanity(_doc(chart=[90, 95, 99, 0]))
+    assert b and "not positive" in b[0]
+
+
+def test_price_sanity_warns_not_blocks_on_a_split_sized_jump():
+    from crowd_data import push_guard as PG
+    b, w = PG.price_sanity(_doc(chart=[1000, 1000, 100.0, 100.0]))
+    assert b == [] and w and "one-day move of 90%" in w[0]

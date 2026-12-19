@@ -213,6 +213,13 @@
       var pr = el("div", "tdy-pillrow");
       pr.appendChild(el("span", "tdy-biglbl", "Swing chance, 5 sessions · usual " + pct(b.base_rate, 0)));
       d.appendChild(pr);
+      var rg = window.EventChart && ch ? window.EventChart.rangeFor(ch, (nextEvent(c) && window.Anchors.kindOf(nextEvent(c).label) === "earnings") ? String(nextEvent(c).lands).slice(0, 10) : null) : null;
+      var om = window.EventChart ? window.EventChart.optionsMove(c.iv) : null;
+      if (rg) {
+        var L = el("p", "tdy-range");
+        L.textContent = "5-day range to " + window.Anchors.short(rg.to) + ": \u00B1" + rg.pct.toFixed(1) + "% ($" + rg.lo.toFixed(rg.lo >= 100 ? 0 : 2) + "\u2013$" + rg.hi.toFixed(rg.hi >= 100 ? 0 : 2) + ") \u00B7 " + (rg.calibrated ? "68% band" : "rough band, not yet checked on past data") + " \u00B7 from last close " + window.Anchors.short(rg.lastDate) + (om != null ? " \u00B7 options \u00B1" + om.toFixed(1) + "% (" + window.Anchors.short(c.iv.asof) + ")" : " \u00B7 options not available yet");
+        d.appendChild(L);
+      }
       var dm = dayVsBench(c, ch);
       if (dm) d.appendChild(dm);
       var sp = ch && ch.close ? window.Anchors.sparkline(ch.close.slice(-30), 200, 34) : null;
@@ -233,7 +240,13 @@
     }
     d.appendChild(badge);
     var nw = newsOf(c);
-    if (nw) { var nl = el("p", "tdy-news"); nl.appendChild(el("span", "tdy-newsk", "News")); nl.appendChild(document.createTextNode(" " + nw.label)); d.appendChild(nl); }
+    if (nw) {
+      var lk = /^([A-Z.\-]{1,6}) headline: /.exec(String(nw.label)) || (nw.kind === "linked" ? /linked via ([A-Z.\-]{1,6})/.exec(String(nw.source || "")) : null);
+      var nl = el("p", "tdy-news" + (lk ? " is-linked" : ""));
+      if (lk) { nl.appendChild(el("span", "tdy-newsk", "Linked: " + lk[1])); nl.appendChild(document.createTextNode(" " + String(nw.label).replace(/^[A-Z.\-]{1,6} headline: /, "") + " (a headline about " + lk[1] + ", not " + c.ticker + "\u2019s own news)")); }
+      else { nl.appendChild(el("span", "tdy-newsk", "News")); nl.appendChild(document.createTextNode(" " + nw.label)); }
+      d.appendChild(nl);
+    }
     var flags = el("p", "tdy-flags");
     flags.appendChild(el("span", "an-pill dir", "Direction " + dirShort(c)));
     if (c.thin) flags.appendChild(el("span", "tdy-tag warn", "Too few past cases for a guess"));
@@ -388,6 +401,8 @@
         if (window.Shell) window.Shell.setTickers(T.cards.map(function (c) { return c.ticker; }));
         weather(T.weather);
         record(T.record);
+        var fr = $("fresh"), newest = (T.cards || []).reduce(function (m, c) { return c.price && c.price.date > m ? c.price.date : m; }, ""), cb = window.Anchors.closeBehind(newest, window.Anchors.todayCalgary());
+        if (fr) { fr.hidden = !cb; if (cb) fr.textContent = "Prices below are from the " + window.Anchors.short(cb.have) + " close. The " + window.Anchors.short(cb.want) + " close has not loaded yet, so the 5-day ranges start from the older price. The PC refreshes prices on weekdays at 7:15 AM and 6 PM Calgary time."; }
         var busy = T.cards.filter(aboveUsual).length, vd = el("p", "tdy-verdict", busy + " of " + T.cards.length + " stocks above usual swing chance (next 5 sessions)");
         $("asof").parentNode.insertBefore(vd, $("asof").nextSibling);
         $("bar").hidden = false;

@@ -41,3 +41,34 @@ def vix_text_ok(new_text: str, old_text: str | None = None, min_rows: int = 200,
         if n < o * tolerance:
             return False, f"new VIX file is shorter than the stored one ({n} vs {o} rows)"
     return True, ""
+
+
+def price_sanity(doc: dict, tol: float = 0.005, max_jump: float = 0.40) -> tuple[list[str], list[str]]:
+    """Ticker/price cross-checks on a built snapshot (emci 2026-12-19). Returns (blockers, warnings).
+    Blockers (the push stops): a card's price or date that differs from the same ticker's own chart, a chart with a non-positive close, a ticker on a card with no chart.
+    Warnings (shown in the snapshot, push goes): a one-day move over max_jump in the last 60 closes (split, bad print, or a real shock; look at it)."""
+    t = (doc or {}).get("today") or {}
+    charts = (doc or {}).get("charts") or {}
+    block, warn = [], []
+    for c in t.get("cards") or []:
+        tk, px = c.get("ticker"), c.get("price")
+        ch = charts.get(tk)
+        if px is None:
+            continue
+        if not ch or not ch.get("close"):
+            block.append(f"{tk}: card has a price but no chart")
+            continue
+        last, d = ch["close"][-1], ch["dates"][-1]
+        if last is None or not last > 0:
+            block.append(f"{tk}: chart last close is not positive")
+            continue
+        if px.get("date") != d:
+            block.append(f"{tk}: card price date {px.get('date')} differs from its chart's last date {d}")
+        elif px.get("close") is None or abs(px["close"] / last - 1) > tol:
+            block.append(f"{tk}: card price {px.get('close')} differs from its chart's last close {last:.2f}")
+        cl = [x for x in ch["close"][-61:] if x]
+        for a, b in zip(cl, cl[1:]):
+            if abs(b / a - 1) > max_jump:
+                warn.append(f"{tk}: one-day move of {abs(b / a - 1) * 100:.0f}% in the last 60 sessions")
+                break
+    return block, warn

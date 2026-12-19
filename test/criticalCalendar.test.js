@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "public", "calendar.html"), "utf8");
-const js = fs.readFileSync(path.join(root, "public", "calendar.js"), "utf8");
+const js = fs.readFileSync(path.join(root, "public", "calendar.js"), "utf8") + fs.readFileSync(path.join(root, "public", "anchors.js"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
 
 test("page, route and data path exist", () => {

@@ -461,7 +461,7 @@
       if (T0.bench && T0.bench.smh) bn.SMH = T0.bench.smh;
       if (T0.bench && T0.bench.spy) bn.SPY = T0.bench.spy;
       var imp = list.filter(function (x) { return x.upcoming && x.cal && x.cal.implied_pct != null && x.cal.implied_to; })[0];
-      drew = window.EventChart.mount(chartBox, ch, { ticker: t, narrow: narrow, anchors: list, onAnchor: function (a) { select(a, ch); }, thr: b && b.thr != null ? b.thr : null, fear: T0.vix_history || null, vxn: T0.vxn_history || null, implied: imp ? { pct: imp.cal.implied_pct, to: imp.cal.implied_to } : null, bench: bn, insiders: (T0.insiders && T0.insiders[t]) || null });
+      drew = window.EventChart.mount(chartBox, ch, { ticker: t, narrow: narrow, anchors: list, onAnchor: function (a) { select(a, ch); }, thr: b && b.thr != null ? b.thr : null, fear: T0.vix_history || null, vxn: T0.vxn_history || null, iv: c && c.iv ? c.iv : null, implied: imp ? { pct: imp.cal.implied_pct, to: imp.cal.implied_to } : null, bench: bn, insiders: (T0.insiders && T0.insiders[t]) || null });
     }
     if (!drew) chartBox.appendChild(A.el("p", "ev-thin", "No price chart is stored for " + t + "."));
     buildStrip(list, ch);

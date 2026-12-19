@@ -86,3 +86,18 @@ def test_linked_headlines_are_news_not_own_events_and_snapshot_carries_series(tm
     assert [e["label"] for e in t["events"]] == ["SEC response due"] and [e["kind"] for e in t["news"]] == ["linked"]
     assert set(doc["bench"]) == {"spy", "smh"} and len(doc["bench"]["spy"]["dates"]) == len(doc["bench"]["spy"]["close"]) > 0
     assert "thr" in [c for c in doc["cards"] if c["ticker"] == "NVDA"][0]["big_move"]
+
+
+def test_iv_block_reads_the_latest_atm_iv_near_30_days_and_is_none_without_a_chain(tmp_path):
+    import pandas as pd
+    from crowd_data import today_doc as TD
+    assert TD.iv_block(tmp_path, "MU") is None
+    d = tmp_path / "store" / "options" / "yahoo_chain" / "MU"; d.mkdir(parents=True)
+    rows = []
+    for exp, dte in (("2026-12-24", 6), ("2027-01-15", 28)):
+        for k in (840, 860, 880):
+            for typ, iv in (("C", 0.55), ("P", 0.60)):
+                rows.append({"date": pd.Timestamp("2026-12-18"), "ticker": "MU", "expiry": pd.Timestamp(exp), "strike": k, "type": typ, "iv": iv + (0.2 if exp == "2026-12-24" else 0), "dte": dte, "underlying_close": 859.8})
+    pd.DataFrame(rows).to_parquet(d / "2026.parquet", index=False)
+    b = TD.iv_block(tmp_path, "MU")
+    assert b["expiry"] == "2027-01-15" and b["strike"] == 860 and abs(b["atm_iv"] - 0.575) < 1e-9 and b["asof"] == "2026-12-18" and "mid-day" in b["source"]

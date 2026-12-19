@@ -41,6 +41,14 @@ if __name__ == "__main__":
     if not good and not a.allow_no_today:                      # the site shows the NEWEST snapshot: sending one without its Today board would blank Today and Stock
         print(f"NOT pushed: {why}. The last good snapshot stays on the site. Fix the cause, or pass --allow-no-today to send it anyway.")
         sys.exit(2)
+    blockers, warns = PG.price_sanity(doc)                      # a card whose price or date does not match its own ticker's chart never ships
+    if isinstance(doc.get("today"), dict):
+        doc["today"]["checks"] = {"price_sanity": "blocked" if blockers else "ok", "warnings": warns[:20]}
+    for w in warns:
+        print(f"warning: {w}")
+    if blockers and not a.allow_no_today:
+        print("NOT pushed: price/ticker check failed: " + "; ".join(blockers[:8]) + ". The last good snapshot stays on the site.")
+        sys.exit(2)
     print(f"{len(doc.get('cards', []))} cards, {len(doc.get('cells', []))} cells" + (f" ({doc['cards_trimmed']['omitted']} older cards left out)" if doc.get("cards_trimmed") else ""))
     if a.dry_run:
         sys.exit(0)

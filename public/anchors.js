@@ -178,7 +178,16 @@
   var FEAR = [[15, "Calm", "#5fbf8f"], [25, "Normal", "#6aa7ff"], [30, "Elevated", "#e8b84f"], [999, "High", "#e0645c"]];
   function fearBand(v) { for (var i = 0; i < FEAR.length; i++) if (v < FEAR[i][0]) return { word: FEAR[i][1], color: FEAR[i][2], i: i }; return { word: "High", color: FEAR[3][2], i: 3 }; }
 
+  /* newest close shown vs the newest close that should exist: the last weekday before today (Calgary). Returns {have, want} when behind, else null. Exchange holidays are not known, so a holiday can show it once. */
+  function closeBehind(haveDate, today) {
+    if (!haveDate || !today) return null;
+    var d = new Date(today + "T12:00:00Z");
+    do { d = new Date(d.getTime() - 86400000); } while (d.getUTCDay() % 6 === 0);
+    var want = d.toISOString().slice(0, 10);
+    return haveDate < want ? { have: haveDate, want: want } : null;
+  }
   window.Anchors = {
+    closeBehind: closeBehind,
     term: term, termWord: termWord, fearBand: fearBand, FEAR: FEAR,
     countUp: countUp, sparkline: sparkline, ratioInfo: ratioInfo, freshStamp: freshStamp, mt: mt,
     KINDS: KINDS, kindOf: kindOf, short: short, full: full, daysAway: daysAway, daysBetween: daysBetween, inWords: inWords,

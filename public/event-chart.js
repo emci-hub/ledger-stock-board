@@ -128,6 +128,24 @@
   }
   function sessionsBetween(d0, d1) { var d = new Date(d0 + "T12:00:00Z"), e = new Date(d1 + "T12:00:00Z"), n = 0; while (d < e) { d = new Date(d.getTime() + 86400000); if (d.getUTCDay() % 6) n++; } return n; }
 
+  /* the q-th weekday after a date (exchange holidays are not known here, so it is a weekday estimate) */
+  function weekdayAfter(date, q) { var d = new Date(date + "T12:00:00Z"), n = 0; while (n < q) { d = new Date(d.getTime() + 86400000); if (d.getUTCDay() % 6) n++; } return d.toISOString().slice(0, 10); }
+  /* rangeFor(ch, earnNext): the same 5-session 68% band the Stock chart draws, as one line for a card. ch = {dates, close, anchors}. earnNext = ISO date of the next earnings, if any. Returns null without 62+ closes. */
+  /* what the options market's one-sigma move is over the next 5 sessions (7 calendar days): price x IV x sqrt(days/365). Display only. */
+  function optionsMove(iv) { return iv && iv.atm_iv > 0 ? iv.atm_iv * Math.sqrt(7 / 365) * 100 : null; }
+  function rangeFor(ch, earnNext) {
+    var N = ch && ch.close ? ch.close.length : 0; if (N < VOLWIN + 2) return null;
+    var last = ch.close[N - 1]; if (!(last > 0)) return null;
+    var earnPast = (ch.anchors || []).filter(function (a) { return a.kind === "earnings" && a.date <= ch.dates[N - 1]; }).map(function (a) { return a.date; });
+    var BE = N > VOLWIN + HORIZON + 100 ? bandEval(ch.close, ch.dates, earnPast) : { enough: false };
+    var sig = sigmaAt(ch.close, N - 1), k = 1, cal = false;
+    if (BE.enough) { sig = BE.sig; k = BE.k; cal = true; var sb = earnNext ? sessionsBetween(ch.dates[N - 1], earnNext) : 0; if (sb >= 1 && sb <= HORIZON) sig *= BE.mult; }
+    else { var c0 = N > VOLWIN + HORIZON + 30 ? coneCheck(ch.close, null) : { enough: false }; if (c0.enough) { k = c0.k; cal = true; } }
+    if (!(sig > 0)) return null;
+    var w = sig * Math.sqrt(HORIZON) * k;
+    return { lo: last * Math.exp(-w), hi: last * Math.exp(w), pct: (Math.exp(w) - 1) * 100, to: weekdayAfter(ch.dates[N - 1], HORIZON), calibrated: cal, last: last, lastDate: ch.dates[N - 1] };
+  }
+
   /** mount(host, ch, opts): ch = doc.charts[ticker]. opts: ticker, narrow, anchors, onAnchor(a), thr, today (ISO), fear {dates, close}, bench {SPY|SMH: {dates, close}}. */
   function mount(host, ch, opts) {
     opts = opts || {};
@@ -162,6 +180,8 @@
       t += BE.method === "flat60" ? " (the newer methods did not beat it by 2%)" : ", " + (BE.gain >= 0 ? Math.round(BE.gain * 100) + "% better" : Math.round(-BE.gain * 100) + "% worse") + " than the plain band on the last " + BE.nTest + " windows";
       t += ". Held out, it contained " + Math.round(BE.test.cover * 100) + "% of moves (aim 68%).";
       if (BE.mult > 1) t += " Weeks with earnings ran " + BE.mult.toFixed(1) + "\u00d7 normal in this stock\u2019s history (" + BE.nEv + " weeks)" + (earnSoon ? ", so the band is stretched by that for the earnings on " + earnNext + "." : ".");
+      var om = optionsMove(opts.iv);
+      if (om != null) t += " Model \u00b1" + ((Math.exp(BSIG * Math.sqrt(HORIZON) * cone.k) - 1) * 100).toFixed(1) + "% vs options \u00b1" + om.toFixed(1) + "% (IV " + (opts.iv.atm_iv * 100).toFixed(0) + "% for the " + opts.iv.expiry + " expiry, scaled to 5 sessions; Yahoo, mid-day " + opts.iv.asof + ").";
       var im = opts.implied;
       if (im && im.pct != null && im.to) {
         var m = Math.max(1, Math.min(20, sessionsBetween(ch.dates[N - 1], im.to))), ours = BE.meanZ * BSIG * Math.sqrt(m) * 100;   // our typical absolute move to the same date, same kind of number as an options straddle
@@ -432,5 +452,5 @@
     return found;
   }
 
-  window.EventChart = { mount: mount, highlight: highlight, coneCheck: coneCheck, bandEval: bandEval, sessionsBetween: sessionsBetween, niceTicks: niceTicks };
+  window.EventChart = { mount: mount, highlight: highlight, coneCheck: coneCheck, bandEval: bandEval, rangeFor: rangeFor, optionsMove: optionsMove, weekdayAfter: weekdayAfter, sessionsBetween: sessionsBetween, niceTicks: niceTicks };
 }());

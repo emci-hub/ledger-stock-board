@@ -35,6 +35,34 @@ def _bars(root: Path, names: list[str]) -> dict[str, pd.DataFrame]:
     return out
 
 
+def iv_block(root: Path, t: str) -> dict | None:
+    """Latest stored Yahoo option-chain IV for one stock: ATM implied vol (mean of call and put at the strike nearest the underlying close) at the expiry closest to 30 days out.
+    Source, date and expiry travel with it; the site scales it to 5 sessions itself. None when no chain is stored (never a guess)."""
+    d = Path(root) / "store" / "options" / "yahoo_chain" / t
+    files = sorted(d.glob("*.parquet")) if d.exists() else []
+    if not files:
+        return None
+    df = pd.concat([pd.read_parquet(f) for f in files[-2:]], ignore_index=True)
+    df = df[pd.to_numeric(df["iv"], errors="coerce") > 0]
+    if df.empty:
+        return None
+    day = df["date"].max()
+    df = df[df["date"] == day]
+    df = df.assign(_g=(pd.to_numeric(df["dte"], errors="coerce") - 30).abs())
+    exp = df.sort_values("_g")["expiry"].iloc[0]
+    e = df[df["expiry"] == exp]
+    spot = float(e["underlying_close"].dropna().iloc[0]) if e["underlying_close"].notna().any() else None
+    if spot is None or not spot > 0:
+        return None
+    k = e.iloc[(pd.to_numeric(e["strike"], errors="coerce") - spot).abs().argsort()[:1]]["strike"].iloc[0]
+    atm = e[pd.to_numeric(e["strike"], errors="coerce") == k]
+    iv = float(pd.to_numeric(atm["iv"], errors="coerce").mean())
+    if not np.isfinite(iv) or iv <= 0:
+        return None
+    return {"atm_iv": round(iv, 4), "strike": float(k), "expiry": str(pd.Timestamp(exp).date()), "asof": str(pd.Timestamp(day).date()), "dte": int(pd.to_numeric(e["dte"], errors="coerce").median()),
+            "source": "Yahoo options chain (free), a mid-day reading, not the close"}
+
+
 def weather_block(bars: dict, vix, names: list[str], cfg: dict) -> dict:
     W = cfg["league"]["phase2"]["weather"]
     spy = bars.get(W["spy"])
@@ -142,7 +170,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
                         "style": style.get(e.speaker, ""), "prior_stance": e.prior_stance, "earlier_events": prior, "track": "too few cases" if prior < int(cfg["league"]["phase2"]["witness"]["min_cases"]) else "track record not wired", "source": e.source_url})
         links = [{"other": x.to_ticker if x.from_ticker == t else x.from_ticker, "relation": x.relation, "direction": "from" if x.from_ticker == t else "to", "status": x.status, "source": x.source_url, "retrieved": x.retrieved}
                  for x in rel.itertuples() if t in (x.from_ticker, x.to_ticker)]
-        cards.append({"ticker": t, "layer": r.layer, "thin": r.status == "thin", "price": px, "big_move": big, "direction": "50/50, no lean (no test has earned one)", "events": evs, "news": news, "speakers": spk, "links": links})
+        cards.append({"ticker": t, "layer": r.layer, "thin": r.status == "thin", "price": px, "big_move": big, "direction": "50/50, no lean (no test has earned one)", "iv": iv_block(root, t), "events": evs, "news": news, "speakers": spk, "links": links})
     ev = dict(S["evidence"])
     from . import insiders as INS
     ins = {t: INS.load(root, t) for t in names}

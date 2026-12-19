@@ -136,3 +136,24 @@ test("sessionsBetween counts weekdays", () => {
   assert.equal(EC.sessionsBetween("2026-12-18", "2026-12-21"), 1);
   assert.equal(EC.sessionsBetween("2026-12-14", "2026-12-18"), 4);
 });
+
+test("rangeFor gives the same 5-session band as the chart, with dollars and a target date, and refuses thin history", () => {
+  const c = garch(600, 11), d = dates(600);
+  const r = EC.rangeFor({ dates: d, close: c, anchors: [] }, null);
+  assert.ok(r.lo < c[599] && r.hi > c[599] && r.pct > 0 && r.calibrated === true);
+  assert.equal(r.to, EC.weekdayAfter(d[599], 5)); assert.equal(r.lastDate, d[599]);
+  assert.ok(Math.abs(Math.log(r.hi / c[599]) + Math.log(r.lo / c[599])) < 1e-9, "symmetric in log terms");
+  assert.equal(EC.rangeFor({ dates: d.slice(0, 40), close: c.slice(0, 40), anchors: [] }, null), null);
+});
+test("an earnings date inside the 5 sessions can only widen the range", () => {
+  const dts = dates(900), sp = new Set(), earn = []; for (let i = 60; i < 880; i += 63) { sp.add(i); earn.push({ kind: "earnings", date: dts[i] }); }
+  const c = garch(900, 5, sp), ch = { dates: dts, close: c, anchors: earn };
+  const plain = EC.rangeFor(ch, null), soon = EC.rangeFor(ch, EC.weekdayAfter(dts[899], 2));
+  assert.ok(soon.pct >= plain.pct);
+});
+
+test("options move is price x IV x sqrt(days/365) for 5 sessions, and absent without IV", () => {
+  assert.ok(Math.abs(EC.optionsMove({ atm_iv: 0.5 }) - 0.5 * Math.sqrt(7 / 365) * 100) < 1e-9);
+  assert.equal(EC.optionsMove(null), null);
+  assert.ok(read("event-chart.js").includes("vs options"));
+});

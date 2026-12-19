@@ -31,7 +31,11 @@
     what.appendChild(el("p", "cal-when", (i.date_end ? "period to " + A.short(i.date_end) : A.inWords(i.days_away)) + (i.approx ? " (approx)" : "") + " · " + A.KINDS[kind].sub));
     r.appendChild(what);
     var side = el("div", "cal-side");
-    if (i.implied_pct != null) side.appendChild(el("span", "cal-pm", "±" + i.implied_pct.toFixed(1) + "%"));
+    if (i.implied_pct != null) {
+      var pm = el("span", "cal-pm", "±" + i.implied_pct.toFixed(1) + "%");
+      if (i.implied_to) pm.appendChild(el("small", null, "priced to " + A.short(i.implied_to)));
+      side.appendChild(pm);
+    }
     side.appendChild(A.tag(kind));
     r.appendChild(side);
     var more = el("div", "cal-more"); more.hidden = true;
@@ -52,7 +56,7 @@
     }
     r.addEventListener("click", toggle);
     r.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
-    var wrap = el("div", "cal-card"); wrap.dataset.day = String(i.lands).slice(0, 10); wrap.appendChild(r); wrap.appendChild(more);
+    var wrap = el("div", "cal-card"); wrap.dataset.day = String(i.lands).slice(0, 10); wrap.dataset.tk = i.ticker; wrap.dataset.lbl = i.label; wrap.appendChild(r); wrap.appendChild(more);
     return wrap;
   }
 
@@ -79,6 +83,122 @@
     return any ? wrap : null;
   }
 
+  /* the snapshot's "days away" was fixed when it was built; recompute from the dates every time the page opens (Calgary today) */
+  function live(cal) {
+    var today = A.todayCalgary();
+    function fix(i) {
+      var d = A.daysBetween(today, String(i.lands).slice(0, 10));
+      if (i.date_end && d <= 0 && A.daysBetween(today, String(i.date_end).slice(0, 10)) >= 0) d = 0;
+      i.days_away = d;
+    }
+    var seen = [];
+    function once(i) { if (seen.indexOf(i) < 0) { seen.push(i); fix(i); } }
+    (cal.all || []).forEach(once);
+    Object.keys(cal.by_ticker || {}).forEach(function (t) {
+      var b = cal.by_ticker[t];
+      (b.items || []).forEach(once);
+      if (b.next) once(b.next);
+    });
+  }
+
+
+  /* ---------- bigger views: month grid + stocks-by-days map. Same shapes and colours as everywhere; facts only, no direction. ---------- */
+  var ctx = { rank: null, doc: null, layers: { swing: true, volume: true, insiders: true, stack: true } };
+  function isoPlus(base, n) { return new Date(new Date(base + "T12:00:00Z").getTime() + n * 86400000).toISOString().slice(0, 10); }
+  function shape(kind) { var k = A.KINDS[kind] || A.KINDS.other, sp = el("span", "an-sh " + k.cls); sp.setAttribute("aria-hidden", "true"); return sp; }
+  function jump(day, tk, lbl) {
+    var q = '.cal-card[data-day="' + day + '"]' + (tk ? '[data-tk="' + tk + '"]' : ""), n = document.querySelector(q) || document.querySelector('.cal-card[data-day="' + day + '"]');
+    if (n) { n.scrollIntoView({ block: "center" }); var r = n.querySelector(".cal-row"); if (r && r.getAttribute("aria-expanded") !== "true") r.click(); }
+  }
+
+  function monthGrid(items) {
+    var today = A.todayCalgary(), y = +today.slice(0, 4), m = +today.slice(5, 7) - 1, wrap = el("div", "cal-months");
+    var by = {};
+    items.forEach(function (i) { var d = String(i.lands).slice(0, 10); (by[d] = by[d] || []).push(i); });
+    var months = [[y, m]];
+    var nm = m === 11 ? [y + 1, 0] : [y, m + 1], key = nm[0] + "-" + String(nm[1] + 1).padStart(2, "0");
+    if (Object.keys(by).some(function (d) { return d.slice(0, 7) === key; }) && +today.slice(8) >= 12) months.push(nm);
+    months.forEach(function (ym) {
+      var first = new Date(Date.UTC(ym[0], ym[1], 1, 12)), last = new Date(Date.UTC(ym[0], ym[1] + 1, 0, 12)).getUTCDate(), sec = el("section", "cal-month");
+      sec.appendChild(el("h2", "an-h", new Intl.DateTimeFormat("en-CA", { month: "long", year: "numeric", timeZone: "UTC" }).format(first)));
+      var g = el("div", "cal-mgrid"); g.setAttribute("role", "grid");
+      DOW.forEach(function (d) { g.appendChild(el("div", "cal-mh", d)); });
+      for (var b = 0; b < first.getUTCDay(); b++) g.appendChild(el("div", "cal-mc blank"));
+      for (var d = 1; d <= last; d++) {
+        var iso = ym[0] + "-" + String(ym[1] + 1).padStart(2, "0") + "-" + String(d).padStart(2, "0"), list = by[iso] || [], past = iso < today;
+        var c = el("button", "cal-mc h" + Math.min(3, list.length) + (past ? " past" : "") + (iso === today ? " now" : "")); c.type = "button";
+        c.setAttribute("aria-label", A.short(iso) + ": " + (list.length ? list.map(function (i) { return i.ticker + " " + i.label; }).join("; ") : "nothing dated"));
+        c.appendChild(el("b", null, String(d)));
+        list.slice(0, 3).forEach(function (i) { var l = el("span", "cal-mi"); l.appendChild(shape(A.kindOf(i.label))); l.appendChild(document.createTextNode(i.ticker)); c.appendChild(l); });
+        if (list.length > 3) c.appendChild(el("span", "cal-mi more", "+" + (list.length - 3)));
+        if (list.length) c.addEventListener("click", function (day, tk) { return function () { jump(day, list.length === 1 ? tk : null); }; }(iso, list[0].ticker));
+        g.appendChild(c);
+      }
+      sec.appendChild(g); wrap.appendChild(sec);
+    });
+    var lg = el("p", "cal-legend");
+    ["earnings", "macro", "opex", "speaker", "filing", "policy"].forEach(function (k) { var s = el("span", "cal-lg"); s.appendChild(shape(k)); s.appendChild(document.createTextNode(" " + A.KINDS[k].label)); lg.appendChild(s); });
+    lg.appendChild(document.createTextNode(" · deeper blue = more dated items that day"));
+    wrap.appendChild(lg);
+    return wrap;
+  }
+
+  /* stocks down the side (hot spots first), days across: 7 sessions back to 21 days ahead. Past columns show busy volume and insider sales; future columns show dated items. */
+  function heatMap(items, tickers) {
+    var today = A.todayCalgary(), BACK = 7, AHEAD = 21, doc = ctx.doc, charts = (doc && doc.charts) || {}, ins = (doc && doc.today && doc.today.insiders) || {};
+    var days = []; for (var n = -BACK; n <= AHEAD; n++) days.push(isoPlus(today, n));
+    var by = {}; items.forEach(function (i) { var d = String(i.lands).slice(0, 10); ((by[i.ticker] = by[i.ticker] || {})[d] = (by[i.ticker][d] || [])).push(i); });
+    var rows = tickers.filter(function (t) { return by[t] || (ctx.rank && ctx.rank.by[t] && ctx.rank.by[t].hot); });
+    var hotN = function (t) { return ctx.rank && ctx.rank.by[t] ? ctx.rank.by[t].n : 0; };
+    var firstD = function (t) { return by[t] ? Object.keys(by[t]).sort()[0] : "9999"; };
+    rows.sort(function (a, b) { return hotN(b) - hotN(a) || (firstD(a) === firstD(b) ? 0 : firstD(a) < firstD(b) ? -1 : 1) || (a < b ? -1 : 1); });
+    var box = el("section", "cal-hm-wrap");
+    box.appendChild(el("h2", "an-h", "Who has what: last week and next 3 weeks (hot spots first)"));
+    var tg = el("div", "cal-tog");
+    [["swing", "Priced swing shading"], ["volume", "Busy volume"], ["insiders", "Insider sales"], ["stack", "Stacked dates"]].forEach(function (l) {
+      var lab = el("label"), cb = el("input"); cb.type = "checkbox"; cb.checked = ctx.layers[l[0]];
+      cb.addEventListener("change", function () { ctx.layers[l[0]] = cb.checked; ctx.redraw(); });
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(" " + l[1])); tg.appendChild(lab);
+    });
+    box.appendChild(tg);
+    if (!rows.length) { box.appendChild(el("p", "ev-thin", "Nothing dated for these stocks in this window.")); return box; }
+    var sc = el("div", "cal-hm-scroll"), g = el("div", "cal-hm"); g.style.gridTemplateColumns = "64px repeat(" + days.length + ", minmax(34px, 1fr))";
+    g.appendChild(el("span"));
+    days.forEach(function (d) { var h = el("small", d === today ? "now" : (d < today ? "past" : ""), String(+d.slice(8))); h.title = A.short(d); g.appendChild(h); });
+    rows.forEach(function (t) {
+      var f = ctx.rank && ctx.rank.by[t], ch = charts[t], a = el("a", "cal-hr", (f && f.hot ? "\uD83D\uDD25 " : "") + t); a.href = "/stock/" + encodeURIComponent(t); g.appendChild(a);
+      var stack = Object.keys(by[t] || {}).sort();
+      days.forEach(function (d, di) {
+        var list = (by[t] || {})[d] || [], c;
+        if (d < today) {
+          var idx = ch && ch.dates ? ch.dates.indexOf(d) : -1, busy = ctx.layers.volume && idx >= 0 && ch.vol && ch.vol[idx] != null && ch.vol[idx] >= window.Hot.RULES.volumeX;
+          var sold = ctx.layers.insiders && (ins[t] || []).some(function (r) { return r.date === d && (r.kind === "sale" || r.kind === "plan_sale"); });
+          c = el("i", "cal-hc2 past" + (busy || sold ? " mark" : ""));
+          if (busy) { var v = el("span", "vol", "\u25CF"); v.title = "Busy volume " + ch.vol[idx].toFixed(1) + "x normal"; c.appendChild(v); }
+          if (sold) { var sl = el("span", "ins", "\u25BD"); sl.title = "Insider sale (Form 4)"; c.appendChild(sl); }
+          c.setAttribute("aria-label", t + " " + A.short(d) + (busy ? ", busy volume" : "") + (sold ? ", insider sale" : ""));
+          g.appendChild(c); return;
+        }
+        if (!list.length) { g.appendChild(el("i", "cal-hc2 z")); return; }
+        var k = A.kindOf(list[0].label), pm = list.reduce(function (m, i) { return i.implied_pct != null && i.implied_pct > m ? i.implied_pct : m; }, 0);
+        c = el("button", "cal-hc2 " + A.KINDS[k].cls); c.type = "button";
+        if (ctx.layers.swing && pm) c.style.background = "color-mix(in srgb, var(--kc) " + Math.round(Math.min(60, 12 + pm * 4)) + "%, #0b111e)";
+        if (ctx.layers.stack) { var near = stack.filter(function (x) { return Math.abs(A.daysBetween(x, d)) < 7; }); if (near.length >= 2) c.classList.add("stacked"); }
+        c.appendChild(shape(k));
+        if (pm) c.appendChild(el("em", null, "\u00B1" + pm.toFixed(1)));
+        if (list.length > 1) c.appendChild(el("em", "n", "+" + (list.length - 1)));
+        c.setAttribute("aria-label", t + " " + A.short(d) + ": " + list.map(function (i) { return i.label + (i.implied_pct != null ? ", priced swing plus or minus " + i.implied_pct.toFixed(1) + " percent" + (i.implied_to ? " to " + A.short(i.implied_to) : "") : ""); }).join("; "));
+        c.addEventListener("click", function () { jump(d, t); });
+        g.appendChild(c);
+      });
+    });
+    sc.appendChild(g); box.appendChild(sc);
+    var lg = el("p", "cal-legend");
+    lg.appendChild(document.createTextNode("Shape = date type. \u00B1% = swing priced by options to the next expiry, not the date's own move. \u25CF busy volume, \u25BD insider sale (planned or not, Form 4), outline = 2+ dates within a week. Empty = nothing dated."));
+    box.appendChild(lg);
+    return box;
+  }
+
   var RANGES = [["1W", 7], ["2W", 14], ["30D", 30], ["All", 99999]];
   var maxDays = 99999;
   function bucket(i) {
@@ -90,7 +210,7 @@
   }
 
   function render(cal) {
-    var onlyWatch = $("only-watch").checked;
+    var onlyWatch = $("only-watch").checked; ctx.redraw = function () { render(cal); };
     var view = document.querySelector("input[name=view]:checked").value;
     var watch = {};
     (cal.watch || []).forEach(function (t) { watch[t] = true; });
@@ -100,8 +220,11 @@
     tickers.forEach(function (t) {
       (cal.by_ticker[t].clusters || []).forEach(function (c) { warn.appendChild(el("div", "cal-warn", t + ": several dates close together (" + c.labels.join("; ") + "). Expect a bigger-than-usual stretch, direction unknown.")); });
     });
-    var keep = function (i) { return (kindFilter === "all" || A.kindOf(i.label) === kindFilter) && i.days_away <= maxDays; };
+    var keep = function (i) { return (kindFilter === "all" || A.kindOf(i.label) === kindFilter) && i.days_away >= 0 && i.days_away <= maxDays; };
     if (!tickers.length) { box.appendChild(el("p", "ev-thin", "Nothing dated for this list yet.")); return; }
+    var big = $("big"); big.textContent = "";
+    var wide = (cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && i.days_away >= 0 && (kindFilter === "all" || A.kindOf(i.label) === kindFilter); });
+    big.appendChild(monthGrid(wide)); big.appendChild(heatMap(wide, tickers));
     if (view === "all") {
       var all = (cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && keep(i); });
       if (!all.length) { box.appendChild(el("p", "ev-thin", "Nothing dated in this window.")); return; }
@@ -158,6 +281,11 @@
       $("state-msg").textContent = "";
       $("asof").textContent = "Updated " + A.mt(/[zZ]|[+-]\d\d:?\d\d$/.test(String(doc.structure.made_at || "")) ? doc.structure.made_at : String(doc.structure.made_at || "") + "Z");
       $("ctl").hidden = false;
+      live(cal);
+      ctx.doc = doc;
+      var cards = doc.today && doc.today.cards || [];
+      ctx.rank = window.Hot.rank(cards, doc.charts || {}, A.todayCalgary(), A.daysBetween);
+      $("watch-n").textContent = String((cal.watch || []).length);
       var go = function () { render(cal); };
       pills(go);
       rangePills(go);

@@ -15,6 +15,7 @@
 <script src="/shell.js" defer></script>
 <script src="/glossary.js" defer></script>
 <script src="/anchors.js" defer></script>
+<script src="/hot.js" defer></script>
 <script src="/calendar.js" defer></script>
 </head>
 <body class="shell-page">
@@ -26,10 +27,11 @@
   <div class="tdy-pills" id="ranges" role="group" aria-label="How far ahead"></div>
   <div class="tdy-pills" id="kinds" role="group" aria-label="Filter by date type"></div>
   <div class="cal-ctl" id="ctl" hidden>
-    <label><input type="checkbox" id="only-watch" checked> My list only</label>
+    <label><input type="checkbox" id="only-watch"> My <span id="watch-n">7</span> only</label>
     <label><input type="radio" name="view" value="all" checked> One calendar</label>
     <label><input type="radio" name="view" value="stock"> By stock</label>
   </div>
+  <section id="big" aria-label="Month and map"></section>
   <section id="warn" aria-label="Clusters"></section>
   <section id="cal" aria-label="Calendar"></section>
   <section id="notes" aria-label="How to read this"></section>

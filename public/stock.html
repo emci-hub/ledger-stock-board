@@ -15,6 +15,7 @@
 <script src="/shell.js" defer></script>
 <script src="/glossary.js" defer></script>
 <script src="/anchors.js" defer></script>
+<script src="/hot.js" defer></script>
 <script src="/event-chart.js" defer></script>
 <script src="/stock-chart.js" defer></script>
 <script src="/stock-page.js" defer></script>
@@ -29,7 +30,9 @@
     <h1 class="shell-title">Stock</h1>
     <p class="shell-sub">Pick a stock, or type a ticker in the search box at the top. Research only, not advice.</p>
     <div id="recent"></div>
-    <div id="all" class="sk-chips"></div>
+    <div id="hot"></div>
+    <div class="tdy-pills" id="sorts" role="group" aria-label="Sort the list"></div>
+    <div id="all"></div>
   </section>
 
   <!-- /stock/NVDA: price, big-move guess, dated chart, anchor strip, what is driving it -->

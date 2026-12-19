@@ -41,3 +41,11 @@ def test_cluster_warns_without_direction():
     cl = CR.clusters(items, CFG)
     assert len(cl) == 1 and cl[0]["items"] == 3 and "no direction" in cl[0]["text"]
     assert CR.clusters([{**i, "approx": True} for i in items], CFG) == []                # approximate dates never stack
+
+
+def test_implied_move_carries_its_expiry_so_the_page_can_say_what_it_is_priced_to():
+    e = {"ticker": "NVDA", "lands": "2027-01-08", "date": "2027-01-08", "label": "Suit hearing", "kind": "binary", "state": "wait", "source": "manual",
+         "implied": {"pct": 9.8, "expiry": "2027-01-16", "asof": "2026-12-18"}}
+    s = CR.summarise(e, pd.Timestamp("2026-12-19"))
+    assert s["implied_pct"] == 9.8 and s["implied_to"] == "2027-01-16" and s["implied_asof"] == "2026-12-18"
+    assert CR.summarise({**e, "implied": None}, pd.Timestamp("2026-12-19"))["implied_to"] is None

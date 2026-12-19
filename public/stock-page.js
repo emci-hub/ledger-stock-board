@@ -39,29 +39,85 @@
     try { return JSON.parse(localStorage.getItem("ledger:recent") || "[]"); } catch (e) { return []; }
   }
 
-  function chip(t, cards) {
-    var a = el("a", "sk-chip", t);
-    a.href = "/stock/" + encodeURIComponent(t);
-    var c = (cards || []).filter(function (x) { return x.ticker === t; })[0];
-    if (c && c.price) a.appendChild(el("span", null, String(c.price.close)));
+  function signedPct(x) { return (x >= 0 ? "+" : "") + x.toFixed(1) + "%"; }
+
+  /* one tile: ticker + price, today's move with a 30-day line, next dated item, and the "N× usual" pill. Direction is never predicted:
+     green/red is only what the stock already did today. */
+  function tile(f, cards, charts, hot) {
+    var c = cards.filter(function (x) { return x.ticker === f.ticker; })[0] || {};
+    var a = el("a", "sk-tile" + (f.day ? (f.day.pct >= 0 ? " up" : " dn") : "") + (hot ? " hot" : ""));
+    a.href = "/stock/" + encodeURIComponent(f.ticker);
+    var r1 = el("div", "sk-r1"); r1.appendChild(el("span", "sk-tk", (hot ? "\uD83D\uDD25 " : "") + f.ticker));
+    if (c.price) r1.appendChild(el("span", "sk-px", String(c.price.close)));
+    a.appendChild(r1);
+    var r2 = el("div", "sk-r2");
+    r2.appendChild(el("span", "sk-chg", f.day ? (f.day.pct >= 0 ? "\u25B2 " : "\u25BC ") + signedPct(f.day.pct) + " " + (f.day.date === A.todayCalgary() ? "today" : "last close") : "no move yet"));
+    var ch = charts && charts[f.ticker], sp = ch && ch.close ? A.sparkline(ch.close.slice(-30), 90, 28) : null;
+    if (sp) { sp.classList.add("sk-spark"); r2.appendChild(sp); }
+    a.appendChild(r2);
+    var r3 = el("div", "sk-r3");
+    if (hot) {
+      f.signals.forEach(function (x) { r3.appendChild(el("span", "sk-why", x.text)); });
+      r3.appendChild(el("span", "sk-cnt", f.n + " of 4 signals"));
+    } else {
+      if (f.next) {
+        var k = A.kindOf(f.next.label);
+        r3.appendChild(A.tag(k));
+        r3.appendChild(el("span", "sk-when", A.short(f.next.lands) + " \u00B7 " + A.inWords(f.next.days)));
+      } else r3.appendChild(el("span", "sk-when", "nothing dated"));
+      var ri = A.ratioInfo(c.big_move);
+      if (ri && ri.word === "Above usual" && c.big_move && !c.big_move.stale) r3.appendChild(el("span", "sk-big", ri.text));
+    }
+    a.appendChild(r3);
     return a;
   }
 
+  var SORTS = [["date", "Next date soonest"], ["move", "Biggest move today"], ["above", "Above usual"], ["az", "A\u2013Z"]];
   function picker(cards) {
     $("pick").hidden = false;
+    var charts = doc && doc.charts || {}, today = A.todayCalgary();
+    var R = window.Hot.rank(cards, charts, today, A.daysBetween), sort = "date", query = (window.Shell && window.Shell.searchValue && window.Shell.searchValue()) || "";
     var r = recent().filter(function (t) { return cards.some(function (c) { return c.ticker === t; }); });
     var rb = $("recent"); rb.textContent = "";
     if (r.length) {
       rb.appendChild(el("h2", "sk-h", "Last viewed"));
       var row = el("div", "sk-chips");
-      r.forEach(function (t) { row.appendChild(chip(t, cards)); });
+      r.forEach(function (t) { var a = el("a", "sk-chip", t); a.href = "/stock/" + encodeURIComponent(t); row.appendChild(a); });
       rb.appendChild(row);
     }
+    var hb = $("hot"); hb.textContent = "";
+    hb.appendChild(el("h2", "sk-h", "Hot spots \u00B7 why each is on the list"));
+    if (R.hot.length) {
+      var hg = el("div", "sk-grid"); R.hot.slice(0, 8).forEach(function (f) { hg.appendChild(tile(f, cards, charts, true)); }); hb.appendChild(hg);
+    } else hb.appendChild(el("p", "ev-thin", "Nothing hot right now."));
+    hb.appendChild(el("p", "sk-rule", "Hot = at least 2 of 4: swing priced above usual, busy volume, a big move for this stock, a dated item within 5 sessions. It says how big a day to expect, never which way. Green and red only show what already happened today."));
+    var sb = $("sorts"); sb.textContent = "";
     var box = $("all"); box.textContent = "";
-    box.appendChild(el("h2", "sk-h", "All " + cards.length + " AI stocks"));
-    var grid = el("div", "sk-chips");
-    cards.map(function (c) { return c.ticker; }).sort().forEach(function (t) { grid.appendChild(chip(t, cards)); });
-    box.appendChild(grid);
+    function draw() {
+      sb.textContent = "";
+      SORTS.forEach(function (s) {
+        var b = el("button", "tdy-pill", s[1]); b.type = "button"; b.setAttribute("aria-pressed", sort === s[0] ? "true" : "false");
+        b.addEventListener("click", function () { sort = s[0]; draw(); }); sb.appendChild(b);
+      });
+      box.textContent = "";
+      var list = R.list.filter(function (f) { return !query || f.ticker.indexOf(query) >= 0; }).slice();
+      var big = function (f) { return f.day ? Math.abs(f.day.pct) : -1; };
+      if (sort === "az") list.sort(function (a, b) { return a.ticker < b.ticker ? -1 : 1; });
+      else if (sort === "move") list.sort(function (a, b) { return big(b) - big(a); });
+      else if (sort === "above") list.sort(function (a, b) { return (b.swingX || 0) - (a.swingX || 0); });
+      else list.sort(function (a, b) { return (a.next ? a.next.days : 9999) - (b.next ? b.next.days : 9999) || (a.ticker < b.ticker ? -1 : 1); });
+      var groups = sort === "date"
+        ? [["Dated in the next 7 days", list.filter(function (f) { return f.next && f.next.days <= 7; })], ["Later", list.filter(function (f) { return !(f.next && f.next.days <= 7); })]]
+        : [["All " + list.length + " AI stocks", list]];
+      groups.forEach(function (g) {
+        if (!g[1].length) return;
+        box.appendChild(el("h2", "sk-h", g[0]));
+        var gr = el("div", "sk-grid"); g[1].forEach(function (f) { gr.appendChild(tile(f, cards, charts, false)); }); box.appendChild(gr);
+      });
+      if (!list.length) box.appendChild(el("p", "ev-thin", "No stock matches that search."));
+    }
+    document.addEventListener("shell:search", function (e) { query = String(e.detail || "").toUpperCase(); draw(); });
+    draw();
   }
 
   /* ---------- the anchor list: one list feeds the chart dots, the strip, and the detail card ---------- */

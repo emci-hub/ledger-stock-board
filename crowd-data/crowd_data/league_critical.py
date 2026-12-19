@@ -31,7 +31,7 @@ def summarise(e: dict, today: pd.Timestamp) -> dict:
     return {"ticker": e["ticker"], "lands": e["lands"], "date": e["date"], "date_end": e.get("date_end"), "when_text": e.get("when_text") or e["date"], "approx": e.get("precision", "day") != "day",
             "days_away": days, "label": e["label"], "kind": e["kind"], "state": e["state"], "timing": e.get("timing"),
             "good": _door(e.get("good")), "bad": _door(e.get("bad")), "thin": bool(e.get("doors", {}).get("thin", True)) if e["kind"] == "binary" else None,
-            "implied_pct": (e.get("implied") or {}).get("pct"), "source": src, "manual": "manual" in src, "note": e.get("note", "")}
+            "implied_pct": (e.get("implied") or {}).get("pct"), "implied_to": (e.get("implied") or {}).get("expiry"), "implied_asof": (e.get("implied") or {}).get("asof"), "source": src, "manual": "manual" in src, "note": e.get("note", "")}
 
 
 def clusters(items: list[dict], cfg: dict) -> list[dict]:

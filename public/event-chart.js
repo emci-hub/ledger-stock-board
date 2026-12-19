@@ -82,6 +82,19 @@
     if (N < 3) return false;
     var S = { k: Math.min(63, N), layers: {}, scrub: null, sel: null };
     var cone = N > VOLWIN + HORIZON + 30 ? coneCheck(ch.close, opts.thr) : { enough: false, n: 0 };
+    var SIG = N > VOLWIN + 1 ? sigmaAt(ch.close, N - 1) : null, LASTC = ch.close[N - 1];
+    /* the swing band q sessions after the last close (q = 1..HORIZON): 68% and, when the check passed, the 50% core */
+    function bandAt(q) {
+      if (!SIG || !(LASTC > 0)) return null;
+      var w = SIG * Math.sqrt(q), k68 = cone.enough ? cone.k : 1;
+      return { lo: LASTC * Math.exp(-w * k68), hi: LASTC * Math.exp(w * k68), lo50: cone.enough ? LASTC * Math.exp(-w * cone.kIn) : null, hi50: cone.enough ? LASTC * Math.exp(w * cone.kIn) : null };
+    }
+    /* the q-th weekday after the last close (exchange holidays are not known here, so a future date is a weekday estimate) */
+    function futDate(q) {
+      var d = new Date(ch.dates[N - 1] + "T12:00:00Z"), n = 0;
+      while (n < q) { d = new Date(d.getTime() + 86400000); if (d.getUTCDay() % 6) n++; }
+      return d.toISOString().slice(0, 10);
+    }
     var narrow = !!opts.narrow, VW = narrow ? 520 : 900;
     var layerDefs = [];
     if (opts.fear && opts.fear.close && opts.fear.close.length) layerDefs.push(["fear", "VIX", "Fear index"]);
@@ -125,6 +138,15 @@
 
     function readout(i) {
       ro.textContent = "";
+      if (i >= N) {                                   // scrubbing into the future zone: the band for that session, no price, no direction
+        var q = i - (N - 1), bb = bandAt(q), fd = futDate(q);
+        ro.appendChild(h("span", "ec-ro-d", window.Anchors ? window.Anchors.full(fd) : fd));
+        ro.appendChild(h("b", "ec-ro-p", bb ? usd(bb.lo) + " to " + usd(bb.hi) : "n/a"));
+        ro.appendChild(h("span", "ec-ro-t", "68% band, " + q + (q === 1 ? " session" : " sessions") + " out" + (bb && bb.lo50 != null ? " · core 50%: " + usd(bb.lo50) + " to " + usd(bb.hi50) : "") + " · direction 50/50"));
+        var fe = (opts.anchors || []).filter(function (a) { return a.date === fd; })[0];
+        if (fe) ro.appendChild(h("span", "ec-ro-e", fe.title));
+        return;
+      }
       var d = ch.dates[i], p = ch.close[i], pv = i > 0 ? ch.close[i - 1] : null;
       ro.appendChild(h("span", "ec-ro-d", window.Anchors ? window.Anchors.full(d) : d));
       ro.appendChild(h("b", "ec-ro-p", p == null ? "n/a" : "$" + p.toFixed(2)));
@@ -178,9 +200,15 @@
           for (qq = 0; qq <= HORIZON; qq++) { var sw3 = sig * Math.sqrt(qq) * cone.kIn; iu.push(X(N - 1 + qq) + "," + Y(lastC * Math.exp(sw3))); idn.unshift(X(N - 1 + qq) + "," + Y(lastC * Math.exp(-sw3))); }
           sv("polygon", { points: iu.concat(idn).join(" "), fill: "#6aa7ff", opacity: 0.22 }, svg);
         }
-        var x5 = X(N - 1 + HORIZON);
+        var x5 = X(N - 1 + HORIZON), room = VW - R - x5;
         sv("line", { x1: xl, x2: x5, y1: Y(lastC), y2: Y(lastC), stroke: "#9aa6c0", "stroke-dasharray": "2 3" }, svg);
-        if (tf != null) [1, -1].forEach(function (s) { var pv = lastC * Math.exp(s * tf), yy = Y(pv); sv("line", { x1: xl, x2: x5 + 14, y1: yy, y2: yy, stroke: "#e8b84f", "stroke-dasharray": "5 4" }, svg); text(x5 + 16, yy + 4, (s > 0 ? "+" : "−") + ((Math.exp(tf) - 1) * 100).toFixed(0) + "% " + usd(pv), "start", "#e8b84f"); });
+        if (tf != null) [1, -1].forEach(function (s) { var pv = lastC * Math.exp(s * tf), yy = Y(pv); sv("line", { x1: xl, x2: VW - R, y1: yy, y2: yy, stroke: "#e8b84f", "stroke-dasharray": "5 4", opacity: 0.8 }, svg); if (room >= 120) text(VW - R - 2, yy - 4, "big move " + (s > 0 ? "+" : "−") + ((Math.exp(tf) - 1) * 100).toFixed(0) + "% " + usd(pv), "end", "#e8b84f"); });
+        if (room >= 56) {                                                          // dollar labels at the fan's right edge: 68% high / low, and the 50% core when it is checked
+          var be = bandAt(HORIZON);
+          [[be.hi, "#cfe0ff"], [be.lo, "#cfe0ff"]].forEach(function (b) { text(x5 + 5, Y(b[0]) + 4, usd(b[0]), "start", b[1]); });
+          if (be.lo50 != null && Math.abs(Y(be.hi50) - Y(be.hi)) > 13) [be.hi50, be.lo50].forEach(function (v) { text(x5 + 5, Y(v) + 4, usd(v), "start", "#8fa8d4"); });
+          text(x5 + 5, Y(lastC) + 4, usd(lastC), "start", "#9aa6c0");
+        }
         var lowB = lastC * Math.exp(-sig * Math.sqrt(HORIZON) * kmul), highB = lastC * Math.exp(sig * Math.sqrt(HORIZON) * kmul), lowI = cone.enough ? lastC * Math.exp(-sig * Math.sqrt(HORIZON) * cone.kIn) : null, highI = cone.enough ? lastC * Math.exp(sig * Math.sqrt(HORIZON) * cone.kIn) : null;
         bandNote.textContent = "Next 5 sessions: the 68% swing band is " + usd(lowB) + " to " + usd(highB) + (lowI != null ? " (dark core, 50%: " + usd(lowI) + " to " + usd(highI) + ")" : "") + (tf != null ? ". Dashed lines: the guess\u2019s big-move size, " + ((Math.exp(tf) - 1) * 100).toFixed(0) + "% from the last close." : ".");
         svg.setAttribute("aria-label", (opts.ticker || "") + " price chart. Last close $" + lastC.toFixed(2) + ". Over the next 5 sessions the 68% swing band runs about $" + lowB.toFixed(0) + " to $" + highB.toFixed(0) + ". Direction is 50/50.");
@@ -259,13 +287,30 @@
         var m = +d.slice(5, 7) - 1, label = k <= 30 ? MON[m] + " " + (+d.slice(8)) : MON[m] + (m === 0 || i === a0 ? " " + (narrow ? "'" + d.slice(2, 4) : d.slice(0, 4)) : "");
         text(tx, ay, label, "middle");
       }
+      if (SIG) {                                                                    // the next 5 sessions get date ticks too (weekday estimate)
+        var fl = X(N - 1);
+        for (var fq = 1; fq <= HORIZON; fq++) {
+          var fxx = X(N - 1 + fq), fd2 = futDate(fq), fm = +fd2.slice(5, 7) - 1;
+          if (fxx - fl < (narrow ? 52 : 60) && fq !== HORIZON) continue;
+          if (fxx - fl < (narrow ? 52 : 60)) break;
+          fl = fxx; sv("line", { x1: fxx, x2: fxx, y1: PH, y2: PH + 4, stroke: "#44507a" }, svg);
+          text(fxx, ay, MON[fm] + " " + (+fd2.slice(8)), "middle", "#9fb4d8");
+        }
+      }
       /* crosshair */
       var xh = sv("g", { id: "ec-xh" }, svg);
       function cross(idx) {
-        xh.textContent = ""; if (idx == null || ch.close[idx] == null) return;
+        xh.textContent = ""; if (idx == null) return;
+        if (idx >= N) {
+          var bq = bandAt(idx - (N - 1)), fx = X(idx); if (!bq) return;
+          sv("line", { x1: fx, x2: fx, y1: T0, y2: PH, stroke: "#fff", opacity: 0.6 }, xh);
+          [bq.hi, bq.lo].forEach(function (v) { sv("circle", { cx: fx, cy: Y(v), r: 4, fill: "#fff", stroke: "#0b1020", "stroke-width": 2 }, xh); });
+          return;
+        }
+        if (ch.close[idx] == null) return;
         var cx = X(idx); sv("line", { x1: cx, x2: cx, y1: T0, y2: PH, stroke: "#fff", opacity: 0.6 }, xh); sv("circle", { cx: cx, cy: Y(ch.close[idx]), r: 5, fill: "#fff", stroke: "#0b1020", "stroke-width": 2 }, xh);
       }
-      var idxAt = function (ev) { var r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * VW; return Math.max(a0, Math.min(N - 1, Math.round(a0 + (vx - L) / (VW - L - R) * (e0 - a0)))); };
+      var idxAt = function (ev) { var r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * VW; return Math.max(a0, Math.min(N - 1 + (SIG ? HORIZON : 0), Math.round(a0 + (vx - L) / (VW - L - R) * (e0 - a0)))); };
       var ptrs = {}, d0 = null, lastTap = 0;
       svg.addEventListener("pointerdown", function (ev) {
         ptrs[ev.pointerId] = ev.clientX; var ids = Object.keys(ptrs);

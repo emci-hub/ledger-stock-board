@@ -307,7 +307,7 @@
     });
     if (!cells.length) return;
     box.hidden = false;
-    box.appendChild(A.el("h2", "an-h", "Last " + cells.length + " earnings moves"));
+    box.appendChild(A.el("h2", "an-h", cells.length === 1 ? "Last earnings move" : "Last " + cells.length + " earnings moves"));
     var row = A.el("div", "ec-eq");
     cells.forEach(function (x) { var d = A.el("div", x.m >= 0 ? "up" : "dn", (x.m >= 0 ? "▲ " : "▼ ") + signed(x.m)); d.appendChild(A.el("small", null, A.short(x.d))); row.appendChild(d); });
     box.appendChild(row);

@@ -46,7 +46,7 @@ test("the band has an inner 50% tier learned the same out-of-sample way", () => 
   const c = EC.coneCheck(walk(500, 11, 0.02), null);
   assert.ok(c.kIn > 0 && c.kIn < c.k);
   const js = read("event-chart.js");
-  assert.match(js, /inner 50% · outer 68%/);
+  assert.match(js, /"50% · 68%"/);
   assert.match(js, /68% swing band runs about/);          // plain-text summary for screen readers
   assert.match(read("today.js"), /chips \(SMH\)/);        // a move is never shown without the sector next to it
 });

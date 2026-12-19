@@ -123,5 +123,5 @@
 .ec-wrap g[role="button"]:focus{outline:none}
 
 .ec-score{display:flex;align-items:center;gap:14px;margin:4px 0 8px}
-.ec-scorenum{font-size:2.4rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.ec-scorenum{flex:none;white-space:nowrap;font-size:2.4rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
 .ec-scoreside{display:flex;flex-direction:column}.ec-scoreside small{color:var(--muted,#c5d0e0);font-size:.8rem}

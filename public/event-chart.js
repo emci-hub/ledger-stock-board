@@ -169,8 +169,7 @@
         var x5 = X(N - 1 + HORIZON);
         sv("line", { x1: xl, x2: x5, y1: Y(lastC), y2: Y(lastC), stroke: "#9aa6c0", "stroke-dasharray": "2 3" }, svg);
         if (thr != null) [1, -1].forEach(function (s) { var yy = Y(lastC * (1 + s * thr)); sv("line", { x1: xl, x2: x5 + 14, y1: yy, y2: yy, stroke: "#e8b84f", "stroke-dasharray": "5 4" }, svg); text(x5 + 16, yy + 4, (s > 0 ? "+" : "−") + (thr * 100).toFixed(0) + "%", "start", "#e8b84f"); });
-        text(xl + 4, PH - 6, "next 5 sessions", "start", "#9aa6c0");
-        if (cone.enough) text(xl + 4, Y(lastC) - 5, "inner 50% · outer 68%", "start", "#cfe0ff");
+        if (cone.enough) text(xl + 4, Y(lastC) + 15, "50% · 68%", "start", "#cfe0ff");
         var lowB = lastC * Math.exp(-sig * Math.sqrt(HORIZON) * kmul), highB = lastC * Math.exp(sig * Math.sqrt(HORIZON) * kmul);
         svg.setAttribute("aria-label", (opts.ticker || "") + " price chart. Last close $" + lastC.toFixed(2) + ". Over the next 5 sessions the 68% swing band runs about $" + lowB.toFixed(0) + " to $" + highB.toFixed(0) + ". Direction is 50/50.");
       }

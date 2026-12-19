@@ -73,3 +73,16 @@ def test_old_guess_file_without_stale_column_still_builds_and_marks_old_guesses_
     assert "error" not in doc["record"]
     nv = [c for c in doc["cards"] if c["ticker"] == "NVDA"]
     assert nv and nv[0]["big_move"]["stale"] is True
+
+
+def test_linked_headlines_are_news_not_own_events_and_snapshot_carries_series(tmp_path):
+    root = world(tmp_path)
+    (root / "reports").mkdir(exist_ok=True)
+    ev = [{"lands": "2026-12-23", "label": "SEC response due", "source": "desk note", "kind": "manual"},
+          {"lands": "2026-12-18", "label": "NVDA headline: x", "source": "linked via NVDA", "kind": "linked"}]
+    (root / "reports" / "league_structure.json").write_text(json.dumps({"timeline": {"by_ticker": {"TSM": {"events": ev}}}}))
+    doc = TD.build(root, CFG, pd.Timestamp("2026-12-18 18:00", tz="UTC"))
+    t = [c for c in doc["cards"] if c["ticker"] == "TSM"][0]
+    assert [e["label"] for e in t["events"]] == ["SEC response due"] and [e["kind"] for e in t["news"]] == ["linked"]
+    assert set(doc["bench"]) == {"spy", "smh"} and len(doc["bench"]["spy"]["dates"]) == len(doc["bench"]["spy"]["close"]) > 0
+    assert "thr" in [c for c in doc["cards"] if c["ticker"] == "NVDA"][0]["big_move"]

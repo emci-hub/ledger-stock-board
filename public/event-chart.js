@@ -1,15 +1,18 @@
-/* Price line with a date axis and tappable anchor markers for one stock (from /api/events doc.charts[ticker]). Display only.
-   Shading = good/bad/mixed news fading; dots on dashed lines = dated anchors (Earnings, Macro, OPEX, Speaker, Filing),
-   solid-bright when still ahead; small ticks along the bottom = volume at least 2x normal.
-   Anchors come in as opts.anchors [{key, kind, date, upcoming, size}] and every marker is a finger-sized button that calls
-   opts.onAnchor(anchor); EventChart.highlight(host, key) rings one marker. Hover titles are a bonus, never the only way in.
-   Nothing here is computed from a model: it draws what the snapshot carries. Text is set with textContent only. */
+/* Interactive price chart for one stock (from /api/events doc.charts[ticker]). Display only; nothing here is a model.
+   One finger dragged sideways scrubs a crosshair (a readout bar shows date, close, day move, fear and any event); two fingers
+   pinch to zoom; double-tap resets; pills pick 1W to All. Dots on dashed lines = dated anchors (Earnings, Macro, OPEX, Speaker, Filing,
+   Policy), hollow when still ahead; every marker is a finger-sized button (opts.onAnchor), hover titles are a bonus.
+   Right of the last close sits the future zone: a symmetric 5-session swing band from the stock's own recent volatility, scaled by
+   how often past bands really held (coneCheck), plus dashed lines at the guess's own big-move size. No up/down arrow, direction stays 50/50.
+   Layer chips (Market Fear, vs SMH/SPY, Volume) only appear when the snapshot carries that series. Date axis: a tick per month.
+   Text is set with textContent / SVG attributes only. */
 (function () {
   "use strict";
   var SVGNS = "http://www.w3.org/2000/svg";
-  var SHADE = { good: "#5fbf8f", bad: "#e0645c", mixed: "#d6a84a", band: "#4a5a78", quiet: "#1a2233" };
-  var CODE = { q: "quiet", b: "band", g: "good", r: "bad", m: "mixed" };
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var FRAMES = [["1W", 5], ["2W", 10], ["1M", 21], ["3M", 63], ["6M", 126], ["1Y", 252], ["All", 0]];
+  var HORIZON = 5, VOLWIN = 60, TARGET = 0.68;                         // one-sigma band should hold about 68% of the time
+  var FEAR_BANDS = [[0, 15, "#1c3a2c", "Calm"], [15, 25, "#2a3050", "Normal"], [25, 30, "#3a3220", "Elevated"], [30, 99, "#3a2222", "High"]];
 
   function sv(tag, attrs, parent) {
     var n = document.createElementNS(SVGNS, tag);
@@ -17,100 +20,232 @@
     if (parent) parent.appendChild(n);
     return n;
   }
+  function h(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function kindColor(kind) { var K = window.Anchors && window.Anchors.KINDS; return (K && K[kind] ? K[kind].color : "#8a96b0"); }
+  function dayDiff(a, b) { return Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 86400000); }
+  function sgn(x, d) { return (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(d == null ? 1 : d) + "%"; }
 
-  /** draw(host, c, opts): c = doc.charts[ticker]; opts.ticker, opts.sessions, opts.narrow, opts.anchors, opts.onAnchor(a). */
-  function draw(host, c, opts) {
+  /* ---------- the swing band and its honesty check (pure, tested) ---------- */
+  function sigmaAt(close, t) {                                          // stdev of the last VOLWIN daily log returns before index t
+    var r = [], j;
+    for (j = t - VOLWIN; j < t; j++) r.push(Math.log(close[j + 1] / close[j]));
+    var m = r.reduce(function (p, q) { return p + q; }, 0) / r.length;
+    return Math.sqrt(r.reduce(function (p, q) { return p + (q - m) * (q - m); }, 0) / (r.length - 1));
+  }
+  /* coneCheck(close, thr): walks every past day t with enough history, asks whether the next HORIZON-session move ended inside
+     +/- one sigma of the volatility known at t. Calibration factor k is the TARGET-quantile of |move| / sigma, learned on the first
+     70% of windows only; coverage is then reported on the LAST 30% (out of sample), so it is not marked on its own homework.
+     Windows overlap, so the independent count is about n / HORIZON; the page says so. */
+  function coneCheck(close, thr) {
+    var z = [], mv = [], t, N = close.length;
+    for (t = VOLWIN; t + HORIZON < N; t++) {
+      if (close.slice(t - VOLWIN, t + HORIZON + 1).some(function (x) { return x == null || !(x > 0); })) continue;
+      var s = sigmaAt(close, t) * Math.sqrt(HORIZON), m = Math.abs(Math.log(close[t + HORIZON] / close[t]));
+      if (!(s > 0)) continue;
+      z.push(m / s); mv.push(m);
+    }
+    var n = z.length;
+    if (n < 30) return { n: n, enough: false };
+    var cut = Math.floor(n * 0.7), train = z.slice(0, cut).sort(function (a, b) { return a - b; });
+    var k = Math.max(1, train[Math.min(train.length - 1, Math.floor(TARGET * train.length))]);
+    var test = z.slice(cut), raw = 0, cal = 0, big = null, i;
+    for (i = 0; i < test.length; i++) { if (test[i] <= 1) raw++; if (test[i] <= k) cal++; }
+    if (thr != null) { big = 0; for (i = cut; i < n; i++) if (mv[i] > thr) big++; big = big / test.length; }
+    return { enough: true, n: n, nTest: test.length, indep: Math.round(n / HORIZON), k: k, rawCoverage: raw / test.length, calCoverage: cal / test.length, bigShare: big, target: TARGET };
+  }
+
+  /** mount(host, ch, opts): ch = doc.charts[ticker]. opts: ticker, narrow, anchors, onAnchor(a), thr, today (ISO), fear {dates, close}, bench {SPY|SMH: {dates, close}}. */
+  function mount(host, ch, opts) {
     opts = opts || {};
     host.textContent = "";
-    var total = c.close.length;
-    var keep = Math.min(total, opts.sessions || 260);
-    var off = total - keep;
-    var narrow = !!opts.narrow;
-    var W = narrow ? 520 : 900, H = narrow ? 340 : 330, L = narrow ? 46 : 50, R = 12, T = 14, AX = 34, PB = H - AX, FS = narrow ? 13 : 12;
-    var svg = sv("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", role: "img", "aria-label": (opts.ticker || "") + " price over time with dated events" }, host);
-    var closes = c.close.slice(off);
-    var vals = closes.filter(function (x) { return x != null; });
-    if (!vals.length) return false;
-    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.08 || 1;
-    lo -= pad; hi += pad;
-    var room = 15;                                                        // sessions of space on the right for upcoming dates
-    var dx = (W - L - R) / Math.max(1, keep + room);
-    var X = function (i) { return L + (i - off) * dx; };
-    var Y = function (v) { return T + (hi - v) / (hi - lo) * (PB - T); };
-    var text = function (x, y, s, anchor) { var t = sv("text", { x: x, y: y, fill: "#8a96b0", "font-size": FS, "text-anchor": anchor || "start" }, svg); t.textContent = s; return t; };
+    var N = ch.close.length;
+    if (N < 3) return false;
+    var S = { k: Math.min(63, N), layers: {}, scrub: null, sel: null };
+    var cone = N > VOLWIN + HORIZON + 30 ? coneCheck(ch.close, opts.thr) : { enough: false, n: 0 };
+    var narrow = !!opts.narrow, VW = narrow ? 520 : 900;
+    var layerDefs = [];
+    if (opts.fear && opts.fear.close && opts.fear.close.length) layerDefs.push(["fear", "Market Fear (VIX)"]);
+    var bk = Object.keys(opts.bench || {});
+    if (bk.length) layerDefs.push(["bench", "vs " + (opts.bench.SMH ? "SMH" : bk[0])]);
+    if ((ch.volume_flags || []).length) layerDefs.push(["vol", "Volume"]);
+    if (opts.insiders && opts.insiders.length) layerDefs.push(["ins", "Insiders"]);
 
-    /* shading */
-    if (c.state) for (var i = off; i < total; i++) {
-      var st = CODE[c.state[i]] || "quiet", p = Math.max(c.good_p ? c.good_p[i] : 0, c.bad_p ? c.bad_p[i] : 0);
-      if (st !== "quiet") sv("rect", { x: X(i), y: T, width: dx + 0.5, height: PB - T, fill: SHADE[st], opacity: st === "band" ? 0.12 : Math.min(0.5, 0.12 + p * 0.4) }, svg);
-    }
-    /* price grid and labels */
-    [lo + pad, (lo + hi) / 2, hi - pad].forEach(function (v) {
-      sv("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "#1c2542" }, svg);
-      text(L - 6, Y(v) + 4, "$" + v.toFixed(0), "end");
+    var pills = h("div", "ec-pills");
+    var ro = h("div", "ec-readout"); ro.setAttribute("aria-live", "polite");
+    var wrap = h("div", "ec-wrap");
+    var chips = h("div", "ec-chips");
+    var insNote = h("p", "ec-hint", "Insiders: ▲ open-market buy, ▼ open-market sale, hollow ▽ = pre-scheduled (10b5-1) sale. From SEC Form 4. Activity, not a prediction."); insNote.hidden = true;
+    var hint = h("p", "ec-hint", "Drag a finger across the chart to read any day · pinch to zoom · double-tap to reset");
+    host.appendChild(pills); host.appendChild(ro); host.appendChild(wrap);
+    if (layerDefs.length) host.appendChild(chips);
+    host.appendChild(insNote); host.appendChild(hint);
+
+    FRAMES.forEach(function (f) {
+      var b = h("button", "ec-pill", f[0]); b.type = "button";
+      b.dataset.k = String(f[1] || N);
+      b.addEventListener("click", function () { S.k = Math.min(N, f[1] || N); S.scrub = null; draw(); });
+      pills.appendChild(b);
     });
-    /* date axis: a tick at the first session of every month, the year on the first label and on every January */
-    var ticks = [], lastMonth = "";
-    for (var k = off; k < total; k++) {
-      var d = c.dates[k], mk = d.slice(0, 7);
-      if (mk !== lastMonth) { ticks.push({ i: k, y: +d.slice(0, 4), m: +d.slice(5, 7) - 1 }); lastMonth = mk; }
-    }
-    var minGap = narrow ? 52 : 60, lastX = -999;
-    ticks.forEach(function (t, n) {
-      var x = X(t.i);
-      sv("line", { x1: x, x2: x, y1: PB, y2: PB + 5, stroke: "#44507a" }, svg);
-      if (x - lastX < minGap || endX - x < minGap * 0.6) return;
-      lastX = x;
-      var label = MON[t.m] + ((n === 0 || t.m === 0) ? " " + (narrow ? "'" + String(t.y).slice(2) : t.y) : "");
-      text(x, PB + 22, label, n === 0 ? "start" : "middle");
-    });
-    var endX = X(total - 1);
-
-    /* price line */
-    sv("polyline", { points: closes.map(function (v, q) { return v == null ? null : X(off + q) + "," + Y(v); }).filter(Boolean).join(" "), fill: "none", stroke: "#cfd8ea", "stroke-width": narrow ? 2.4 : 1.9, "stroke-linejoin": "round" }, svg);
-    /* today marker */
-    sv("line", { x1: endX, x2: endX, y1: T, y2: PB, stroke: "#ffffff", opacity: 0.25 }, svg);
-    text(endX + 4, T + 10, "last close");
-
-    /* volume ticks */
-    (c.volume_flags || []).forEach(function (i2) {
-      if (i2 == null || i2 < off) return;
-      sv("line", { x1: X(i2) + dx / 2, x2: X(i2) + dx / 2, y1: PB - 8, y2: PB, stroke: "#99aabb", "stroke-width": 2 }, svg);
+    layerDefs.forEach(function (L) {
+      var b = h("button", "ec-pill ec-layer", L[1]); b.type = "button"; b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", function () { S.layers[L[0]] = !S.layers[L[0]]; insNote.hidden = !S.layers.ins; b.setAttribute("aria-pressed", S.layers[L[0]] ? "true" : "false"); draw(); });
+      chips.appendChild(b);
     });
 
-    /* anchors */
-    var lastDate = new Date(c.dates[total - 1] + "T12:00:00Z");
-    function slot(date) {                                                  // first session on or after the date
-      for (var j = off; j < total; j++) if (c.dates[j] >= date) return j;
-      return -1;
+    function fearAt(date) {
+      var f = opts.fear; if (!f) return null;
+      var i = f.dates.indexOf(date);
+      if (i < 0) { for (var q = f.dates.length - 1; q >= 0; q--) if (f.dates[q] <= date) { i = q; break; } }
+      return i >= 0 ? f.close[i] : null;
     }
-    var drawn = {}, stack = {};
-    (opts.anchors || []).forEach(function (a) {
-      var x = null, y, j = slot(a.date);
-      if (a.date <= c.dates[total - 1] && j >= 0) { x = X(j); y = c.close[j] != null ? Y(c.close[j]) : T + 20; }
-      else if (a.date > c.dates[total - 1]) {
-        var ahead = Math.round((new Date(a.date + "T12:00:00Z") - lastDate) / 86400000 * 5 / 7);
-        if (ahead > room) return;                                          // too far ahead to fit: it stays in the strip only
-        x = X(total - 1 + Math.max(1, ahead)); y = T + 24;
+    function band(v) { for (var q = 0; q < FEAR_BANDS.length; q++) if (v < FEAR_BANDS[q][1]) return FEAR_BANDS[q][3]; return "High"; }
+
+    function readout(i) {
+      ro.textContent = "";
+      var d = ch.dates[i], p = ch.close[i], pv = i > 0 ? ch.close[i - 1] : null;
+      ro.appendChild(h("span", "ec-ro-d", window.Anchors ? window.Anchors.full(d) : d));
+      ro.appendChild(h("b", "ec-ro-p", p == null ? "n/a" : "$" + p.toFixed(2)));
+      if (p != null && pv != null) { var c = (p / pv - 1) * 100; ro.appendChild(h("span", "ec-ro-c " + (c >= 0 ? "up" : "dn"), sgn(c))); }
+      if (S.layers.fear) { var fv = fearAt(d); if (fv != null) ro.appendChild(h("span", "ec-ro-t", "Fear " + fv.toFixed(1) + " · " + band(fv))); }
+      var ev = (opts.anchors || []).filter(function (a) { return a.date === d; })[0];
+      if (ev) ro.appendChild(h("span", "ec-ro-e", ev.title));
+    }
+
+    function draw() {
+      wrap.textContent = "";
+      var k = Math.min(S.k, N), a0 = N - k, FUT = k <= 10 ? 10 : 15, e0 = N - 1 + FUT;
+      Array.prototype.forEach.call(pills.children, function (b) { b.setAttribute("aria-pressed", String(+b.dataset.k === k || (b.textContent === "All" && k === N)) ); });
+      var strips = [];
+      if (S.layers.fear) strips.push("fear");
+      var SH = 50, PH = 250, VOLH = S.layers.vol ? 26 : 0, AX = 30, T0 = 8, L = narrow ? 46 : 52, R = 10;
+      var H = 10 + PH + VOLH + strips.length * (SH + 8) + AX;
+      var X = function (i) { return L + (i - a0) / (e0 - a0) * (VW - L - R); };
+      var svg = sv("svg", { viewBox: "0 0 " + VW + " " + H, width: "100%", role: "img", "aria-label": (opts.ticker || "") + " price chart with dated events and a 5-session swing band", style: "touch-action:pan-y;user-select:none;-webkit-user-select:none" }, wrap);
+      var lastC = ch.close[N - 1];
+      var sig = N > VOLWIN + 1 ? sigmaAt(ch.close, N - 1) : null;
+      var kmul = cone.enough ? cone.k : 1;
+      var vis = [], i;
+      for (i = a0; i < N; i++) if (ch.close[i] != null) vis.push(ch.close[i]);
+      var lo = Math.min.apply(0, vis), hi = Math.max.apply(0, vis);
+      var thr = opts.thr;
+      if (sig) { var w5 = sig * Math.sqrt(HORIZON) * kmul; lo = Math.min(lo, lastC * Math.exp(-w5)); hi = Math.max(hi, lastC * Math.exp(w5)); if (thr != null) { lo = Math.min(lo, lastC * (1 - thr)); hi = Math.max(hi, lastC * (1 + thr)); } }
+      var pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+      var Y = function (v) { return T0 + (hi - v) / (hi - lo) * (PH - T0); };
+      var text = function (x, y, s, anchor, fill) { var t = sv("text", { x: x, y: y, fill: fill || "#8a96b0", "font-size": 12, "text-anchor": anchor || "start" }, svg); t.textContent = s; return t; };
+      [0.15, 0.5, 0.85].forEach(function (f) { var v = lo + (hi - lo) * f; sv("line", { x1: L, x2: VW - R, y1: Y(v), y2: Y(v), stroke: "#1c2542" }, svg); text(L - 6, Y(v) + 4, "$" + v.toFixed(0), "end"); });
+
+      /* future zone */
+      var xl = X(N - 1), xr = VW - R;
+      sv("rect", { x: xl, y: T0, width: xr - xl, height: PH - T0, fill: "#ffffff", opacity: 0.035 }, svg);
+      if (sig) {
+        var up = [], dn = [], q;
+        for (q = 0; q <= HORIZON; q++) { var sw = sig * Math.sqrt(q) * kmul; up.push(X(N - 1 + q) + "," + Y(lastC * Math.exp(sw))); dn.unshift(X(N - 1 + q) + "," + Y(lastC * Math.exp(-sw))); }
+        sv("polygon", { points: up.concat(dn).join(" "), fill: "#6aa7ff", opacity: 0.18 }, svg);
+        var x5 = X(N - 1 + HORIZON);
+        sv("line", { x1: xl, x2: x5, y1: Y(lastC), y2: Y(lastC), stroke: "#9aa6c0", "stroke-dasharray": "2 3" }, svg);
+        if (thr != null) [1, -1].forEach(function (s) { var yy = Y(lastC * (1 + s * thr)); sv("line", { x1: xl, x2: x5 + 14, y1: yy, y2: yy, stroke: "#e8b84f", "stroke-dasharray": "5 4" }, svg); text(x5 + 16, yy + 4, (s > 0 ? "+" : "−") + (thr * 100).toFixed(0) + "%", "start", "#e8b84f"); });
+        text(xl + 4, PH - 6, "next 5 sessions", "start", "#9aa6c0");
       }
-      if (x == null) return;
-      var col = kindColor(a.kind);
-      var n = stack[Math.round(x)] = (stack[Math.round(x)] || 0) + 1;
-      y = y - (n - 1) * 22;
-      var r = a.size || (narrow ? 8 : 7);
-      var g = sv("g", { "data-key": a.key, style: "cursor:pointer", tabindex: "0", role: "button", "aria-label": (a.title || a.kind) + ", " + a.date + (a.upcoming ? ", upcoming" : "") }, svg);
-      sv("line", { x1: x, x2: x, y1: T, y2: PB, stroke: col, "stroke-width": a.upcoming ? 1.6 : 1.2, "stroke-dasharray": a.upcoming ? "5 4" : "2 4", opacity: a.upcoming ? 0.95 : 0.5 }, g);
-      sv("circle", { cx: x, cy: y, r: Math.max(20, r + 10), fill: "transparent" }, g);   // finger-sized hit area
-      sv("circle", { class: "ring", cx: x, cy: y, r: r + 5, fill: "none", stroke: "#fff", "stroke-width": 2, opacity: 0 }, g);
-      var dot = sv("circle", { class: "dot", cx: x, cy: y, r: r, fill: a.upcoming ? "#0b1020" : col, stroke: col, "stroke-width": a.upcoming ? 3 : 2 }, g);
-      sv("title", {}, dot).textContent = (a.title || a.kind) + " · " + a.date;
-      var fire = function () { if (opts.onAnchor) opts.onAnchor(a); };
-      g.addEventListener("click", fire);
-      g.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fire(); } });
-      drawn[a.key] = true;
-    });
-    host.__drawn = drawn;
+      /* benchmark ghost line: both series rebased to 100 at the left edge of the view */
+      if (S.layers.bench) {
+        var key = opts.bench.SMH ? "SMH" : bk[0], b = opts.bench[key], pts = [], base = null, pb = null;
+        for (i = Math.max(0, a0); i < N; i++) {
+          var bi = b.dates.indexOf(ch.dates[i]); if (bi < 0 || ch.close[i] == null) continue;
+          if (base == null) { base = b.close[bi]; pb = ch.close[i]; }
+          pts.push(X(i) + "," + Y(pb * (b.close[bi] / base)));
+        }
+        if (pts.length > 1) sv("polyline", { points: pts.join(" "), fill: "none", stroke: "#e8b84f", "stroke-width": 1.5, "stroke-dasharray": "4 3", opacity: 0.85 }, svg);
+      }
+      /* price */
+      var pp = []; for (i = a0; i < N; i++) if (ch.close[i] != null) pp.push(X(i) + "," + Y(ch.close[i]));
+      sv("polyline", { points: pp.join(" "), fill: "none", stroke: "#dbe3f3", "stroke-width": narrow ? 2.3 : 1.9, "stroke-linejoin": "round" }, svg);
+      sv("line", { x1: xl, x2: xl, y1: T0, y2: PH, stroke: "#ffffff", opacity: 0.25 }, svg);
+      text(xl - 4, T0 + 10, "last close", "end");
+
+      /* anchors: finger-sized buttons */
+      var stack = {};
+      (opts.anchors || []).forEach(function (a) {
+        var x, y, idx = -1, j;
+        if (a.date <= ch.dates[N - 1]) { for (j = a0; j < N; j++) if (ch.dates[j] >= a.date) { idx = j; break; } if (idx < 0) return; x = X(idx); y = ch.close[idx] != null ? Y(ch.close[idx]) : T0 + 20; }
+        else { var ah = Math.round(dayDiff(ch.dates[N - 1], a.date) * 5 / 7); if (ah > FUT) return; x = X(N - 1 + Math.max(1, ah)); y = T0 + 16; }
+        var col = kindColor(a.kind), n = stack[Math.round(x)] = (stack[Math.round(x)] || 0) + 1; y = y - (n - 1) * 22;
+        var r = a.size || (narrow ? 8 : 7);
+        var g = sv("g", { "data-key": a.key, style: "cursor:pointer", tabindex: "0", role: "button", "aria-label": (a.title || a.kind) + ", " + a.date + (a.upcoming ? ", upcoming" : "") }, svg);
+        sv("line", { x1: x, x2: x, y1: T0, y2: PH, stroke: col, "stroke-width": a.upcoming ? 1.6 : 1.1, "stroke-dasharray": a.upcoming ? "5 4" : "2 4", opacity: a.upcoming ? 0.95 : 0.45 }, g);
+        sv("circle", { cx: x, cy: y, r: Math.max(20, r + 10), fill: "transparent" }, g);
+        sv("circle", { class: "ring", cx: x, cy: y, r: r + 5, fill: "none", stroke: "#fff", "stroke-width": 2, opacity: S.sel === a.key ? 1 : 0 }, g);
+        var dot = sv("circle", { class: "dot", cx: x, cy: y, r: r, fill: a.upcoming ? "#0b1020" : col, stroke: col, "stroke-width": a.upcoming ? 3 : 2 }, g);
+        sv("title", {}, dot).textContent = (a.title || a.kind) + " · " + a.date;
+        var fire = function () { S.sel = a.key; if (opts.onAnchor) opts.onAnchor(a); };
+        g.addEventListener("click", fire);
+        g.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fire(); } });
+      });
+
+      /* insiders: open-market buys (green up), sales (red down), pre-scheduled 10b5-1 sales (hollow grey down) */
+      if (S.layers.ins) {
+        (opts.insiders || []).forEach(function (r) {
+          var ix = -1, j2; for (j2 = a0; j2 < N; j2++) if (ch.dates[j2] >= r.date) { ix = j2; break; }
+          if (ix < 0 || ch.close[ix] == null) return;
+          var bx = X(ix), by = Y(ch.close[ix]) + (r.kind === "buy" ? 16 : 16), col = r.kind === "buy" ? "#5fbf8f" : r.kind === "sale" ? "#e0645c" : "#8a96b0";
+          var tri = sv("path", { d: r.kind === "buy" ? "M" + bx + " " + (by - 7) + " l6 12 h-12 z" : "M" + bx + " " + (by + 5) + " l6 -12 h-12 z", fill: r.kind === "plan_sale" ? "none" : col, stroke: col, "stroke-width": 1.5 }, svg);
+          sv("title", {}, tri).textContent = (r.kind === "buy" ? "Open-market buy" : r.kind === "sale" ? "Open-market sale" : "Pre-scheduled sale (10b5-1)") + " · " + r.who + " · " + r.shares.toLocaleString() + " shares · " + r.date;
+        });
+      }
+      /* volume spikes under the price */
+      var yb = PH + 2;
+      if (S.layers.vol) {
+        (ch.volume_flags || []).forEach(function (vi) { if (vi < a0 || vi >= N || vi < 1) return; var upd = ch.close[vi] >= ch.close[vi - 1]; sv("rect", { x: X(vi) - 2, y: yb + 2, width: 4, height: 20, fill: upd ? "#5fbf8f" : "#e0645c", opacity: 0.85 }, svg); });
+        text(L - 6, yb + 16, "Busy", "end"); yb += VOLH;
+      }
+      /* fear strip: its own panel so the price axis is never distorted */
+      strips.forEach(function (id) {
+        var y0 = yb + 6, f = opts.fear, lo2 = 10, hi2 = 40, pts2 = [];
+        FEAR_BANDS.forEach(function (bd) { var ya = y0 + SH - (Math.min(bd[1], hi2) - lo2) / (hi2 - lo2) * SH, yz = y0 + SH - (Math.max(bd[0], lo2) - lo2) / (hi2 - lo2) * SH; if (ya < yz) sv("rect", { x: L, y: ya, width: VW - L - R, height: yz - ya, fill: bd[2] }, svg); });
+        for (i = Math.max(0, a0); i < N; i++) { var fv = fearAt(ch.dates[i]); if (fv != null) pts2.push(X(i) + "," + (y0 + SH - (Math.min(hi2, Math.max(lo2, fv)) - lo2) / (hi2 - lo2) * SH)); }
+        if (pts2.length > 1) sv("polyline", { points: pts2.join(" "), fill: "none", stroke: "#e8b84f", "stroke-width": 1.6 }, svg);
+        text(L - 6, y0 + 14, "VIX", "end");
+        var last = fearAt(ch.dates[N - 1]); if (last != null) text(VW - R - 4, y0 + 12, "Market Fear " + last.toFixed(1) + " · " + band(last), "end", "#e8b84f");
+        yb += SH + 8;
+      });
+      /* date axis: a tick at the first session of every month (every few days when zoomed in), year on January */
+      var ay = yb + 18, lastX = -999, lastM = "";
+      for (i = a0; i < N; i++) {
+        var d = ch.dates[i], mk = d.slice(0, 7), show = false;
+        if (k <= 30) show = (i - a0) % Math.max(1, Math.round(k / 5)) === 0 || i === N - 1;
+        else if (mk !== lastM) { show = true; lastM = mk; }
+        if (!show) continue;
+        var tx = X(i); sv("line", { x1: tx, x2: tx, y1: PH, y2: PH + 4, stroke: "#44507a" }, svg);
+        if (tx - lastX < (narrow ? 52 : 60)) continue; lastX = tx;
+        var m = +d.slice(5, 7) - 1, label = k <= 30 ? MON[m] + " " + (+d.slice(8)) : MON[m] + (m === 0 || i === a0 ? " " + (narrow ? "'" + d.slice(2, 4) : d.slice(0, 4)) : "");
+        text(tx, ay, label, "middle");
+      }
+      /* crosshair */
+      var xh = sv("g", { id: "ec-xh" }, svg);
+      function cross(idx) {
+        xh.textContent = ""; if (idx == null || ch.close[idx] == null) return;
+        var cx = X(idx); sv("line", { x1: cx, x2: cx, y1: T0, y2: PH, stroke: "#fff", opacity: 0.6 }, xh); sv("circle", { cx: cx, cy: Y(ch.close[idx]), r: 5, fill: "#fff", stroke: "#0b1020", "stroke-width": 2 }, xh);
+      }
+      var idxAt = function (ev) { var r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * VW; return Math.max(a0, Math.min(N - 1, Math.round(a0 + (vx - L) / (VW - L - R) * (e0 - a0)))); };
+      var ptrs = {}, d0 = null, lastTap = 0;
+      svg.addEventListener("pointerdown", function (ev) {
+        ptrs[ev.pointerId] = ev.clientX; var ids = Object.keys(ptrs);
+        if (ids.length === 2) d0 = { d: Math.abs(ptrs[ids[0]] - ptrs[ids[1]]), k: S.k };
+        var now = Date.now(); if (now - lastTap < 300 && ids.length === 1) { S.k = Math.min(63, N); S.scrub = null; draw(); return; } lastTap = now;
+      });
+      svg.addEventListener("pointermove", function (ev) {
+        if (ptrs[ev.pointerId] != null) ptrs[ev.pointerId] = ev.clientX;
+        var ids = Object.keys(ptrs);
+        if (ids.length === 2 && d0) { var dd = Math.abs(ptrs[ids[0]] - ptrs[ids[1]]); S.k = Math.max(5, Math.min(N, Math.round(d0.k * d0.d / Math.max(20, dd)))); draw(); return; }
+        if (ev.pointerType === "touch" && ids.length === 0) return;
+        S.scrub = idxAt(ev); readout(S.scrub); cross(S.scrub);
+      });
+      var up2 = function (ev) { delete ptrs[ev.pointerId]; d0 = null; };
+      svg.addEventListener("pointerup", up2); svg.addEventListener("pointercancel", up2);
+      svg.addEventListener("wheel", function (ev) { if (!ev.ctrlKey) return; ev.preventDefault(); S.k = Math.max(5, Math.min(N, Math.round(S.k * (ev.deltaY > 0 ? 1.15 : 0.87)))); draw(); }, { passive: false });
+      var ri = S.scrub != null ? S.scrub : N - 1; readout(ri); cross(S.scrub);
+    }
+    host.__cone = cone;
+    draw();
     return true;
   }
 
@@ -121,12 +256,9 @@
       var on = g.getAttribute("data-key") === key;
       if (on) found = true;
       g.querySelector(".ring").setAttribute("opacity", on ? "1" : "0");
-      var dot = g.querySelector(".dot");
-      dot.setAttribute("r", String(+dot.getAttribute("r") + (on && !g.__big ? 3 : (!on && g.__big ? -3 : 0))));
-      g.__big = on;
     });
     return found;
   }
 
-  window.EventChart = { draw: draw, highlight: highlight };
+  window.EventChart = { mount: mount, highlight: highlight, coneCheck: coneCheck };
 }());

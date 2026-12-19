@@ -48,3 +48,9 @@
 
 @media (prefers-reduced-motion:no-preference){.an-chip{transition:background .15s ease}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* policy: pink, scales icon in the label so colour is never the only cue */
+.k-policy{--kc:#e58fd0}
+.an-tag.k-policy{border-color:#e58fd0;color:#e58fd0}
+.an-pill.stale{border-color:#d6a84a;color:#d6a84a}
+.an-pill.fresh{border-color:#5fbf8f;color:#5fbf8f}

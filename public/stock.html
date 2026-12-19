@@ -41,15 +41,20 @@
       </div>
       <p class="sk-price" id="ev-price" aria-live="polite"></p>
     </div>
+    <div class="ec-range" id="ev-range"></div>
     <p class="shell-sub">Research only, not advice. <strong>Direction is 50/50</strong>: no test has earned a lean, so we only say whether a big move or a quiet stretch is more likely. Times are Calgary time.</p>
     <div id="ev-big" class="an-panel"></div>
     <div class="an-panel" id="chartpanel">
-      <h2 class="an-h">Price and key dates <span class="sk-hint">Tap a dot or a chip to see what happened or what is coming</span></h2>
+      <h2 class="an-h">Price <button type="button" class="sk-i" id="legend-btn" aria-label="How to read this chart" aria-expanded="false">i</button></h2>
+      <p class="sk-legend" id="legend" hidden></p>
       <div id="chart" class="sk-chart"></div>
-      <div id="strip" class="an-strip" role="group" aria-label="Key dates, past and upcoming"></div>
+      <h2 class="an-h">Next up</h2>
+      <div id="nextup" class="ec-nextup"></div>
       <div id="chart-detail" class="an-detail" aria-live="polite"></div>
-      <p class="sk-legend">Line = closing price. Each dot is a dated event: earnings, macro, options expiry (OPEX), a speaker or a filing. Hollow dot with a dashed line = still ahead. Green or red shading = news the stock was reacting to. Small ticks = unusually busy trading days.</p>
+      <details class="sk-fold" id="pastfold"><summary>Past dates</summary><div id="strip" class="an-strip" role="group" aria-label="Past key dates"></div></details>
     </div>
+    <div class="an-panel" id="earnstrip" hidden></div>
+    <div class="an-panel" id="conecheck" hidden></div>
     <div class="sk-cols">
       <div class="an-panel"><h2 class="an-h">What is driving it</h2><div id="why"></div></div>
       <div class="an-panel" id="doorspanel" hidden><h2 class="an-h" id="doors-h">Both doors</h2><div id="doors"></div></div>

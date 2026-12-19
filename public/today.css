@@ -118,3 +118,23 @@
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+/* step 2 (2026-12-19): no overflow, tight cards, news line, less dead space */
+.tdy-grid{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+.tdy-card{min-width:0}
+.tdy-next{min-width:0;max-width:100%}
+.tdy-bigrow{align-items:center;flex-wrap:wrap}
+.tdy-biglbl{display:block}
+.tdy-pillrow{margin:2px 0}
+.tdy-news{margin:2px 0;font-size:.8rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tdy-newsk{font-size:.68rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-dim)}
+.tdy-flags{margin:4px 0 0}
+.tdy-card .tdy-btn{min-height:44px;margin-top:6px}
+.shell-sub{margin-bottom:6px}
+#record:empty{display:none}
+.tdy-recd{margin:0 0 6px}
+.tdy-bar{margin:6px 0}
+.tdy-gh{margin:14px 0 8px}
+@media (max-width:640px){.tdy-grid{grid-template-columns:minmax(0,1fr)}}
+.tdy-verdict{margin:4px 0 8px;font-weight:700;font-size:1.02rem}
+.tdy-recd summary b{margin-right:6px}

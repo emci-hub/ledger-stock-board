@@ -12,12 +12,28 @@ vm.runInNewContext(read("anchors.js"), { window: win, document: {}, Intl, Date }
 const A = win.Anchors;
 
 test("the five date types plus a neutral one", () => {
-  assert.deepEqual(Object.keys(A.KINDS), ["earnings", "macro", "opex", "speaker", "filing", "other"]);
+  assert.deepEqual(Object.keys(A.KINDS), ["earnings", "macro", "opex", "speaker", "filing", "policy", "other"]);
   assert.equal(A.kindOf("Earnings report"), "earnings");
   assert.equal(A.kindOf("Fed rate decision"), "macro");
   assert.equal(A.kindOf("Monthly options expiry"), "opex");
   assert.equal(A.kindOf("Keynote talk"), "speaker");
   assert.equal(A.kindOf("8-K filing"), "filing");
+  assert.equal(A.kindOf("SEC response due"), "policy");
+  assert.equal(A.kindOf("Warren chairs Banking Committee"), "policy");
+});
+
+test("big-move chance is shown as a multiple of usual, never as a bare 'big move likely'", () => {
+  assert.equal(A.ratioInfo({ p_big: 0.555, base_rate: 0.25 }).text, "2.2× usual");
+  assert.equal(A.ratioInfo({ p_big: 0.555, base_rate: 0.25 }).word, "Above usual");
+  assert.equal(A.ratioInfo({ p_big: 0.301, base_rate: 0.25 }).word, "Near usual");
+  assert.equal(A.ratioInfo({ p_big: 0.1, base_rate: 0.25 }).word, "Below usual");
+  assert.equal(A.ratioInfo({ p_big: null, base_rate: 0.25 }), null);
+});
+
+test("a stale guess says so and a fresh one says so", () => {
+  assert.equal(A.freshStamp({ stale: true, feature_date: "2026-12-11" }).cls, "stale");
+  assert.equal(A.freshStamp({ stale: false, feature_date: "2026-12-17" }).cls, "fresh");
+  assert.equal(A.freshStamp(null), null);
 });
 
 test("OPEX is the third Friday of the month, a calendar rule", () => {

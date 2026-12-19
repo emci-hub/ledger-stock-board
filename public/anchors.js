@@ -10,6 +10,7 @@
     opex: { label: "OPEX", cls: "k-opex", color: "#7fd0e6" },
     speaker: { label: "Speaker", cls: "k-spk", color: "#d6a84a" },
     filing: { label: "Filing", cls: "k-file", color: "#5fbf8f" },
+    policy: { label: "Policy", cls: "k-policy", color: "#e58fd0" },
     other: { label: "Event", cls: "k-other", color: "#8a96b0" }
   };
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -24,6 +25,7 @@
     var s = String(label || "").toLowerCase();
     if (/earn|results|quarter/.test(s)) return "earnings";
     if (/expir|opex|options/.test(s)) return "opex";
+    if (/hearing|committee|deadline|lawsuit|\bsuit\b|response due|senate|congress|tariff|export (rule|control)|ruling|antitrust/.test(s)) return "policy";
     if (/speak|keynote|press conf|testimony|talk/.test(s)) return "speaker";
     if (/8-k|filing|10-k|10-q|sec /.test(s)) return "filing";
     if (/fed|fomc|cpi|jobs|payroll|inflation|rate|gdp|macro|pce/.test(s)) return "macro";
@@ -112,7 +114,28 @@
     return b;
   }
 
+  /* ---------- ratio, freshness, Calgary time ---------- */
+  /* Big-move chance as a multiple of the usual rate. The cutoffs are display-only wording, not a model setting. */
+  var RATIO_HIGH = 1.5, RATIO_LOW = 0.8;
+  function ratioInfo(b) {
+    if (!b || b.p_big == null || !b.base_rate) return null;
+    var r = b.p_big / b.base_rate;
+    return { x: r, text: r.toFixed(1) + "× usual", word: r >= RATIO_HIGH ? "Above usual" : r < RATIO_LOW ? "Below usual" : "Near usual", cls: r >= RATIO_HIGH ? "hot" : r < RATIO_LOW ? "quiet" : "dir" };
+  }
+  /* "Guess from 12-15 · stale" or "Fresh · made ...". The guess is old when its features predate the last close. */
+  function freshStamp(b) {
+    if (!b) return null;
+    var from = b.feature_date ? "from the close of " + short(b.feature_date) : "";
+    return b.stale ? { cls: "stale", text: "Guess is old · " + from } : { cls: "fresh", text: "Fresh guess · " + from };
+  }
+  function mt(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return String(iso || "");
+    return new Intl.DateTimeFormat("en-US", { timeZone: "America/Edmonton", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(d) + " MT";
+  }
+
   window.Anchors = {
+    ratioInfo: ratioInfo, freshStamp: freshStamp, mt: mt,
     KINDS: KINDS, kindOf: kindOf, short: short, full: full, daysAway: daysAway, daysBetween: daysBetween, inWords: inWords,
     todayCalgary: todayCalgary, thirdFridays: thirdFridays, timesNormal: timesNormal, newsName: newsName, powerName: powerName,
     stateName: stateName, doorsText: doorsText, doorsBars: doorsBars, tag: tag, chip: chip, pct: pct, mv: mv, el: el

@@ -35,9 +35,16 @@
 
   function bigOf(c) { return c.big_move && c.big_move.p_big != null ? c.big_move.p_big : null; }
   function aboveUsual(c) { var b = c.big_move; return !!(b && b.p_big != null && b.base_rate != null && b.p_big > b.base_rate); }
+  /* This stock's OWN dated, upcoming events only. A pillar's headline linked onto this name (kind "linked") is news, not a date. */
   function nextEvent(c) {
-    var ev = (c.events || []).slice().sort(function (a, b) { return String(a.lands) < String(b.lands) ? -1 : 1; });
+    var today = window.Anchors.todayCalgary();
+    var ev = (c.events || []).filter(function (e) { return e.kind !== "linked" && String(e.lands) >= today; })
+      .sort(function (a, b) { return String(a.lands) < String(b.lands) ? -1 : 1; });
     return ev.length ? ev[0] : null;
+  }
+  function newsOf(c) {
+    var all = (c.news || []).concat((c.events || []).filter(function (e) { return e.kind === "linked"; }));
+    return all.length ? all[0] : null;
   }
   function daysAway(iso) {
     if (!/^\d{4}-\d{2}-\d{2}/.test(String(iso))) return null;
@@ -99,15 +106,22 @@
     box.appendChild(det);
   }
 
+  /* "How accurate are we?": a fill bar toward the sample size needed before any score is stated. Honest while empty. */
   function record(r) {
     var box = $("record");
     box.textContent = "";
     if (!r) return;
     var det = el("details", "tdy-recd");
-    det.appendChild(el("summary", null, "How have our guesses done?"));
+    var sum = el("summary", null);
+    sum.appendChild(el("b", null, "How accurate are we? "));
+    var need = r.need || 30;
+    sum.appendChild(el("span", "an-pill " + (r.graded >= need ? "fresh" : "dir"), "graded " + r.graded + " of " + need));
+    det.appendChild(sum);
+    var bar = el("div", "tdy-meter"); bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Graded " + r.graded + " of " + need + " needed");
+    var f = el("span", "tdy-fill"); f.style.width = Math.max(2, Math.min(100, r.graded / need * 100)) + "%"; bar.appendChild(f); det.appendChild(bar);
     det.appendChild(el("p", "tdy-line", r.top_fifth_big_share != null
       ? "When we flagged a day as one of the most likely big days (top fifth of guesses), " + pct(r.top_fifth_big_share, 0) + " really were big (" + r.n_top + " days). On the other days, " + pct(r.others_big_share, 0) + " were (" + r.n_others + " days). Only guesses made before the opening bell count."
-      : (r.note || "No record yet.")));
+      : (r.note || "No record yet.") + (r.pending ? " " + r.pending + " guesses are waiting to be graded." : "")));
     box.appendChild(det);
   }
 
@@ -154,21 +168,17 @@
     d.appendChild(h);
     var b = c.big_move;
     if (b && b.p_big != null) {
-      var hot = aboveUsual(c);
+      var ri = window.Anchors.ratioInfo(b);
       var big = el("div", "tdy-bigrow");
       big.appendChild(el("span", "tdy-bignum", pct(b.p_big, 0)));
-      big.appendChild(el("span", "tdy-biglbl", "chance of a big move (usual " + pct(b.base_rate, 0) + ")"));
+      big.appendChild(el("span", "an-pill " + (ri ? ri.cls : "dir"), ri ? ri.text : "usual n/a"));
       d.appendChild(big);
       d.appendChild(meter(b));
       var pr = el("div", "tdy-pillrow");
-      pr.appendChild(el("span", "an-pill " + (hot ? "hot" : "quiet"), hot ? "Big move likely" : "Quiet stretch"));
-      pr.appendChild(el("span", "an-pill dir", "Direction: " + dirShort(c)));
+      pr.appendChild(el("span", "tdy-biglbl", (ri ? ri.word + " · " : "") + "chance of a big move in 5 days (usual " + pct(b.base_rate, 0) + ")"));
       d.appendChild(pr);
     } else {
       d.appendChild(el("p", "tdy-line ev-thin", "No big-move guess stored for this stock yet."));
-      var pr2 = el("div", "tdy-pillrow");
-      pr2.appendChild(el("span", "an-pill dir", "Direction: " + dirShort(c)));
-      d.appendChild(pr2);
     }
     var ne = nextEvent(c);
     var badge = el("p", "tdy-next");
@@ -176,16 +186,20 @@
       var n = daysAway(ne.lands);
       var kind = window.Anchors ? window.Anchors.kindOf(ne.label) : "other";
       badge.className = "tdy-next " + (window.Anchors ? window.Anchors.KINDS[kind].cls : "");
-      badge.textContent = "Next: " + ne.label + " " + (n == null ? ne.lands : (n === 0 ? "today" : n === 1 ? "tomorrow" : "in " + n + " days"));
+      badge.textContent = window.Anchors.short(ne.lands) + " · " + ne.label + " · " + window.Anchors.inWords(n);
     } else {
-      badge.textContent = "Next: nothing dated";
+      badge.textContent = "No dated event ahead";
       badge.classList.add("none");
     }
     d.appendChild(badge);
+    var nw = newsOf(c);
+    if (nw) { var nl = el("p", "tdy-news"); nl.appendChild(el("span", "tdy-newsk", "News")); nl.appendChild(document.createTextNode(" " + nw.label)); d.appendChild(nl); }
     var flags = el("p", "tdy-flags");
+    flags.appendChild(el("span", "an-pill dir", "Direction " + dirShort(c)));
     if (c.thin) flags.appendChild(el("span", "tdy-tag warn", "Too few past cases for a guess"));
-    if (b && b.stale) flags.appendChild(el("span", "tdy-tag warn", "Out of date: made before the last close"));
-    if (flags.childNodes.length) d.appendChild(flags);
+    var fs = window.Anchors.freshStamp(b);
+    if (fs) flags.appendChild(el("span", "an-pill " + fs.cls, fs.text));
+    d.appendChild(flags);
     var btn = el("button", "tdy-btn", "Why we say this");
     btn.type = "button";
     btn.addEventListener("click", function (e) { e.stopPropagation(); evidence(c); });
@@ -329,10 +343,12 @@
         T = doc.today;
         if (!T || T.error || !T.cards) { $("state-msg").textContent = "The Today board has not been pushed yet" + (T && T.error ? " (" + T.error + ")" : "") + "."; return; }
         $("state-msg").textContent = "";
-        $("asof").textContent = "Built " + T.made_at + " · Calgary time";
+        $("asof").textContent = "Updated " + T.made_at;
         if (window.Shell) window.Shell.setTickers(T.cards.map(function (c) { return c.ticker; }));
         weather(T.weather);
         record(T.record);
+        var busy = T.cards.filter(aboveUsual).length, vd = el("p", "tdy-verdict", busy + " of " + T.cards.length + " AI stocks have a bigger-than-usual swing chance in the next 5 sessions.");
+        $("asof").parentNode.insertBefore(vd, $("asof").nextSibling);
         $("bar").hidden = false;
         pills();
         $("sort").addEventListener("change", render);

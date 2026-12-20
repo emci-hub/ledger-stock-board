@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from . import calgary as CAL
+from . import headline_points as HP
 from . import league_blind as LB
 from . import market_weather as MW
 from . import relationships as RL
@@ -33,6 +34,26 @@ def _bars(root: Path, names: list[str]) -> dict[str, pd.DataFrame]:
             d["date"] = pd.to_datetime(d["date"])
             out[n] = d.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
     return out
+
+
+MAX_INSIDER_DAYS = 150
+
+
+def day_groups(rows: list[dict], cap: int = MAX_INSIDER_DAYS) -> list[dict]:
+    """One marker per (day, kind) per stock so a busy insider week is one point, not hundreds of rows (the snapshot has a 7 MB limit). The largest filer names the group; shares and value are summed; price is the value-weighted average. Newest `cap` groups kept."""
+    g: dict = {}
+    for r in rows:
+        g.setdefault((r["date"], r["kind"]), []).append(r)
+    out = []
+    for (d, k), rs in g.items():
+        top = max(rs, key=lambda r: (r.get("value") or 0, r.get("shares") or 0))
+        sh = float(sum(r.get("shares") or 0 for r in rs))
+        val = sum(r.get("value") or 0 for r in rs)
+        n = len(rs)
+        out.append({"date": d, "who": top["who"] + (f" +{n - 1} more" if n > 1 else ""), "title": top.get("title"), "kind": k, "shares": sh,
+                    "price": round(val / sh, 2) if sh and val else top.get("price"), "value": int(val) if val else None, "n": n})
+    out.sort(key=lambda r: r["date"] or "")
+    return out[-cap:]
 
 
 def iv_block(root: Path, t: str) -> dict | None:
@@ -174,12 +195,18 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     ev = dict(S["evidence"])
     from . import insiders as INS
     ins = {t: INS.load(root, t) for t in names}
-    ins = {t: [{k: r[k] for k in ("date", "who", "title", "kind", "shares", "price", "value")} for r in rows] for t, rows in ins.items() if rows}   # Form 4 buys and sales, pilot names only
+    ins = {t: day_groups(rows) for t, rows in ins.items() if rows}   # Form 4 buys and sales, pilot names only
     keep = int(S.get("history_sessions", 500))
     bench = {k: {"dates": [str(x.date()) for x in bars[W[k]]["date"].tail(keep)], "close": [_f(x, 2) for x in bars[W[k]]["adj_close" if "adj_close" in bars[W[k]] else "close"].tail(keep)]} for k in ("spy", "smh") if W[k] in bars}
     vix_hist = None if vix is None or not len(vix) else {"source": "FRED VIXCLS", "dates": [str(x.date()) for x in vix.index[-keep:]], "close": [_f(float(x), 2) for x in vix.iloc[-keep:]]}
     vxn = MW.load_vix(Path(root), "VXNCLS")
     vxn_hist = None if vxn is None or not len(vxn) else {"source": "FRED VXNCLS (CBOE, citation required)", "dates": [str(x.date()) for x in vxn.index[-keep:]], "close": [_f(float(x), 2) for x in vxn.iloc[-keep:]]}
-    return {"bench": bench, "vix_history": vix_hist, "vxn_history": vxn_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
+    try:
+        heads = HP.load(Path(root), cfg, names, now)
+    except Exception as e:                                        # noqa: BLE001  (headlines are extra; a failure here never blocks the board)
+        heads, notes_h = {}, f"headlines not built: {type(e).__name__}: {str(e)[:120]}"
+    else:
+        notes_h = None
+    return {"bench": bench, "vix_history": vix_hist, "headlines": heads, "headlines_note": notes_h or "Each stock's own headlines from the Finnhub company-news cache (free), only ones that name the company; a headline after the 4 PM ET close lands on the next session.", "vxn_history": vxn_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
             "weather": weather_block(bars, vix, names, cfg), "record": record_block(root, cfg), "cards": cards, "evidence": ev,
             "notes": [f"relationship rows left out: {w}" for w in rel_why] + [f"speaker events left out: {w}" for w in ev_why]}

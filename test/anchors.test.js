@@ -11,8 +11,8 @@ const win = {};
 vm.runInNewContext(read("anchors.js"), { window: win, document: {}, Intl, Date });
 const A = win.Anchors;
 
-test("the five date types plus a neutral one", () => {
-  assert.deepEqual(Object.keys(A.KINDS), ["earnings", "macro", "opex", "speaker", "filing", "policy", "other"]);
+test("the date types, company news, plus a neutral one", () => {
+  assert.deepEqual(Object.keys(A.KINDS), ["earnings", "macro", "opex", "speaker", "filing", "policy", "news", "other"]);
   assert.equal(A.kindOf("Earnings report"), "earnings");
   assert.equal(A.kindOf("Fed rate decision"), "macro");
   assert.equal(A.kindOf("Monthly options expiry"), "opex");

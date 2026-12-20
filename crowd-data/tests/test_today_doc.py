@@ -101,3 +101,61 @@ def test_iv_block_reads_the_latest_atm_iv_near_30_days_and_is_none_without_a_cha
     pd.DataFrame(rows).to_parquet(d / "2026.parquet", index=False)
     b = TD.iv_block(tmp_path, "MU")
     assert b["expiry"] == "2027-01-15" and b["strike"] == 860 and abs(b["atm_iv"] - 0.575) < 1e-9 and b["asof"] == "2026-12-18" and "mid-day" in b["source"]
+
+
+def test_headline_points_keep_only_own_company_dedupe_and_land_after_close_on_next_day(tmp_path):
+    import pandas as pd
+    from crowd_data import headline_points as HP
+    d = tmp_path / "store" / "talk" / "finnhub_news"; d.mkdir(parents=True)
+    t = lambda s: pd.Timestamp(s, tz="UTC")
+    rows = [("MU", t("2026-12-18 15:00"), "Micron raises HBM guidance (MU)", "Reuters", "https://x/1"),
+            ("MU", t("2026-12-18 15:05"), "Micron raises HBM guidance (MU)!", "Other", "https://x/2"),
+            ("MU", t("2026-12-18 16:00"), "Nvidia wins big deal, Foxconn cooperating", "Wire", "https://x/3"),
+            ("MU", t("2026-12-18 22:30"), "Micron Technology prices notes (MU)", "Wire", "javascript:alert(1)")]
+    pd.DataFrame(rows, columns=["ticker", "time", "headline", "source", "url"]).to_parquet(d / "MU.parquet", index=False)
+    cfg = {"league": {"anchor": {"live": {"word_tickers": [], "relevance": True}}}}
+    import crowd_data.headline_points as H
+    H.LL.aliases = lambda root, c: {"MU": ["micron"]}
+    out = HP.load(tmp_path, cfg, ["MU"], t("2026-12-19 12:00"))
+    titles = [r["title"] for r in out["MU"]]
+    assert titles == ["Micron Technology prices notes (MU)", "Micron raises HBM guidance (MU)"] or titles[0].startswith("Micron Tech")
+    assert not any("Foxconn" in x for x in titles)                  # a story about another company is not MU's news
+    assert len(titles) == 2                                         # near-identical wording collapses to one
+    after = [r for r in out["MU"] if "notes" in r["title"]][0]
+    assert after["date"] == "2026-12-21" and after["url"] == ""      # 5:30 PM ET Friday lands Monday; a non-https link is dropped
+
+
+def test_insiders_config_means_all_frozen_names():
+    import yaml, pathlib
+    cfg = yaml.safe_load(open(pathlib.Path(__file__).resolve().parent.parent / "config.yaml", encoding="utf-8"))
+    assert cfg["insiders"]["tickers"] == "frozen"
+
+
+def test_insider_rows_collapse_to_one_marker_per_day_and_kind_and_are_capped():
+    from crowd_data import today_doc as TD
+    rows = [{"date": "2026-12-01", "who": "A Lee", "title": "CEO", "kind": "sale", "shares": 100.0, "price": 10.0, "value": 1000},
+            {"date": "2026-12-01", "who": "B Kim", "title": "CFO", "kind": "sale", "shares": 300.0, "price": 10.0, "value": 3000},
+            {"date": "2026-12-01", "who": "A Lee", "title": "CEO", "kind": "buy", "shares": 5.0, "price": 9.0, "value": 45}]
+    g = TD.day_groups(rows)
+    assert len(g) == 2
+    s = [x for x in g if x["kind"] == "sale"][0]
+    assert s["who"] == "B Kim +1 more" and s["shares"] == 400.0 and s["value"] == 4000 and s["price"] == 10.0 and s["n"] == 2
+    many = [{"date": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", "who": "X", "title": "", "kind": "sale", "shares": 1.0, "price": 1.0, "value": 1} for i in range(300)]
+    assert len(TD.day_groups(many, cap=150)) == 150
+
+
+def _f4(code, footnote, ids=True, extra=""):
+    fid = '<footnoteId id="F1"/>' if ids else ""
+    return f"""<ownershipDocument><reportingOwner><reportingOwnerId><rptOwnerName>A B</rptOwnerName></reportingOwnerId><reportingOwnerRelationship><isOfficer>1</isOfficer><officerTitle>VP</officerTitle></reportingOwnerRelationship></reportingOwner>
+<nonDerivativeTable><nonDerivativeTransaction><transactionDate><value>2026-12-01</value></transactionDate><transactionCoding><transactionCode>{code}</transactionCode></transactionCoding>
+<transactionAmounts><transactionShares><value>52</value>{fid}</transactionShares><transactionPricePerShare><value>10</value></transactionPricePerShare></transactionAmounts></nonDerivativeTransaction></nonDerivativeTable>
+<footnotes><footnote id="F1">{footnote}</footnote></footnotes></ownershipDocument>"""
+
+
+def test_form4_staff_plan_buys_and_tax_sales_are_not_labelled_as_choices():
+    from crowd_data import insiders as I
+    assert I.parse_form4(_f4("P", "Purchased by the administrator of the issuer's Employee Stock Purchase Plan (ESPP) on predetermined terms"))[0]["kind"] == "plan_buy"
+    assert I.parse_form4(_f4("P", "Open market purchase."))[0]["kind"] == "buy"
+    assert I.parse_form4(_f4("S", "Shares sold to satisfy tax withholding obligations on vested RSUs"))[0]["kind"] == "tax_sale"
+    assert I.parse_form4(_f4("S", "Sale effected pursuant to a Rule 10b5-1 trading plan"))[0]["kind"] == "plan_sale"
+    assert I.parse_form4(_f4("S", "Open market sale."))[0]["kind"] == "sale"

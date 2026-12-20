@@ -28,6 +28,7 @@
     if (kind === "opex") return "M" + x + " " + (y - r - 1) + " L" + (x + r + 2) + " " + (y + r) + " L" + (x - r - 2) + " " + (y + r) + "Z";
     if (kind === "speaker") { for (i = 0; i < 10; i++) { var rr = i % 2 ? r * 0.55 : r + 3, an = -Math.PI / 2 + i * Math.PI / 5; p.push((i ? "L" : "M") + (x + rr * Math.cos(an)).toFixed(1) + " " + (y + rr * Math.sin(an)).toFixed(1)); } return p.join(" ") + "Z"; }
     if (kind === "policy") { for (i = 0; i < 6; i++) { var a2 = i * Math.PI / 3; p.push((i ? "L" : "M") + (x + (r + 2) * Math.cos(a2)).toFixed(1) + " " + (y + (r + 2) * Math.sin(a2)).toFixed(1)); } return p.join(" ") + "Z"; }
+    if (kind === "news") return "M" + (x - 2) + " " + (y - r - 2) + " h4 v" + (2 * r + 4) + " h-4Z";
     if (kind === "filing" || kind === "other") return "M" + (x - r) + " " + (y - r) + " h" + 2 * r + " v" + 2 * r + " h-" + 2 * r + "Z";
     return null;                                                                       // earnings: a circle
   }
@@ -195,14 +196,14 @@
     if (opts.vxn && opts.vxn.close && opts.vxn.close.length) layerDefs.push(["vxn", "VXN", "Tech fear index"]);
     var bk = Object.keys(opts.bench || {});
     if (bk.length) layerDefs.push(["bench", "vs " + (opts.bench.SMH ? "SMH" : bk[0]), opts.bench.SMH ? "Chip stocks fund" : "S&P 500 fund"]);
-    if ((ch.volume_flags || []).length) layerDefs.push(["vol", "Volume", "Busy days"]);
+    if ((ch.volume_flags || []).length || (ch.vol || []).some(function (v) { return v != null; })) layerDefs.push(["vol", "Volume", "Busy days"]);
     if (opts.insiders && opts.insiders.length) layerDefs.push(["ins", "Insiders", "Form 4 buys, sales"]);
 
     var pills = h("div", "ec-pills");
     var ro = h("div", "ec-readout"); ro.setAttribute("aria-live", "polite");
     var wrap = h("div", "ec-wrap");
     var chips = h("div", "ec-chips");
-    var insNote = h("p", "ec-hint", "▲ buy · ▼ sale · hollow ▽ pre-scheduled sale (10b5-1). SEC Form 4."); insNote.hidden = true;
+    var insNote = h("p", "ec-hint", "▲ buy · ▼ sale · hollow = not a fresh choice: a pre-scheduled 10b5-1 sale, a sale to cover tax on vested shares, or a staff share-plan buy. SEC Form 4."); insNote.hidden = true;
     var bandNote = h("p", "ec-hint ec-band");
     var asof = h("p", "ec-hint ec-asof");
     var hint = h("p", "ec-hint", "Drag to read · pinch to zoom · double-tap resets");
@@ -353,15 +354,20 @@
           var ix = -1, j2; for (j2 = a0; j2 < N; j2++) if (ch.dates[j2] >= r.date) { ix = j2; break; }
           if (ix < 0 || ch.close[ix] == null) return;
           var bx = X(ix), by = Y(ch.close[ix]) + (r.kind === "buy" ? 16 : 16), col = r.kind === "buy" ? "#5fbf8f" : r.kind === "sale" ? "#e0645c" : "#8a96b0";
-          var tri = sv("path", { d: r.kind === "buy" ? "M" + bx + " " + (by - 7) + " l6 12 h-12 z" : "M" + bx + " " + (by + 5) + " l6 -12 h-12 z", fill: r.kind === "plan_sale" ? "none" : col, stroke: col, "stroke-width": 1.5 }, svg);
-          sv("title", {}, tri).textContent = (r.kind === "buy" ? "Open-market buy" : r.kind === "sale" ? "Open-market sale" : "Pre-scheduled sale (10b5-1)") + " · " + r.who + " · " + r.shares.toLocaleString() + " shares · " + r.date;
+          var up = r.kind === "buy" || r.kind === "plan_buy", tri = sv("path", { d: up ? "M" + bx + " " + (by - 7) + " l6 12 h-12 z" : "M" + bx + " " + (by + 5) + " l6 -12 h-12 z", fill: (r.kind === "plan_sale" || r.kind === "tax_sale" || r.kind === "plan_buy") ? "none" : col, stroke: col, "stroke-width": 1.5 }, svg);
+          sv("title", {}, tri).textContent = ({ buy: "Open-market buy", sale: "Open-market sale", plan_sale: "Pre-scheduled sale (10b5-1)", tax_sale: "Sale to cover tax on vested shares", plan_buy: "Staff share-plan purchase" }[r.kind] || "Insider trade") + (r.n > 1 ? " \u00b7 " + r.n + " filings" : "") + " · " + r.who + " · " + r.shares.toLocaleString() + " shares · " + r.date;
         });
       }
       /* volume spikes under the price */
       var yb = PH + 2;
       if (S.layers.vol) {
+        if (ch.vol) {                                                       /* every day's volume as a multiple of this stock's normal (1 = normal), capped at 3x for the bar height; busy days are drawn on top in colour */
+          var bw = Math.max(1, Math.min(4, (VW - L - R) / Math.max(1, e0 - a0) * 0.6));
+          for (i = Math.max(1, a0); i < N; i++) { var vx = ch.vol[i]; if (vx == null || !isFinite(vx)) continue; var bh = Math.max(1, Math.min(3, vx) / 3 * 20); sv("rect", { x: X(i) - bw / 2, y: yb + 22 - bh, width: bw, height: bh, fill: "#8a96b0", opacity: 0.45 }, svg); }
+          sv("line", { x1: L, x2: VW - R, y1: yb + 22 - 20 / 3, y2: yb + 22 - 20 / 3, stroke: "#8a96b0", "stroke-dasharray": "2 3", opacity: 0.5 }, svg);   // the 1x (normal) line
+        }
         (ch.volume_flags || []).forEach(function (vi) { if (vi < a0 || vi >= N || vi < 1) return; var upd = ch.close[vi] >= ch.close[vi - 1]; sv("rect", { x: X(vi) - 2, y: yb + 2, width: 4, height: 20, fill: upd ? "#5fbf8f" : "#e0645c", opacity: 0.85 }, svg); });
-        text(L - 6, yb + 16, "Busy", "end"); yb += VOLH;
+        text(L - 6, yb + 16, "Volume", "end"); yb += VOLH;
       }
       /* fear strip: its own panel so the price axis is never distorted */
       strips.forEach(function (id) {

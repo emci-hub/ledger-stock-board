@@ -11,6 +11,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 KEEP = {"P": "buy", "S": "sale"}
+ESPP_RE = re.compile(r"employee stock purchase plan|stock purchase plan|\bESPP\b|administrator of the issuer", re.I)             # staff share plan buys are not a choice to buy
+TAX_RE = re.compile(r"tax withholding|withholding tax|tax obligation|tax liabilit|satisfy.{0,60}tax|sell[- ]to[- ]cover|to cover.{0,40}tax", re.I)   # sale to pay tax on vested shares is not a view on the stock
 
 
 def _t(node, path):
@@ -27,8 +29,11 @@ def parse_form4(xml_text: str, accession: str = "") -> list[dict]:
     title = _t(rel, "officerTitle")
     plan_flag = (_t(root, "aff10b5One") or "").lower() in ("1", "true")
     notes = " ".join((n.text or "") for n in root.findall("footnotes/footnote"))
+    fn = {f.get("id"): (f.text or "") for f in root.findall("footnotes/footnote")}
     out = []
     for tr in root.findall("nonDerivativeTable/nonDerivativeTransaction"):
+        ids = {x.get("id") for x in tr.iter("footnoteId")}
+        own = " ".join(fn.get(i, "") for i in ids)               # this transaction's own footnotes
         code = _t(tr, "transactionCoding/transactionCode")
         if code not in KEEP:
             continue
@@ -39,7 +44,11 @@ def parse_form4(xml_text: str, accession: str = "") -> list[dict]:
             continue
         px = float(price) if price not in (None, "") else None
         kind = KEEP[code]
-        if kind == "sale" and (plan_flag or re.search(r"10b5-?1", notes, re.I)):
+        if kind == "buy" and ESPP_RE.search(own or notes if not ids else own):
+            kind = "plan_buy"
+        elif kind == "sale" and TAX_RE.search(own if ids else notes):
+            kind = "tax_sale"
+        elif kind == "sale" and (plan_flag or re.search(r"10b5-?1", notes, re.I)):
             kind = "plan_sale"
         out.append({"date": _t(tr, "transactionDate/value"), "who": who, "role": role, "title": title, "kind": kind, "shares": sh, "price": px,
                     "value": None if px is None else round(sh * px), "accession": accession})
@@ -50,7 +59,11 @@ def run(cfg: dict, root: Path, get_json, get_text, tickers: list[str] | None = N
     """Fetch and parse one ticker at a time into store/insiders/<TICKER>.json. Only the tickers named (config insiders.tickers by default)."""
     from .sources import sec_filings as SF
     I = cfg["insiders"]
-    names = [t.upper() for t in (tickers or I["tickers"])]
+    want = tickers or I["tickers"]
+    if want == "frozen" or want == ["frozen"]:                  # the 39 frozen names (same list the Today board uses)
+        from . import league_blind as LB
+        want = list(LB.frozen_universe(cfg)["ticker"])
+    names = [t.upper() for t in want]
     today = today or date.today()
     since = (today - timedelta(days=int(I["days_back"]))).isoformat()
     out_dir = Path(root) / "store" / "insiders"

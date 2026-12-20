@@ -157,3 +157,8 @@ test("options move is price x IV x sqrt(days/365) for 5 sessions, and absent wit
   assert.equal(EC.optionsMove(null), null);
   assert.ok(read("event-chart.js").includes("vs options"));
 });
+
+test("the Volume layer exists for any stock with a volume series, and draws every day against a normal line", () => {
+  const js = read("event-chart.js");
+  assert.ok(js.includes("ch.vol || []") && js.includes("the 1x (normal) line") && js.includes('"Volume", "end"'));
+});

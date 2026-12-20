@@ -46,6 +46,8 @@
     var all = (c.news || []).concat((c.events || []).filter(function (e) { return e.kind === "linked"; }));
     return all.length ? all[0] : null;
   }
+  /* this stock's OWN newest headline (names the company), from the snapshot's headline list */
+  function ownNews(c) { var h = DOC && DOC.today && DOC.today.headlines && DOC.today.headlines[c.ticker]; return h && h.length ? h[0] : null; }
   function daysAway(iso) {
     if (!/^\d{4}-\d{2}-\d{2}/.test(String(iso))) return null;
     var today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Edmonton" }).format(new Date());
@@ -239,6 +241,8 @@
       badge.classList.add("none");
     }
     d.appendChild(badge);
+    var on = ownNews(c);
+    if (on) { var ol = el("p", "tdy-news"); ol.appendChild(el("span", "tdy-newsk", "News \u00B7 " + window.Anchors.short(on.date))); ol.appendChild(document.createTextNode(" " + on.title + (on.source ? " (" + on.source + ")" : ""))); d.appendChild(ol); }
     var nw = newsOf(c);
     if (nw) {
       var lk = /^([A-Z.\-]{1,6}) headline: /.exec(String(nw.label)) || (nw.kind === "linked" ? /linked via ([A-Z.\-]{1,6})/.exec(String(nw.source || "")) : null);

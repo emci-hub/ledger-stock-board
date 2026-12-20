@@ -77,3 +77,5 @@
 .an-sh.k-file{border-radius:2px}
 .an-sh.k-policy{border-radius:0;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
 .an-sh.k-other{border-radius:50%;opacity:.7}
+.k-news{--kc:#f0a35e}.an-tag.k-news{border-color:#f0a35e;color:#f0a35e}.an-tag.k-news::before{border-radius:1px;width:4px}.an-sh.k-news{border-radius:1px;width:5px;height:11px}
+.an-newsrow{margin:4px 0;font-size:.9rem}.an-newsrow small{color:#9aa6c0}.an-newsrow a{color:#cfe0ff}

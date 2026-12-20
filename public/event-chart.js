@@ -203,7 +203,7 @@
     var ro = h("div", "ec-readout"); ro.setAttribute("aria-live", "polite");
     var wrap = h("div", "ec-wrap");
     var chips = h("div", "ec-chips");
-    var insNote = h("p", "ec-hint", "▲ buy · ▼ sale · hollow ▽ pre-scheduled sale (10b5-1). SEC Form 4."); insNote.hidden = true;
+    var insNote = h("p", "ec-hint", "▲ buy · ▼ sale · hollow = not a fresh choice: a pre-scheduled 10b5-1 sale, a sale to cover tax on vested shares, or a staff share-plan buy. SEC Form 4."); insNote.hidden = true;
     var bandNote = h("p", "ec-hint ec-band");
     var asof = h("p", "ec-hint ec-asof");
     var hint = h("p", "ec-hint", "Drag to read · pinch to zoom · double-tap resets");
@@ -354,8 +354,8 @@
           var ix = -1, j2; for (j2 = a0; j2 < N; j2++) if (ch.dates[j2] >= r.date) { ix = j2; break; }
           if (ix < 0 || ch.close[ix] == null) return;
           var bx = X(ix), by = Y(ch.close[ix]) + (r.kind === "buy" ? 16 : 16), col = r.kind === "buy" ? "#5fbf8f" : r.kind === "sale" ? "#e0645c" : "#8a96b0";
-          var tri = sv("path", { d: r.kind === "buy" ? "M" + bx + " " + (by - 7) + " l6 12 h-12 z" : "M" + bx + " " + (by + 5) + " l6 -12 h-12 z", fill: r.kind === "plan_sale" ? "none" : col, stroke: col, "stroke-width": 1.5 }, svg);
-          sv("title", {}, tri).textContent = (r.kind === "buy" ? "Open-market buy" : r.kind === "sale" ? "Open-market sale" : "Pre-scheduled sale (10b5-1)") + " · " + r.who + " · " + r.shares.toLocaleString() + " shares · " + r.date;
+          var up = r.kind === "buy" || r.kind === "plan_buy", tri = sv("path", { d: up ? "M" + bx + " " + (by - 7) + " l6 12 h-12 z" : "M" + bx + " " + (by + 5) + " l6 -12 h-12 z", fill: (r.kind === "plan_sale" || r.kind === "tax_sale" || r.kind === "plan_buy") ? "none" : col, stroke: col, "stroke-width": 1.5 }, svg);
+          sv("title", {}, tri).textContent = ({ buy: "Open-market buy", sale: "Open-market sale", plan_sale: "Pre-scheduled sale (10b5-1)", tax_sale: "Sale to cover tax on vested shares", plan_buy: "Staff share-plan purchase" }[r.kind] || "Insider trade") + (r.n > 1 ? " \u00b7 " + r.n + " filings" : "") + " · " + r.who + " · " + r.shares.toLocaleString() + " shares · " + r.date;
         });
       }
       /* volume spikes under the price */

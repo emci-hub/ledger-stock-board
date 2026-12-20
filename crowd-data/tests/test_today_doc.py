@@ -129,3 +129,33 @@ def test_insiders_config_means_all_frozen_names():
     import yaml, pathlib
     cfg = yaml.safe_load(open(pathlib.Path(__file__).resolve().parent.parent / "config.yaml", encoding="utf-8"))
     assert cfg["insiders"]["tickers"] == "frozen"
+
+
+def test_insider_rows_collapse_to_one_marker_per_day_and_kind_and_are_capped():
+    from crowd_data import today_doc as TD
+    rows = [{"date": "2026-12-01", "who": "A Lee", "title": "CEO", "kind": "sale", "shares": 100.0, "price": 10.0, "value": 1000},
+            {"date": "2026-12-01", "who": "B Kim", "title": "CFO", "kind": "sale", "shares": 300.0, "price": 10.0, "value": 3000},
+            {"date": "2026-12-01", "who": "A Lee", "title": "CEO", "kind": "buy", "shares": 5.0, "price": 9.0, "value": 45}]
+    g = TD.day_groups(rows)
+    assert len(g) == 2
+    s = [x for x in g if x["kind"] == "sale"][0]
+    assert s["who"] == "B Kim +1 more" and s["shares"] == 400.0 and s["value"] == 4000 and s["price"] == 10.0 and s["n"] == 2
+    many = [{"date": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", "who": "X", "title": "", "kind": "sale", "shares": 1.0, "price": 1.0, "value": 1} for i in range(300)]
+    assert len(TD.day_groups(many, cap=150)) == 150
+
+
+def _f4(code, footnote, ids=True, extra=""):
+    fid = '<footnoteId id="F1"/>' if ids else ""
+    return f"""<ownershipDocument><reportingOwner><reportingOwnerId><rptOwnerName>A B</rptOwnerName></reportingOwnerId><reportingOwnerRelationship><isOfficer>1</isOfficer><officerTitle>VP</officerTitle></reportingOwnerRelationship></reportingOwner>
+<nonDerivativeTable><nonDerivativeTransaction><transactionDate><value>2026-12-01</value></transactionDate><transactionCoding><transactionCode>{code}</transactionCode></transactionCoding>
+<transactionAmounts><transactionShares><value>52</value>{fid}</transactionShares><transactionPricePerShare><value>10</value></transactionPricePerShare></transactionAmounts></nonDerivativeTransaction></nonDerivativeTable>
+<footnotes><footnote id="F1">{footnote}</footnote></footnotes></ownershipDocument>"""
+
+
+def test_form4_staff_plan_buys_and_tax_sales_are_not_labelled_as_choices():
+    from crowd_data import insiders as I
+    assert I.parse_form4(_f4("P", "Purchased by the administrator of the issuer's Employee Stock Purchase Plan (ESPP) on predetermined terms"))[0]["kind"] == "plan_buy"
+    assert I.parse_form4(_f4("P", "Open market purchase."))[0]["kind"] == "buy"
+    assert I.parse_form4(_f4("S", "Shares sold to satisfy tax withholding obligations on vested RSUs"))[0]["kind"] == "tax_sale"
+    assert I.parse_form4(_f4("S", "Sale effected pursuant to a Rule 10b5-1 trading plan"))[0]["kind"] == "plan_sale"
+    assert I.parse_form4(_f4("S", "Open market sale."))[0]["kind"] == "sale"

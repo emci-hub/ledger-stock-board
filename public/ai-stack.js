@@ -136,7 +136,7 @@
     for (var i = 0; i < 3; i++) bars.appendChild(el("u", i <= t.level ? "on" : ""));
     b.appendChild(bars);
     b.appendChild(root.document.createTextNode((long ? "Typical week \u00B1" + t.weekPct.toFixed(0) + "% \u00B7 " : "\u00B1" + t.weekPct.toFixed(0) + "% \u00B7 ") + t.word));
-    b.title = "How far this stock usually moves in a week (its last 60 sessions). Calm / Active / Wild compares it with the other AI stocks here. Not a prediction, and it does not say which way.";
+    b.title = "How far this stock usually moves in a week, scaled up from its normal day over the last 60 sessions (a rough guide: real weeks can run a bit smaller when daily moves partly reverse). Calm / Active / Wild compares it with the other AI stocks here. Not a prediction, and it does not say which way.";
     return b;
   }
   /* category pill row: All stacks + 5 categories + Starred. state = {cat:"all"|id|"stars"}; onChange called after a tap */

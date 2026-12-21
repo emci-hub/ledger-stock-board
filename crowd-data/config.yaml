@@ -1347,10 +1347,10 @@ paper_desk:
     source: yahoo                    # yfinance, free; emci said yes 2026-12-13 (Cboe blocks scripts, Alpaca free = derived quotes)
     bridge_source: yahoo_chain       # also copy each kept chain into store/options/yahoo_chain/<T>/<year>.parquet (clean schema) so the day-table IV reads it; forward-only
     gap_seconds: 2                   # pause between tickers: 1 chain pull per ticker per day, never faster
-    min_dte: 3                       # contracts kept: expiry this many calendar days out ...
+    min_dte: 0                       # contracts kept: expiry this many calendar days out (0 = the 0-9 DTE expiries too, emci 2026-12-21) ...
     max_dte: 400                     # ... to this many (covers event + reaction and long-dated calls)
     max_moneyness_pct: 40            # strike within this % of spot
-    min_open_interest: 10
+    min_open_interest: 0             # was 10: thin strikes with a real two-sided quote are kept (the zero-bid and wide-spread filters still test tradeability); dropped strikes cannot be recovered later
     max_spread_pct: 40               # (ask - bid) / mid
     max_iv: 4.0                      # decimal; far strikes on Yahoo show ~5.0 = junk
     weekdays_only: true
@@ -1655,6 +1655,7 @@ league:                            # step 1 of linking the engines (emci 2026-12
       from: "2022-11-30"
     calendar:                       # permanent forward earnings source (Finnhub free /calendar/earnings), key in env FINNHUB_API_KEY; no key = no pull
       days_ahead: 150
+      page_cap: 1500                # Finnhub returns at most this many rows per request and then cuts the near end; a full page is split and re-asked
       store: store/calendar/finnhub_earnings.parquet
     morning:                        # plain-English board read before the bell, logged (no trade call)
       out_dir: league/morning

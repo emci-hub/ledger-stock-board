@@ -36,7 +36,11 @@ def join(cal: pd.DataFrame, eps: pd.DataFrame, max_days: int) -> pd.DataFrame:
 
 
 def run(cfg: dict, data_root: Path, get: JsonGetter, only: list[str] | None = None, log=print, sleep=None) -> dict:
-    tickers = sorted({t.upper() for t in only}) if only else sorted(build_ticker_table(cfg)[0]["ticker"])
+    if only:
+        tickers = sorted({t.upper() for t in only})
+    else:
+        from .. import universe as UNI          # the frozen AI list too: CLS sat in no map layer and so had no earnings file
+        tickers = sorted(set(build_ticker_table(cfg)[0]["ticker"]) | UNI.frozen(cfg))
     dolt = Dolt(cfg, cfg["dolthub"]["earnings_repo"], get, **({"sleep": sleep} if sleep else {}))
     cal = pd.DataFrame(dolt.small_table("earnings_calendar", tickers), columns=["act_symbol", "date", "when"])
     eps = pd.DataFrame(dolt.small_table("eps_history", tickers),

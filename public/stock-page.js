@@ -11,7 +11,7 @@
     return n;
   }
   function pct(x, d) { return x == null ? "n/a" : (x * 100).toFixed(d == null ? 0 : d) + "%"; }
-  var A = window.Anchors;
+  var A = window.Anchors, AS = window.AiStack;
   var CAT = { RESULTS_OUTLOOK: "Results and outlook", DISTRESS_AND_FUNDING: "Money trouble or funding", ACCOUNTING_LEGAL_RISK: "Accounting or legal risk",
     LEADERSHIP: "Leadership change", OTHER: "Company news", GOOD_RESULTS: "Good results", GOOD_CAPITAL: "Buyback or dividend",
     GOOD_BUSINESS: "Contract, approval or partnership", GOOD_READER_TONE: "Good news" };
@@ -69,14 +69,20 @@
       if (ri && ri.word === "Above usual" && c.big_move && !c.big_move.stale) r3.appendChild(el("span", "sk-big", ri.text));
     }
     a.appendChild(r3);
-    return a;
+    var wrap = el("div", "sk-tilewrap"), chips = el("div", "as-chips"), bd = AS.badge(f.ticker), tb = AS.temperBadge(AS.temperament(window.Hot.dailySd(ch)));
+    wrap.appendChild(a);
+    if (bd) chips.appendChild(bd);
+    if (tb) chips.appendChild(tb);
+    if (chips.firstChild) a.appendChild(chips);
+    wrap.appendChild(AS.starButton(f.ticker));
+    return wrap;
   }
 
   var SORTS = [["date", "Next date soonest"], ["move", "Biggest move today"], ["above", "Above usual"], ["az", "A\u2013Z"]];
   function picker(cards) {
     $("pick").hidden = false;
     var charts = doc && doc.charts || {}, today = A.todayCalgary();
-    var R = window.Hot.rank(cards, charts, today, A.daysBetween), sort = "date", query = (window.Shell && window.Shell.searchValue && window.Shell.searchValue()) || "";
+    var R = window.Hot.rank(cards, charts, today, A.daysBetween), sort = "date", pstate = { cat: "all" }, query = (window.Shell && window.Shell.searchValue && window.Shell.searchValue()) || "";
     var r = recent().filter(function (t) { return cards.some(function (c) { return c.ticker === t; }); });
     var rb = $("recent"); rb.textContent = "";
     if (r.length) {
@@ -118,7 +124,7 @@
         b.addEventListener("click", function () { sort = s[0]; draw(); }); sb.appendChild(b);
       });
       box.textContent = "";
-      var list = R.list.filter(function (f) { return !query || f.ticker.indexOf(query) >= 0; }).slice();
+      var list = R.list.filter(function (f) { return (!query || f.ticker.indexOf(query) >= 0) && AS.passesCat(f.ticker, pstate.cat); }).slice();
       var big = function (f) { return f.day ? Math.abs(f.day.pct) : -1; };
       if (sort === "az") list.sort(function (a, b) { return a.ticker < b.ticker ? -1 : 1; });
       else if (sort === "move") list.sort(function (a, b) { return big(b) - big(a); });
@@ -132,9 +138,13 @@
         box.appendChild(el("h2", "sk-h", g[0]));
         var gr = el("div", "sk-grid"); g[1].forEach(function (f) { gr.appendChild(tile(f, cards, charts, false)); }); box.appendChild(gr);
       });
-      if (!list.length) box.appendChild(el("p", "ev-thin", "No stock matches that search."));
+      if (!list.length) {
+        if (pstate.cat === "stars" && !AS.getStars().length) box.appendChild(AS.starterNote(draw));
+        else box.appendChild(el("p", "ev-thin", "No stock matches that search."));
+      }
     }
     document.addEventListener("shell:search", function (e) { query = String(e.detail || "").toUpperCase(); draw(); });
+    AS.catPills($("cats"), pstate, draw);
     draw();
   }
 
@@ -427,6 +437,16 @@
     remember(t);
     $("ev").hidden = false;
     $("ev-title").textContent = t;
+    var idb = $("ev-id"); idb.textContent = "";
+    var ln = AS.line(t);
+    if (ln) {
+      idb.appendChild(el("p", "as-line", ln));
+      var idrow = el("div", "as-chips"), idbd = AS.badge(t, true), idtb = AS.temperBadge(AS.temperament(window.Hot.dailySd(ch)), true);
+      if (idbd) idrow.appendChild(idbd);
+      if (idtb) idrow.appendChild(idtb);
+      idrow.appendChild(AS.starButton(t));
+      idb.appendChild(idrow);
+    }
     $("ev-px").textContent = c && c.price ? "Close of " + c.price.date + " · Calgary time" : "no price file";
     var pr = $("ev-price"); pr.textContent = "";
     if (c && c.price) {

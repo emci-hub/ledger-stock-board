@@ -200,6 +200,7 @@
     return box;
   }
 
+  var AS = window.AiStack, cstate = { cat: "all" };
   var RANGES = [["1W", 7], ["2W", 14], ["30D", 30], ["All", 99999]];
   var maxDays = 99999;
   function bucket(i) {
@@ -213,16 +214,22 @@
   function render(cal) {
     var onlyWatch = $("only-watch").checked; ctx.redraw = function () { render(cal); };
     var view = document.querySelector("input[name=view]:checked").value;
-    var watch = {};
-    (cal.watch || []).forEach(function (t) { watch[t] = true; });
+    /* "My stocks only" = the stocks starred in this browser; with none starred it falls back to the old default list from the board */
+    var stars = AS.getStars(), watch = {};
+    (stars.length ? stars : (cal.watch || [])).forEach(function (t) { watch[t] = true; });
+    $("watch-lbl").textContent = stars.length ? "\u2605 My " + stars.length + " starred only" : "My " + (cal.watch || []).length + " only (default list; star stocks to choose your own)";
     var box = $("cal"), warn = $("warn");
     box.textContent = ""; warn.textContent = "";
-    var tickers = Object.keys(cal.by_ticker || {}).filter(function (t) { return (!onlyWatch || watch[t]) && (!query || t.indexOf(query) >= 0); });
+    var tickers = Object.keys(cal.by_ticker || {}).filter(function (t) { return (!onlyWatch || watch[t]) && AS.passesCat(t, cstate.cat) && (!query || t.indexOf(query) >= 0); });
     tickers.forEach(function (t) {
       (cal.by_ticker[t].clusters || []).forEach(function (c) { warn.appendChild(el("div", "cal-warn", t + ": several dates close together (" + c.labels.join("; ") + "). Expect a bigger-than-usual stretch, direction unknown.")); });
     });
     var keep = function (i) { return (kindFilter === "all" || A.kindOf(i.label) === kindFilter) && i.days_away >= 0 && i.days_away <= maxDays; };
-    if (!tickers.length) { box.appendChild(el("p", "ev-thin", "Nothing dated for this list yet.")); return; }
+    if (!tickers.length) {
+      if (cstate.cat === "stars" && !AS.getStars().length) box.appendChild(AS.starterNote(function () { render(cal); }));
+      else box.appendChild(el("p", "ev-thin", "Nothing dated for this list yet."));
+      return;
+    }
     var big = $("big"); big.textContent = "";
     var wide = (cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && i.days_away >= 0 && (kindFilter === "all" || A.kindOf(i.label) === kindFilter); });
     var hl = (ctx.doc && ctx.doc.today && ctx.doc.today.headlines) || {}, nitems = [], t0 = A.todayCalgary();
@@ -246,7 +253,9 @@
         var h = el("h2", "cal-stock");
         var a = el("a", "cal-tka", t); a.href = "/stock/" + encodeURIComponent(t);
         h.appendChild(a);
-        h.appendChild(document.createTextNode(": next is " + n.label + ", " + (n.days_away === 0 ? "today" : A.inWords(n.days_away))));
+        var tbd = AS.badge(t); if (tbd) { h.appendChild(document.createTextNode(" ")); h.appendChild(tbd); }
+        h.appendChild(AS.starButton(t));
+        h.appendChild(document.createTextNode(" \u00B7 next is " + n.label + ", " + (n.days_away === 0 ? "today" : A.inWords(n.days_away))));
         box.appendChild(h);
         items.forEach(function (i) { box.appendChild(row(i, false)); });
       });
@@ -288,8 +297,9 @@
       ctx.doc = doc;
       var cards = doc.today && doc.today.cards || [];
       ctx.rank = window.Hot.rank(cards, doc.charts || {}, A.todayCalgary(), A.daysBetween);
-      $("watch-n").textContent = String((cal.watch || []).length);
       var go = function () { render(cal); };
+      AS.catPills($("cats"), cstate, go);
+      document.addEventListener("stars:change", go);
       pills(go);
       rangePills(go);
       if (window.Shell) window.Shell.setTickers(Object.keys(cal.by_ticker || {}));

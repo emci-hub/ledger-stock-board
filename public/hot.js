@@ -23,6 +23,12 @@
     var s = sd(r.slice(Math.max(0, r.length - 1 - RULES.lookback), r.length - 1));
     return { pct: last * 100, x: s ? Math.abs(last) / s : null, date: ch.dates[ch.dates.length - 1] };
   }
+  /* one normal day for this stock: std. dev. of its last 60 daily moves (as a fraction). Null with fewer than 20 usable days. */
+  function dailySd(ch) {
+    if (!ch || !ch.close || ch.close.length < 22) return null;
+    var r = returns(ch.close);
+    return sd(r.slice(Math.max(0, r.length - RULES.lookback)));
+  }
   function volumeX(ch) {
     var v = ch && ch.vol;
     if (!v || !v.length) return null;
@@ -59,6 +65,6 @@
     list.sort(function (a, b) { return b.n - a.n || (b.swingX || 0) - (a.swingX || 0) || (a.ticker < b.ticker ? -1 : 1); });
     return { by: by, list: list, hot: list.filter(function (f) { return f.hot; }) };
   }
-  var api = { RULES: RULES, dayMove: dayMove, volumeX: volumeX, nextDated: nextDated, facts: facts, rank: rank };
+  var api = { RULES: RULES, dailySd: dailySd, dayMove: dayMove, volumeX: volumeX, nextDated: nextDated, facts: facts, rank: rank };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Hot = api;
 }(typeof window !== "undefined" ? window : globalThis));

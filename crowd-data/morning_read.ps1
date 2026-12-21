@@ -16,6 +16,8 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir ("morning_read_" + (Get-Date -Format "yyyy-MM-dd") + ".log")
 function Step($t) { "--- $(Get-Date -Format s) $t" | Out-File -FilePath $log -Append -Encoding utf8; & $Python crowd-data\league_run.py --task $t 2>&1 | Out-File -FilePath $log -Append -Encoding utf8 }
 if ($Mode -eq "read") {
+    $et = [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, "Eastern Standard Time")
+    if ($et.DayOfWeek -ne "Saturday" -and $et.DayOfWeek -ne "Sunday" -and $et.TimeOfDay -ge [TimeSpan]::FromHours(9.5)) { "--- $(Get-Date -Format s) LATE START: it is $($et.ToString('HH:mm')) ET, after the 9:30 bell. Guesses from this run are DRY RUN and will not be graded." | Out-File -FilePath $log -Append -Encoding utf8 }
     "--- $(Get-Date -Format s) live-poll (forced)" | Out-File -FilePath $log -Append -Encoding utf8
     & $Python crowd-data\league_run.py --task live-poll --force 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
     "--- $(Get-Date -Format s) stock prices (newest bars, incl. every league name)" | Out-File -FilePath $log -Append -Encoding utf8

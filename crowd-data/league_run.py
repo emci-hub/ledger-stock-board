@@ -170,8 +170,14 @@ def main(argv: list[str]) -> int:
         dst.mkdir(parents=True, exist_ok=True)
         bad = 0
         for sid in ("VIXCLS", "VXNCLS"):
-            r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": sid, "cosd": cfg["training"]["stock_history_start"]}, timeout=60)
-            r.raise_for_status()
+            try:
+                r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": sid, "cosd": cfg["training"]["stock_history_start"]}, timeout=60)
+                r.raise_for_status()
+            except requests.RequestException as e:                  # a 403 or timeout must not stop the morning read: keep the stored history and say so (emci 2026-12-21)
+                have = (dst / f"{sid}.csv").exists()
+                print(f"{sid}.csv NOT refreshed: {str(e)[:140]}. " + ("The stored file is unchanged and still used (its newest row may be a few days old)." if have else "No stored file exists, so this series is missing, not filled."))
+                bad = 0 if have else 1
+                continue
             old = (dst / f"{sid}.csv").read_text(encoding="utf-8") if (dst / f"{sid}.csv").exists() else None
             good, why = PG.vix_text_ok(r.text, old)
             if not good:                                            # a short or broken reply must never replace the stored history

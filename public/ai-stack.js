@@ -59,7 +59,10 @@
     ANT: ["cloud", "A newly listed AI lab (about 20 trading days of history), so its numbers are thin."]
   };
 
-  var TEMPER = { calmBelow: 3, wildFrom: 6, lookback: 60 };   // percent, typical week
+  /* Cut-offs set on the real 39 (PC check 2026-12-21, real overlapping 5-session moves, last 60 sessions): typical weeks ranged 3.8% (MSFT) to 16.3% (LITE), median 10.1%.
+     Calm under 7.5% and Wild from 13% are about the 20th and 80th percentile: 8 Calm, 22 Active, 9 Wild (ANT, 21 closes, is thin).
+     The words compare each stock with the other AI names here, not with the whole market. */
+  var TEMPER = { calmBelow: 7.5, wildFrom: 13, lookback: 60 };   // percent, typical week
   var STAR_KEY = "ledger:stars";
   var STARTERS = ["NVDA", "MSFT", "TSM"];
 
@@ -68,10 +71,10 @@
   function line(ticker) { var s = STOCKS[String(ticker || "").toUpperCase()]; return s ? s[1] : null; }
   function members(id) { return Object.keys(STOCKS).filter(function (t) { return STOCKS[t][0] === id; }); }
 
-  /* typical week = one normal day (std. dev. of the last 60 daily moves) x sqrt(5). Returns {weekPct, level, word} or null. */
-  function temperament(dailySd) {
-    if (dailySd == null || !isFinite(dailySd)) return null;
-    var w = dailySd * Math.sqrt(5) * 100;
+  /* typical week = std. dev. of the real overlapping 5-session moves in the last 60 sessions (Hot.weekSd), no scaling. Returns {weekPct, level, word} or null. */
+  function temperament(weekSd) {
+    if (weekSd == null || !isFinite(weekSd)) return null;
+    var w = weekSd * 100;
     var level = w < TEMPER.calmBelow ? 0 : w < TEMPER.wildFrom ? 1 : 2;
     return { weekPct: w, level: level, word: ["Calm", "Active", "Wild"][level] };
   }
@@ -134,7 +137,7 @@
     for (var i = 0; i < 3; i++) bars.appendChild(el("u", i <= t.level ? "on" : ""));
     b.appendChild(bars);
     b.appendChild(root.document.createTextNode((long ? "Typical week \u00B1" + t.weekPct.toFixed(0) + "% \u00B7 " : "\u00B1" + t.weekPct.toFixed(0) + "% \u00B7 ") + t.word));
-    b.title = "How far this stock usually moves in a week (its last 60 sessions). Not a prediction, and it does not say which way.";
+    b.title = "How far this stock usually moves over 5 trading days, measured on its real 5-day moves in the last 60 sessions. Calm / Active / Wild compares it with the other AI stocks here. Not a prediction, and it does not say which way.";
     return b;
   }
   /* category pill row: All stacks + 5 categories + Starred. state = {cat:"all"|id|"stars"}; onChange called after a tap */

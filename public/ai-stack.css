@@ -90,3 +90,17 @@
 .as-weektk{font-weight:700;color:var(--ink-bright,#f7fbff)}
 .as-weekwhen{grid-column:2;font-size:.8rem;color:var(--muted,#9aa7c2)}
 .as-weeklbl{min-width:0}
+
+/* Noise zone & size sandbox: collapsed card, no motion */
+.nz-sum{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;color:var(--ink-bright,#f7fbff)}
+.nz-sum:focus-visible{outline:2px solid var(--accent,#3ee0ff);outline-offset:2px;border-radius:8px}
+.nz-explain{margin:2px 0 10px;font-size:.9rem;line-height:1.4;color:var(--muted,#9aa7c2);max-width:60ch}
+.nz-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px}
+.nz-lbl{font-size:.8rem;font-weight:700;color:var(--muted,#9aa7c2);min-width:86px}
+.nz-in{min-height:44px;width:110px;padding:0 12px;border-radius:10px;border:1px solid var(--bg-line,#26304f);background:#0b1020;color:var(--ink-bright,#f7fbff);font:inherit}
+.nz-out{border-left:3px solid #6aa7ff;padding:6px 12px;margin:6px 0;background:#101830;border-radius:6px}
+.nz-line{margin:4px 0;font-size:.9rem;line-height:1.4}
+.nz-big{font-weight:700;color:var(--ink-bright,#f7fbff)}
+.nz-cmp{color:var(--muted,#9aa7c2)}
+.nz-foot{margin:8px 0 0;font-size:.8rem;color:var(--muted-dim,#6d7a96)}
+.nz-pills{flex-wrap:wrap;overflow:visible;margin:0}

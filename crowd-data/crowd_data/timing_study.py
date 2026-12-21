@@ -261,9 +261,9 @@ def summarize(vals: pd.Series, dates: pd.Series, tickers: pd.Series, S: dict) ->
 
 # ---------------------------------------------------------------- Earned Evidence Rating (section 3 of the assessment; every number in config)
 STATES = ("proven", "early", "too_few", "no_edge")
-LABEL = {"proven": "Proven", "early": "Early / Watch", "too_few": "Too few cases, info only", "no_edge": "Tested: no edge"}
+LABEL = {"proven": "Proven", "early": "Early / Watch", "too_few": "Too few cases, info only", "no_edge": "No clear pattern yet"}
 WORDS = {"proven": "Held up on data it had not seen", "early": "Looks promising, not proven",
-         "too_few": "Too few cases. Shown for information.", "no_edge": "Tested; no edge found"}
+         "too_few": "Too few cases. Shown for information.", "no_edge": "No clear pattern found so far"}
 
 
 def rate(c: dict, S: dict, fresh: bool, placebo_ok: bool | None) -> dict:
@@ -278,7 +278,7 @@ def rate(c: dict, S: dict, fresh: bool, placebo_ok: bool | None) -> dict:
     ok = [st["verdict"] == "GREEN", st["n"] >= R["min_n_proven"], st["tickers"] >= R["min_tickers"], (st["max_share"] or 1) <= R["max_ticker_share"],
           st["halves"] >= R["min_halves"], c.get("seen_sign_ok") is True, c.get("quote_basis") == "real", fresh, placebo_ok is True]
     names = ["lower bound above zero after costs", f"n >= {R['min_n_proven']}", f"tickers >= {R['min_tickers']}", f"no ticker above {int(R['max_ticker_share']*100)}%",
-             "two half-years", "2026 same sign", "real quotes", "fresh data", "placebo shows no edge"]
+             "two half-years", "2026 same sign", "real quotes", "fresh data", "placebo shows no pattern"]
     why = [f"missing: {nm}" for nm, g in zip(names, ok) if not g]
     if all(ok):
         state = "proven"
@@ -444,7 +444,7 @@ def claims(tab: dict, cfg: dict) -> list[dict]:
 
 
 def placebo_ok(c: dict, by_id: dict) -> bool | None:
-    """Gate (e): the pseudo-anchor twin of a P3 earnings claim must show no edge (not GREEN) on at least min_n cases. P1/P2 carry their own ordinary-day control."""
+    """Gate (e): the pseudo-anchor twin of a P3 earnings claim must show no pattern (not GREEN) on at least min_n cases. P1/P2 carry their own ordinary-day control."""
     if c["pattern"] != 3 or c["class"] != "earnings":
         return True
     twin = by_id.get(c["id"].replace("_earnings_", "_placebo_earnings_"))

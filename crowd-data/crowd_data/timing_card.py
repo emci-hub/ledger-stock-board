@@ -1,6 +1,6 @@
 """Timing Card for /stock (display only, direction-neutral). Every number is read from the stored study result and the stored chain/bars; nothing is
 computed from a model and nothing is guessed. Badge = the LOWEST state among the frozen earnings entry-window claims (conservative). No call/put, no lean,
-no grade, no size. Losing windows and 'tested: no edge' detail sit in the evidence drawer."""
+no grade, no size. Losing windows and 'No clear pattern yet' detail sit in the evidence drawer."""
 from __future__ import annotations
 
 from pathlib import Path

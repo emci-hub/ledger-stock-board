@@ -29,9 +29,9 @@ test("company lines never state a direction or a trade", () => {
 
 test("temperament: typical week = daily sd x sqrt(5), Calm / Active / Wild cut-offs", () => {
   assert.strictEqual(AS.temperament(null), null);
-  assert.strictEqual(AS.temperament(0.01).word, "Calm");      // 2.2%
-  assert.strictEqual(AS.temperament(0.02).word, "Active");    // 4.5%
-  assert.strictEqual(AS.temperament(0.04).word, "Wild");      // 8.9%
+  assert.strictEqual(AS.temperament(0.02).word, "Calm");      // 4.5%
+  assert.strictEqual(AS.temperament(0.05).word, "Active");    // 11.2%
+  assert.strictEqual(AS.temperament(0.07).word, "Wild");      // 15.7%
   assert.ok(Math.abs(AS.temperament(0.02).weekPct - 4.472) < 0.01);
 });
 

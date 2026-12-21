@@ -59,7 +59,9 @@
     ANT: ["cloud", "A newly listed AI lab (about 20 trading days of history), so its numbers are thin."]
   };
 
-  var TEMPER = { calmBelow: 3, wildFrom: 6, lookback: 60 };   // percent, typical week
+  /* Cut-offs set on the real 39 (PC check 2026-12-21, 60-session typical weeks ranged 4.8% to 18.0%, median 12.6%): about the 20th and 80th percentile.
+   Fixed 3/6 would have labelled 37 of 39 Wild. So the words are relative to this AI group: Calm = steadier than most of the 39, not calm next to the whole market. */
+  var TEMPER = { calmBelow: 9, wildFrom: 14, lookback: 60 };   // percent, typical week
   var STAR_KEY = "ledger:stars";
   var STARTERS = ["NVDA", "MSFT", "TSM"];
 
@@ -134,7 +136,7 @@
     for (var i = 0; i < 3; i++) bars.appendChild(el("u", i <= t.level ? "on" : ""));
     b.appendChild(bars);
     b.appendChild(root.document.createTextNode((long ? "Typical week \u00B1" + t.weekPct.toFixed(0) + "% \u00B7 " : "\u00B1" + t.weekPct.toFixed(0) + "% \u00B7 ") + t.word));
-    b.title = "How far this stock usually moves in a week (its last 60 sessions). Not a prediction, and it does not say which way.";
+    b.title = "How far this stock usually moves in a week (its last 60 sessions). Calm / Active / Wild compares it with the other AI stocks here. Not a prediction, and it does not say which way.";
     return b;
   }
   /* category pill row: All stacks + 5 categories + Starred. state = {cat:"all"|id|"stars"}; onChange called after a tap */

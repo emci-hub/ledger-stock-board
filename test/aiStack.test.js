@@ -27,12 +27,13 @@ test("company lines never state a direction or a trade", () => {
   Object.values(AS.STOCKS).forEach(([, l]) => assert.doesNotMatch(l, /\b(bullish|bearish|will rise|will fall|buy|sell|undervalued|cheap)\b/i, l));
 });
 
-test("temperament: typical week = daily sd x sqrt(5), Calm / Active / Wild cut-offs", () => {
+test("temperament: typical week = std of real 5-session moves, Calm / Active / Wild cut-offs", () => {
   assert.strictEqual(AS.temperament(null), null);
-  assert.strictEqual(AS.temperament(0.02).word, "Calm");      // 4.5%
-  assert.strictEqual(AS.temperament(0.05).word, "Active");    // 11.2%
-  assert.strictEqual(AS.temperament(0.07).word, "Wild");      // 15.7%
-  assert.ok(Math.abs(AS.temperament(0.02).weekPct - 4.472) < 0.01);
+  assert.strictEqual(AS.temperament(0.05).word, "Calm");      // 5%
+  assert.strictEqual(AS.temperament(0.075).word, "Active");   // 7.5% is the first Active value
+  assert.strictEqual(AS.temperament(0.10).word, "Active");
+  assert.strictEqual(AS.temperament(0.13).word, "Wild");
+  assert.strictEqual(AS.temperament(0.10).weekPct, 10);       // printed as measured, no scaling
 });
 
 test("tile brightness steps rise with the multiple of the stock's own usual day", () => {
@@ -45,6 +46,17 @@ test("Hot.dailySd needs 20 usable returns and reads the last 60 sessions", () =>
   for (let i = 0; i < 80; i++) { p *= i % 2 ? 1.01 : 0.99; close.push(p); }
   const sd = Hot.dailySd({ close });
   assert.ok(sd > 0.009 && sd < 0.012, String(sd));
+});
+
+test("Hot.weekSd measures real overlapping 5-session moves, not a scaled daily number", () => {
+  assert.strictEqual(Hot.weekSd({ close: [1, 2, 3] }), null);
+  // +1% every day: every 5-day move is identical, so the spread is 0 (a sqrt-5 scaling of daily moves would not say that)
+  const up = []; let p = 100; for (let i = 0; i < 80; i++) { p *= 1.01; up.push(p); }
+  assert.ok(Hot.weekSd({ close: up }) < 1e-9);
+  // alternating +-5%: 5-day moves flip between two values, spread is about 5%
+  const zz = []; p = 100; for (let i = 0; i < 80; i++) { p *= i % 2 ? 1.05 : 0.95; zz.push(p); }
+  const w = Hot.weekSd({ close: zz });
+  assert.ok(w > 0.04 && w < 0.06, String(w));
 });
 
 test("stars: any number, kept in the browser, unknown names ignored, starter trio exists", () => {

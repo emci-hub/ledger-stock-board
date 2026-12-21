@@ -206,7 +206,7 @@
     h.appendChild(el("span", "tdy-px", c.price ? "$" + c.price.close + " · close of " + c.price.date.slice(5) : "no price file"));
     h.appendChild(AS.starButton(c.ticker));
     d.appendChild(h);
-    var chips = el("div", "as-chips"), bd = AS.badge(c.ticker), tb = AS.temperBadge(AS.temperament(window.Hot.dailySd(DOC && DOC.charts && DOC.charts[c.ticker])));
+    var chips = el("div", "as-chips"), bd = AS.badge(c.ticker), tb = AS.temperBadge(AS.temperament(window.Hot.weekSd(DOC && DOC.charts && DOC.charts[c.ticker])));
     if (bd) chips.appendChild(bd);
     if (tb) chips.appendChild(tb);
     if (chips.firstChild) d.appendChild(chips);

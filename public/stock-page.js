@@ -69,7 +69,7 @@
       if (ri && ri.word === "Above usual" && c.big_move && !c.big_move.stale) r3.appendChild(el("span", "sk-big", ri.text));
     }
     a.appendChild(r3);
-    var wrap = el("div", "sk-tilewrap"), chips = el("div", "as-chips"), bd = AS.badge(f.ticker), tb = AS.temperBadge(AS.temperament(window.Hot.dailySd(ch)));
+    var wrap = el("div", "sk-tilewrap"), chips = el("div", "as-chips"), bd = AS.badge(f.ticker), tb = AS.temperBadge(AS.temperament(window.Hot.weekSd(ch)));
     wrap.appendChild(a);
     if (bd) chips.appendChild(bd);
     if (tb) chips.appendChild(tb);
@@ -441,7 +441,7 @@
     var ln = AS.line(t);
     if (ln) {
       idb.appendChild(el("p", "as-line", ln));
-      var idrow = el("div", "as-chips"), idbd = AS.badge(t, true), idtb = AS.temperBadge(AS.temperament(window.Hot.dailySd(ch)), true);
+      var idrow = el("div", "as-chips"), idbd = AS.badge(t, true), idtb = AS.temperBadge(AS.temperament(window.Hot.weekSd(ch)), true);
       if (idbd) idrow.appendChild(idbd);
       if (idtb) idrow.appendChild(idtb);
       idrow.appendChild(AS.starButton(t));

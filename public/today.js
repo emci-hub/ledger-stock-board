@@ -505,6 +505,70 @@
   }
   function signedPct(x) { return AS.signed(x); }
 
+  /* "Your starred stocks this week": dated items 0 to 7 days out for the names starred under this name, soonest first. */
+  function weekAhead() {
+    var box = $("week");
+    if (!box) return;
+    box.textContent = "";
+    var starred = AS.getStars(), who = window.Who && window.Who.name ? window.Who.name() : null;
+    box.hidden = false;
+    box.appendChild(el("h2", null, "Your starred stocks this week" + (who ? " \u00B7 " + who : "")));
+    if (!starred.length) { box.appendChild(el("p", "as-weekhint", "Tap \u2606 on a stock to see its dates for the week here.")); return; }
+    var w = wm().weekAhead(T.cards, starred, window.Anchors.todayCalgary(), DOC && DOC.charts);
+    if (w.items.length) {
+      var ul = el("ul", "as-weeklist");
+      w.items.forEach(function (x) {
+        var li = el("li", "as-weekrow " + (window.Anchors.KINDS[x.kind] ? window.Anchors.KINDS[x.kind].cls : ""));
+        if (window.Anchors.KINDS[x.kind]) li.style.borderLeftColor = window.Anchors.KINDS[x.kind].color;
+        var a = el("a", "as-weektk", x.ticker); a.href = "/stock/" + encodeURIComponent(x.ticker);
+        li.appendChild(a);
+        li.appendChild(el("span", "as-weeklbl", x.label.replace(new RegExp("^" + x.ticker + "\\s+"), "")));
+        li.appendChild(el("span", "as-weekwhen", window.Anchors.short(x.date) + " \u00B7 " + window.Anchors.inWords(x.days)));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    }
+    if (w.quiet.length) {
+      var q = el("p", "as-weekquiet", (w.items.length ? "Nothing dated this week: " : "Nothing dated this week for your " + w.n + " starred stocks: "));
+      w.quiet.forEach(function (x, i) {
+        if (i) q.appendChild(document.createTextNode(", "));
+        var a2 = el("a", null, x.ticker + (x.pct != null ? " " + AS.signed(x.pct) : "")); a2.href = "/stock/" + encodeURIComponent(x.ticker);
+        q.appendChild(a2);
+      });
+      box.appendChild(q);
+    }
+  }
+
+  /* Range check: how often the real 5-session close stayed inside the shaded 68% band. Backtest until 100 real windows are graded in the last 30 days, then Live. */
+  function calibration() {
+    var box = $("calib");
+    if (!box) return;
+    fetch("/api/calibration", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (c) {
+        if (!c || (!c.backtest && !(c.live && c.live.n))) return;
+        box.textContent = "";
+        box.hidden = false;
+        var live = c.mode === "live", L = c.live || {}, B = c.backtest;
+        var det = el("details", "tdy-recd");
+        var sum = el("summary");
+        sum.appendChild(el("b", null, "Range check "));
+        sum.appendChild(el("span", "an-pill " + (live ? "fresh" : "dir"), live ? "Live" : "Backtest"));
+        if (live) sum.appendChild(document.createTextNode(" " + pct(L.share, 0) + " stayed inside"));
+        else if (B) sum.appendChild(document.createTextNode(" " + pct(B.cover, 0) + " stayed inside"));
+        det.appendChild(sum);
+        var line = live
+          ? "Live, last " + c.liveDays + " days: " + pct(L.share, 0) + " of " + L.n + " real 5-day closes stayed inside the shaded " + pct(c.aim, 0) + " range (aim " + pct(c.aim, 0) + ")."
+          : "Backtest: on past 5-day windows these ranges had never seen, " + pct(B.cover, 0) + " of closes stayed inside the shaded " + pct(c.aim, 0) + " range (aim " + pct(c.aim, 0) + "), across " + B.stocks + " stocks and " + B.windows + " windows.";
+        det.appendChild(el("p", "tdy-line", line));
+        det.appendChild(el("p", "tdy-line", live
+          ? "Windows overlap by 4 of 5 days and the stocks often move together, so there are fewer independent checks than " + L.n + "."
+          : "Live record: " + L.n + " of " + c.liveMin + " real windows graded in the last " + c.liveDays + " days. This switches to Live by itself at " + c.liveMin + ". The backtest replays history, so it is not the same as a live record."));
+        if (live && B) det.appendChild(el("p", "tdy-src", "Backtest for comparison: " + pct(B.cover, 0) + " across " + B.windows + " past windows."));
+        box.appendChild(det);
+      }).catch(function () { /* no badge is better than a wrong one */ });
+  }
+
   /* one line at the very top: how many of the 39 are up and which AI-stack groups led or lagged (facts from the stored closes) */
   function packLine() {
     var box = $("pack");
@@ -535,10 +599,12 @@
         AS.catPills($("cats"), state, render);
         $("cats").hidden = false;
         packLine();
+        weekAhead();
+        calibration();
         heatmap();
         howto(null);
         $("howto-open").addEventListener("click", function () { howto($("howto").hidden); });
-        document.addEventListener("stars:change", function () { heatmap(); render(); });
+        document.addEventListener("stars:change", function () { heatmap(); weekAhead(); render(); });
         $("sort").addEventListener("change", render);
         $("sheet-close").addEventListener("click", function () { $("sheet").close(); });
         document.addEventListener("shell:search", function (e) { state.query = e.detail || ""; render(); });

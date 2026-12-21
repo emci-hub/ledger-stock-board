@@ -70,3 +70,23 @@
 .as-term::before{content:"";position:absolute;inset:-12px -6px;width:auto;height:auto;margin:0}
 .as-term[aria-expanded="true"]{color:var(--accent,#3ee0ff)}
 .ui-tip-bubble{position:absolute;z-index:1000;display:grid;gap:4px;padding:10px 12px;border-radius:10px;background:#0f1726;border:1px solid rgba(150,198,255,.35);box-shadow:0 12px 30px -10px rgba(0,0,0,.7);font-size:.85rem;line-height:1.4;color:var(--ink-bright,#f2f6fb)}
+
+/* Who's looking, Week Ahead, Range check */
+.as-who{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px}
+.as-whobtn{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--bg-line,#26304f);background:transparent;color:var(--ink-bright,#f7fbff);font:inherit;font-size:.85rem;font-weight:600;cursor:pointer}
+.as-whonote{font-size:.78rem;color:var(--muted-dim,#6d7a96)}
+.as-whopanel{flex:1 0 100%;border:1px solid var(--bg-line,#26304f);border-radius:12px;padding:10px 12px;background:#0d1320}
+.as-whohelp{margin:0 0 8px;font-size:.85rem;color:var(--muted,#9aa7c2)}
+.as-whonames{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.as-whoform{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 8px}
+.as-whoform input{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--bg-line,#26304f);background:#0b1020;color:var(--ink-bright,#f7fbff);font:inherit;min-width:0;flex:1 1 140px}
+.as-whomsg{flex:1 0 100%;font-size:.8rem;color:#ffb454}
+.as-week{border:1px solid var(--bg-line,#26304f);border-radius:14px;padding:10px 14px;margin:0 0 12px;background:#0d1320}
+.as-week h2{margin:0 0 6px;font-size:1rem}
+.as-weekhint,.as-weekquiet{margin:2px 0;font-size:.85rem;color:var(--muted,#9aa7c2)}
+.as-weekquiet a{color:var(--ink,#dbe4f6)}
+.as-weeklist{list-style:none;margin:0 0 4px;padding:0;display:grid;gap:4px}
+.as-weekrow{display:grid;grid-template-columns:auto 1fr;gap:0 10px;align-items:baseline;padding:6px 10px;border-left:3px solid var(--bg-line,#26304f);border-radius:6px;background:#101830;font-size:.88rem;min-height:44px;align-content:center}
+.as-weektk{font-weight:700;color:var(--ink-bright,#f7fbff)}
+.as-weekwhen{grid-column:2;font-size:.8rem;color:var(--muted,#9aa7c2)}
+.as-weeklbl{min-width:0}

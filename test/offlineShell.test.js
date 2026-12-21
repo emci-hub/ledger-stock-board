@@ -26,6 +26,7 @@ test("the service worker saves only Today/Stock/Calendar, their files and the sn
   assert.match(sw, /X-Ledger-Cache/);
   assert.doesNotMatch(sw, /\/api\/(paper|signals|dev|admin)/);
   assert.match(sw, /method !== "GET"/);
+  assert.ok(sw.indexOf("/logout") < sw.indexOf("method !== \"GET\""), "the logout check runs before the GET-only rule, because logout is a POST");
 });
 
 test("the snapshot loader reloads at most once a minute and never writes HTML", () => {

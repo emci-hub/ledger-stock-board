@@ -12,6 +12,7 @@
     groupMin: 4,       // a group median needs at least this many other names with a move
     flatGroup: 0.5,    // a group median under 0.5% in size counts as "flat"
     smallMove: 0.5,    // a stock move under 0.5% is a quiet day
+    weekDays: 7,       // the Week Ahead strip looks 0 to 7 calendar days out
     earnWithin: 7,     // earnings-week note: earnings 0 to 7 calendar days away
     wildX: 1.5,        // last 10 sessions moved at least 1.5x as much as the 60 before them
     wildRecent: 10,
@@ -126,7 +127,31 @@
       return { text: text, up: up, n: have.length, date: date };
     }
 
-    return { why: why, groupMove: groupMove, earningsNote: earningsNote, wildNote: wildNote, pack: pack };
+    /* "Your starred stocks this week": every dated, non-linked event 0 to 7 days away for the starred names, soonest first,
+       plus the starred names with nothing dated (they still show today's move). */
+    function weekAhead(cards, starred, today, charts) {
+      var by = {};
+      (cards || []).forEach(function (c) { by[c.ticker] = c; });
+      var items = [], quiet = [];
+      (starred || []).forEach(function (t) {
+        var c = by[t];
+        if (!c) return;
+        var mine = [];
+        (c.events || []).forEach(function (e) {
+          if (e.kind === "linked" || !e.lands || String(e.lands).length < 10 || e.precision === "window") return;
+          var d = deps.daysBetween(today, String(e.lands).slice(0, 10));
+          if (d != null && d >= 0 && d <= RULES.weekDays) mine.push({ ticker: t, date: String(e.lands).slice(0, 10), label: e.label, days: d, kind: deps.kindOf(e.label) });
+        });
+        if (mine.length) items = items.concat(mine); else {
+          var dm = Hot.dayMove(charts && charts[t]);
+          quiet.push({ ticker: t, pct: dm ? dm.pct : null });
+        }
+      });
+      items.sort(function (a, b) { return a.days - b.days || (a.ticker < b.ticker ? -1 : 1); });
+      return { items: items, quiet: quiet, n: (starred || []).filter(function (t) { return by[t]; }).length };
+    }
+
+    return { why: why, groupMove: groupMove, earningsNote: earningsNote, wildNote: wildNote, pack: pack, weekAhead: weekAhead };
   }
 
   var api = { RULES: RULES, median: median, create: create };

@@ -24,11 +24,11 @@ function fromCache(res) {
 
 self.addEventListener("fetch", function (event) {
   var req = event.request;
-  if (req.method !== "GET") return;
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   var p = url.pathname;
-  if (p === "/logout") { event.waitUntil(caches.delete(CACHE)); return; }
+  if (p === "/logout") { event.waitUntil(caches.delete(CACHE)); return; }   // logging out (a POST) clears the saved copy
+  if (req.method !== "GET") return;
   var isData = p === "/api/events";
   if (!isData && !PAGE.test(p) && !ASSET.test(p)) return;
   if (p === "/sw.js") return;

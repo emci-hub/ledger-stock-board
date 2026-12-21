@@ -11,9 +11,12 @@
 <link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/today.css">
 <link rel="stylesheet" href="/anchors.css">
+<link rel="stylesheet" href="/ai-stack.css">
 <script src="/shell.js" defer></script>
 <script src="/glossary.js" defer></script>
 <script src="/anchors.js" defer></script>
+<script src="/hot.js" defer></script>
+<script src="/ai-stack.js" defer></script>
 <script src="/event-chart.js" defer></script>
 <script src="/today.js" defer></script>
 </head>
@@ -23,9 +26,13 @@
   <div class="shell-sub">Swing chance for each AI stock over the next 5 sessions. <strong>Direction is 50/50.</strong> <details class="sk-fold sk-mini sk-inline"><summary>About this page</summary><p class="shell-sub">No test has earned a lean, so we never say up or down. Research only, not advice. Times are Calgary time.</p></details></div>
   <p class="shell-asof" id="asof"></p>
   <p class="state-msg" id="state-msg" role="status">Loading…</p>
+  <button type="button" class="as-help" id="howto-open" aria-expanded="false">? How to read this</button>
+  <section id="howto" class="as-howto" aria-label="How to read this page" hidden></section>
   <p id="fresh" class="tdy-fresh" role="status" hidden></p>
   <section id="weather" class="wxbar" aria-label="Market weather"></section>
   <section id="record" aria-label="Track record of the guesses"></section>
+  <section id="heat" class="as-heat" aria-label="AI stack at a glance" hidden></section>
+  <div class="tdy-pills as-cats" id="cats" role="group" aria-label="Filter by AI stack layer" hidden></div>
   <div class="tdy-bar" id="bar" hidden>
     <div class="tdy-pills" id="pills" role="group" aria-label="Filter the stocks"></div>
     <label class="tdy-sortlbl" for="sort">Sort</label>

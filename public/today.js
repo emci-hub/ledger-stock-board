@@ -24,7 +24,8 @@
 
   var T = null, DOC = null;
   var wide = window.matchMedia ? window.matchMedia("(min-width: 1100px)") : { matches: false };
-  var state = { filter: "all", query: "", selected: null };
+  var state = { filter: "all", query: "", selected: null, cat: "all" };
+  var AS = window.AiStack;
 
   var FILTERS = [
     ["all", "All"],
@@ -56,6 +57,7 @@
   }
   function passes(c) {
     if (state.query && c.ticker.indexOf(state.query) < 0) return false;
+    if (!AS.passesCat(c.ticker, state.cat)) return false;
     if (state.filter === "big") return aboveUsual(c);
     if (state.filter === "event") return !!nextEvent(c);
     if (state.filter === "quiet") { var b = c.big_move; return !!(b && b.p_big != null && b.base_rate != null && b.p_big <= b.base_rate); }
@@ -202,7 +204,12 @@
     h3.appendChild(a);
     h.appendChild(h3);
     h.appendChild(el("span", "tdy-px", c.price ? "$" + c.price.close + " · close of " + c.price.date.slice(5) : "no price file"));
+    h.appendChild(AS.starButton(c.ticker));
     d.appendChild(h);
+    var chips = el("div", "as-chips"), bd = AS.badge(c.ticker), tb = AS.temperBadge(AS.temperament(window.Hot.dailySd(DOC && DOC.charts && DOC.charts[c.ticker])));
+    if (bd) chips.appendChild(bd);
+    if (tb) chips.appendChild(tb);
+    if (chips.firstChild) d.appendChild(chips);
     var b = c.big_move;
     if (b && b.p_big != null) {
       var ri = window.Anchors.ratioInfo(b);
@@ -374,8 +381,12 @@
     });
     var box = $("cards");
     box.textContent = "";
-    if (!cards.length) { box.appendChild(el("p", "ev-thin", "No stock matches that filter.")); return; }
-    if (state.filter !== "all") { box.appendChild(group(null, null, cards)); return; }
+    if (!cards.length) {
+      if (state.cat === "stars" && !AS.getStars().length) box.appendChild(AS.starterNote(render));
+      else box.appendChild(el("p", "ev-thin", "No stock matches that filter."));
+      return;
+    }
+    if (state.filter !== "all" || state.cat !== "all") { box.appendChild(group(null, null, cards)); return; }
     var hot = cards.filter(matters), rest = cards.filter(function (c) { return !matters(c); });
     if (hot.length) box.appendChild(group("Stocks that matter today", "above-usual swing chance or a date within 5 days", hot));
     if (rest.length) box.appendChild(group(hot.length ? "The rest" : null, null, rest));
@@ -392,6 +403,80 @@
       box.appendChild(b);
     });
   }
+
+  /* ---------- How to read this: three rules, shown once, reopened with the ? button ---------- */
+  var HOWTO_KEY = "ledger:howto-done";
+  function howto(forceOpen) {
+    var box = $("howto"), btn = $("howto-open"), done = false;
+    try { done = localStorage.getItem(HOWTO_KEY) === "1"; } catch (e) { /* private mode: show every time */ }
+    var open = forceOpen === true || (forceOpen == null && !done);
+    box.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    box.textContent = "";
+    box.appendChild(el("h2", null, "How to read a card in 30 seconds"));
+    var ex = el("p", "as-example");
+    ex.appendChild(document.createTextNode("A card says: "));
+    ["39%", "1.6\u00D7 usual", "Direction 50/50"].forEach(function (t) { ex.appendChild(el("span", "as-ex", t)); });
+    box.appendChild(ex);
+    var ul = el("ul", "as-rules");
+    [["\uD83C\uDFAF", "39% = chance of a big swing", "That is the chance this stock has a bigger-than-usual move in the next 5 trading days. The meter shows it; the tick on the meter is the usual chance."],
+     ["\uD83D\uDCCF", "1.6\u00D7 usual = compared with itself", "1.6\u00D7 means about 1.6 times this stock\u2019s own normal chance. 1.0\u00D7 is a normal stretch. Calm, Active or Wild shows how far it usually moves in a week."],
+     ["\u2696\uFE0F", "Direction 50/50 = we don\u2019t know which way", "No test has beaten a coin flip, so we never say up or down. A high number means \u201Clook closer\u201D, not \u201Cbuy\u201D or \u201Csell\u201D."]
+    ].forEach(function (r) {
+      var li = el("li", "as-rule");
+      li.appendChild(el("span", "as-ico", r[0])); li.appendChild(el("b", null, r[1])); li.appendChild(el("p", null, r[2]));
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    var ok = el("button", "tdy-btn", "Got it");
+    ok.type = "button";
+    ok.addEventListener("click", function () { try { localStorage.setItem(HOWTO_KEY, "1"); } catch (e) { /* ignore */ } howto(false); });
+    box.appendChild(ok);
+    box.appendChild(el("span", "tdy-src", " Reopen any time with \u201C? How to read this\u201D. Research only, not advice."));
+  }
+
+  /* ---------- AI stack at a glance: one tile per stock, grouped by layer. Colour = which way it moved today (already happened);
+     brightness = how big that is next to the stock's OWN usual day. The plain % is printed on every tile. ---------- */
+  function heatmap() {
+    var box = $("heat");
+    box.textContent = "";
+    var rows = {};
+    (T.cards || []).forEach(function (c) { var dm = window.Hot.dayMove(DOC && DOC.charts && DOC.charts[c.ticker]); rows[c.ticker] = dm; });
+    var have = Object.keys(rows).filter(function (t) { return rows[t]; });
+    if (!have.length) { box.hidden = true; return; }
+    box.hidden = false;
+    var up = have.filter(function (t) { return rows[t].pct > 0; }).length, dn = have.filter(function (t) { return rows[t].pct < 0; }).length;
+    var avg = have.reduce(function (a, t) { return a + rows[t].pct; }, 0) / have.length;
+    var h = el("h2", null, "AI stack at a glance");
+    box.appendChild(h);
+    var tone = Math.max(up, dn) / have.length >= 0.75 ? "Most names moved the same way." : "Mixed: names moved differently.";
+    var sm = T.bench && T.bench.smh && T.bench.smh.close && T.bench.smh.close.length > 1 ? (function (b) { var n = b.close.length; return (b.close[n - 1] / b.close[n - 2] - 1) * 100; }(T.bench.smh)) : null;
+    box.appendChild(el("p", "as-heatnote", up + " up, " + dn + " down of " + have.length + " at the last close (" + window.Anchors.short(rows[have[0]].date) + "). Average " + signedPct(avg) + (sm != null ? "; chip fund (SMH) " + signedPct(sm) : "") + ". " + tone + " Brighter = bigger than its usual day."));
+    var wrap = el("div", "as-hgroups");
+    AS.CATS.forEach(function (cat) {
+      var names = (T.cards || []).map(function (c) { return c.ticker; }).filter(function (t) { var k = AS.catOf(t); return k && k.id === cat.id; });
+      if (!names.length) return;
+      var g = el("div", "as-hg"); g.style.setProperty("--as-c", cat.color);
+      var m = names.filter(function (t) { return rows[t]; });
+      var a = m.length ? m.reduce(function (s2, t) { return s2 + rows[t].pct; }, 0) / m.length : null;
+      var gh = el("div", "as-hgh"); gh.appendChild(el("b", null, cat.name)); gh.appendChild(el("span", null, a == null ? "no data" : "avg " + signedPct(a)));
+      g.appendChild(gh);
+      var tiles = el("div", "as-tiles");
+      names.sort(function (x, y) { return (rows[y] ? Math.abs(rows[y].pct) : -1) - (rows[x] ? Math.abs(rows[x].pct) : -1); }).forEach(function (t) {
+        var dm = rows[t], l = AS.tileLevel(dm && dm.x);
+        var tl = el("a", "as-tile " + (dm ? (dm.pct >= 0 ? "up" : "dn") + " l" + l : "none") + (AS.isStarred(t) ? " starred" : ""));
+        tl.href = "/stock/" + encodeURIComponent(t);
+        tl.appendChild(el("b", null, t));
+        tl.appendChild(el("span", null, dm ? (dm.pct >= 0 ? "\u25B2 " : "\u25BC ") + Math.abs(dm.pct).toFixed(1) + "%" : "n/a"));
+        tl.setAttribute("aria-label", t + ", " + (dm ? (dm.pct >= 0 ? "up " : "down ") + Math.abs(dm.pct).toFixed(1) + " percent" + (dm.x != null ? ", " + dm.x.toFixed(1) + " times its usual day" : "") : "no move available"));
+        tiles.appendChild(tl);
+      });
+      g.appendChild(tiles); wrap.appendChild(g);
+    });
+    box.appendChild(wrap);
+  }
+  function signedPct(x) { return (x >= 0 ? "+" : "") + x.toFixed(1) + "%"; }
 
   function load() {
     fetch("/api/events", { headers: { Accept: "application/json" }, credentials: "same-origin" })
@@ -411,6 +496,12 @@
         $("asof").parentNode.insertBefore(vd, $("asof").nextSibling);
         $("bar").hidden = false;
         pills();
+        AS.catPills($("cats"), state, render);
+        $("cats").hidden = false;
+        heatmap();
+        howto(null);
+        $("howto-open").addEventListener("click", function () { howto($("howto").hidden); });
+        document.addEventListener("stars:change", function () { heatmap(); render(); });
         $("sort").addEventListener("change", render);
         $("sheet-close").addEventListener("click", function () { $("sheet").close(); });
         document.addEventListener("shell:search", function (e) { state.query = e.detail || ""; render(); });

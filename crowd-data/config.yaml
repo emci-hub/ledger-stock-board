@@ -1816,3 +1816,45 @@ insiders:                          # SEC Form 4 open-market buys / sales, free (
   tickers: frozen                  # emci 2026-12-19: every stock gets its own Form 4 record (the 39 frozen names); a list of tickers still works
   days_back: 400
   max_filings: 300                 # per ticker per run; raw XML is cached, so a rerun reads only new filings
+
+timing_study:                      # docs/plans/timing/TIMING-PREREG.md (frozen 2026-12-21 BEFORE any result; emci rulings: data window 2024+ only, no dial-off switches). Measurement only, paper only, $0.
+  years: [2024, 2025, 2026]        # option files read; 2019-2023 is never touched
+  data_start: "2024-01-01"         # 2024 = discovery (descriptive), 2025 = blind confirmatory (verdict), 2026 = seen (sign check only)
+  out_dir: league/timing           # under data_root
+  macro_file: calendars/macro_us.csv
+  macro_instruments: [SPY, QQQ]    # macro anchors are priced on these chains; SPY is the primary (QQQ listed, never pooled)
+  macro_primary: SPY
+  macro_extra: [cpi, jobs, fomc]   # descriptive per-type rows (not counted, thin by construction); PCE has no stored calendar and is not tested
+  anchor_classes: [earnings, macro_all]            # the registered anchor classes (Bonferroni counted)
+  extra_classes: [cpi, jobs, fomc, placebo_earnings]   # descriptive; placebo_earnings = the negative control
+  offsets: [14, 10, 5, 1]          # entry = this many SESSIONS before the anchor session; 1 = the close before it = the control
+  min_days_after: 10               # contract rule B1: first listed expiry at least this many calendar days past the anchor session (DoltHub drops contracts under 10 days left, so a shorter one could not be sold on the anchor day), chosen on the earliest entry day, held for every arm
+  norm_window: 60                  # a normal day = median |move| of the 60 sessions before (as-of)
+  calm: {range_days: 20, lookback: 252, min_hist: 120, range_pct: 0.30}   # stable week = 20-day range at or under the stock's own trailing 30th percentile AND VIX at or under its trailing median
+  placebo_shift: 31                # pseudo-anchor = real earnings session + 31 sessions (mid-quarter), skipped within placebo_gap sessions of a real one
+  placebo_gap: 5
+  open_hm: [9, 30]
+  filing_classes:                  # 2.02 is left out: it is the earnings report itself
+    leader_8k: ["5.02"]
+    deal_8k: ["1.01", "2.01"]
+    other_8k: ["7.01", "8.01"]
+    distress_8k: ["1.03", "2.04", "2.06", "3.01", "4.02"]
+  type_priority: [earnings, leader_8k, deal_8k, other_8k, distress_8k, macro]
+  big_x: 2.0                       # big day = |1-day move| at or above 2 x the stock's trailing-60-session standard deviation (as-of)
+  control_stride: 5                # ordinary-day controls = every 5th session
+  p1_hold: 5                       # pattern 1 looks at the next 5 sessions and sells the straddle 5 sessions later
+  p1_dte: [10, 45, 21]             # pattern 1 straddle: expiry with 10-45 days left, nearest 21
+  p1_classes: [earnings, leader_8k, deal_8k, other_8k]   # counted classes (n >= 30 in 2025 per the 8-K count)
+  p1_extra: [distress_8k, macro, untyped]
+  bootstrap: {reps: 5000, seed: 20261221}   # weekly-block bootstrap; macro events are one unit per date
+  alpha_total: 0.05
+  frozen_hash: a3e85d6577515b9d                 # printed by timing_run.py hash on 2026-12-21 BEFORE any result; the run refuses a different config
+  claims_frozen: 24                # P3 12 + P2 4 + P1 8; alpha_each = alpha_total / claims_frozen. The test refuses a different count.
+  min_n: 30                        # below this: THIN, no verdict
+  fresh_sessions: 2                # newest chain at most this many sessions old
+  rating:
+    min_n_early: 30
+    min_n_proven: 60
+    min_tickers: 8
+    max_ticker_share: 0.25
+    min_halves: 2

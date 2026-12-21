@@ -1,4 +1,4 @@
-# US scheduled macro releases 2020-01..2025-12 (public official calendars, read 2026-12-10).
+# US scheduled macro releases 2020-01..2026-12 (public official calendars, read 2026-12-10; 2026 rows added and retrieved 2026-12-21 from the BLS 2026 schedule and the Fed FOMC page).
 # FOMC = scheduled meetings' decision day only (unscheduled 2020-03-02/03-15 and notation votes left out:
 # not known in advance). CPI for Oct 2025 was never published (2025 shutdown); Sep 2025 CPI and jobs were late.
 date,event,source
@@ -191,3 +191,35 @@ date,event,source
 2025-12-10,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (2020: fomchistorical2020.htm)
 2025-12-16,JOBS,https://www.bls.gov/bls/news-release/empsit.htm
 2025-12-18,CPI,https://www.bls.gov/bls/news-release/cpi.htm
+2026-01-09,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-01-13,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-01-28,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (scheduled decision day; retrieved 2026-12-21)
+2026-02-11,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-02-13,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-03-06,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-03-11,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-03-18,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (scheduled decision day; retrieved 2026-12-21)
+2026-04-03,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-04-10,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-04-29,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (scheduled decision day; retrieved 2026-12-21)
+2026-05-08,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-05-12,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-06-05,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-06-10,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-06-17,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (scheduled decision day; retrieved 2026-12-21)
+2026-07-02,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-07-14,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-07-29,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (scheduled decision day; retrieved 2026-12-21)
+2026-08-07,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-08-12,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-09-04,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-09-11,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-09-16,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (scheduled decision day; retrieved 2026-12-21)
+2026-10-02,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-10-14,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-10-28,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (scheduled decision day; retrieved 2026-12-21)
+2026-11-06,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-11-10,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-12-04,JOBS,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)
+2026-12-09,FOMC,https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm (scheduled decision day; retrieved 2026-12-21)
+2026-12-10,CPI,https://www.bls.gov/schedule/2026/home.htm (scheduled date; retrieved 2026-12-21)

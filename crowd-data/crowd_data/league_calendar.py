@@ -41,6 +41,11 @@ def fetch(root: Path, cfg: dict, get, keep: set[str], today: pd.Timestamp) -> tu
     status, new = _window(get, keep, today, today + pd.Timedelta(days=int(S["days_ahead"])), int(S.get("page_cap", 1500)))
     if status != 200:
         return status, 0
+    end = today + pd.Timedelta(days=int(S["days_ahead"]))
+    for sym in sorted(keep - set(new["ticker"])):          # the bulk feed leaves out some foreign and Canadian filers (TSM, ASML, CLS): ask for those one by one
+        st, js = get("/calendar/earnings", {"from": str(today.date()), "to": str(end.date()), "symbol": sym})
+        if st == 200:
+            new = pd.concat([new, parse(js, {sym})], ignore_index=True)
     p = root / S["store"]
     p.parent.mkdir(parents=True, exist_ok=True)
     old = pd.read_parquet(p) if p.exists() else pd.DataFrame(columns=new.columns)

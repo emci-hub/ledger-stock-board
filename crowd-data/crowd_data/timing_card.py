@@ -14,6 +14,8 @@ from .clean_options import read_options
 RANK = {"proven": 3, "early": 2, "too_few": 1, "no_edge": 0}
 ICON = {"proven": "[###]", "early": "[##.]", "too_few": "[#..]", "no_edge": "[...]"}
 
+HIGH_RV_RATIO = 0.5      # display note only: options price under half of recent realized movement
+
 
 def iv_vs_realized(chain: TS.Chain, bars: pd.DataFrame, S: dict) -> dict:
     d = chain.last_date()
@@ -90,6 +92,8 @@ def render(card: dict) -> str:
     if v.get("available"):
         L += ["OPTIONS vs REAL MOVES", f"   Options price {v['iv']:.0%} yearly movement (expiry {v['expiry']}, chain {v['chain_day']}); the stock actually ran {v['rv20']:.0%} over the last 20 sessions",
               f"   -> options cost {v['ratio']:.2f}x recent movement"]
+        if v.get("ratio") is not None and v["ratio"] < HIGH_RV_RATIO:
+            L.append("   NOTE: recent movement is unusually high versus what options price. The stored prices match a second source, so it is real, but a spike like this rarely repeats; read the gap with care.")
     else:
         L += ["OPTIONS vs REAL MOVES", "   unavailable (no usable chain today)"]
     L.append("PAST EARNINGS (real move vs the options' guess; guess = straddle price, an upper bound that includes ordinary days)")

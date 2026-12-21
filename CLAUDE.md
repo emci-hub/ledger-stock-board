@@ -21,7 +21,7 @@ Read this first, every session. This is the Code-side twin of the "Stock Big" Cl
 - `/account/:id` — that one account (`public/account.html` + `account.js`).
 - `/board` — the family stock board (`public/board.html`). `/archive` and `/dev-status` stay. Family board is linked from the footer.
 - `/healthz` — unchanged, used by the wake-for-jobs workflow.
-- Top nav on these pages: Overview, Watchlist, Strategy Lab, Accounts.
+- Top nav (shell.js, since PR 92): three tabs, Today, Stock, Calendar. `/` redirects to `/today`. The pages above stay reachable by URL (and under "More"); they are no longer top-level tabs. Direction is shown as 50/50 unless a new walk-forward test earns a lean (emci 2026-12-19).
 
 The paper snapshot may also carry optional `watchlist` (v2 graded list), `hot_today`, `lab` (SPY/QQQ start and latest), and per-account `signals`. Missing blocks are omitted. A bad shape is still a 400. Existing account payloads keep working. An explicit `value: null` stays null (unavailable), not zero.
 

@@ -56,7 +56,7 @@
     ORCL: ["cloud", "Sells cloud services and databases and is building large AI data centers."],
     CRWV: ["cloud", "Rents out NVIDIA chip computing power to AI companies."],
     NBIS: ["cloud", "Rents AI computing power from its own data centers."],
-    ANT: ["cloud", "A newly listed AI lab (about 20 trading days of history), so its numbers are thin."]
+    ANT: ["cloud", "Anthropic, maker of the Claude AI models. It began trading on Nasdaq on Nov 19, 2026, so it has only a few weeks of price history and its numbers are thin."]
   };
 
   /* Cut-offs set on the real 39 (PC check 2026-12-21, real overlapping 5-session moves, last 60 sessions): typical weeks ranged 3.8% (MSFT) to 16.3% (LITE), median 10.1%.
@@ -81,6 +81,13 @@
 
   /* heatmap tile: plain % move, and how big that is next to the stock's own usual day (brightness steps 0..3) */
   function tileLevel(x) { return x == null ? 0 : x < 0.75 ? 0 : x < 1.5 ? 1 : x < 2.5 ? 2 : 3; }
+
+  /* plain signed percent for a move already in percent units: "+1.2%" / "\u22121.2%" (a real minus sign, never an arrow) */
+  function signed(p, d) {
+    if (p == null || !isFinite(p)) return "n/a";
+    var v = Math.abs(p).toFixed(d == null ? 1 : d), zero = Number(v) === 0;
+    return (zero ? "" : p > 0 ? "+" : "\u2212") + v + "%";
+  }
 
   /* ---- stars (browser only) ---- */
   function storage() { try { return root.localStorage || null; } catch (e) { return null; } }
@@ -121,6 +128,17 @@
     function onChange() { if (!b.isConnected) { root.document.removeEventListener("stars:change", onChange); return; } paint(); }
     root.document.addEventListener("stars:change", onChange);
     paint();
+    return b;
+  }
+  /* a word that opens its one-sentence plain definition on tap (the shared glossary bubble). key = a glossary.js term. */
+  function termBtn(label, key) {
+    var g = root.GLOSSARY && root.GLOSSARY.terms && root.GLOSSARY.terms[key];
+    if (!g) return root.document.createTextNode(label);
+    var b = el("button", "ui-tip as-term", label);
+    b.type = "button";
+    b.setAttribute("data-tip", g.tip);
+    b.setAttribute("data-tech", g.tech);
+    b.setAttribute("aria-label", "What is " + g.tech + "? " + label);
     return b;
   }
   function badge(ticker, long) {
@@ -171,7 +189,7 @@
   }
 
   var api = { CATS: CATS, STOCKS: STOCKS, TEMPER: TEMPER, STARTERS: STARTERS, cat: cat, catOf: catOf, line: line, members: members,
-    temperament: temperament, tileLevel: tileLevel, getStars: getStars, setStars: setStars, isStarred: isStarred, toggleStar: toggleStar,
+    temperament: temperament, tileLevel: tileLevel, signed: signed, termBtn: termBtn, getStars: getStars, setStars: setStars, isStarred: isStarred, toggleStar: toggleStar,
     starButton: starButton, badge: badge, temperBadge: temperBadge, catPills: catPills, passesCat: passesCat, starterNote: starterNote };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AiStack = api;
 }(typeof window !== "undefined" ? window : globalThis));

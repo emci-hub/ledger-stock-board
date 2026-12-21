@@ -17,6 +17,7 @@
 <script src="/glossary.js" defer></script>
 <script src="/anchors.js" defer></script>
 <script src="/hot.js" defer></script>
+<script src="/snapshot.js" defer></script>
 <script src="/ai-stack.js" defer></script>
 <script src="/calendar.js" defer></script>
 </head>
@@ -26,14 +27,17 @@
   <div class="shell-sub">Dates that can move each AI stock, soonest first. <details class="sk-fold sk-mini sk-inline"><summary>About this page</summary><p class="shell-sub">Each date shows a state, not a call: good, bad or either way. Both doors always show. Dates marked manual come from desk notes. Research only, not advice. Times are Calgary time.</p></details></div>
   <p class="shell-asof" id="asof"></p>
   <p class="state-msg" id="state-msg" role="status">Loading…</p>
-  <div class="tdy-pills" id="ranges" role="group" aria-label="How far ahead"></div>
-  <div class="tdy-pills as-cats" id="cats" role="group" aria-label="Filter by AI stack layer"></div>
-  <div class="tdy-pills" id="kinds" role="group" aria-label="Filter by date type"></div>
-  <div class="cal-ctl" id="ctl" hidden>
-    <label><input type="checkbox" id="only-watch"> <span id="watch-lbl">My stocks only</span></label>
-    <label><input type="radio" name="view" value="all" checked> One calendar</label>
-    <label><input type="radio" name="view" value="stock"> By stock</label>
-  </div>
+  <details class="cal-filters" id="filters" open>
+    <summary><span class="cal-fk">Filters</span> <span class="cal-fsum" id="fsum"></span></summary>
+    <div class="tdy-pills" id="ranges" role="group" aria-label="How far ahead"></div>
+    <div class="tdy-pills as-cats" id="cats" role="group" aria-label="Filter by AI stack layer"></div>
+    <div class="tdy-pills" id="kinds" role="group" aria-label="Filter by date type"></div>
+    <div class="cal-ctl" id="ctl" hidden>
+      <label><input type="checkbox" id="only-watch"> <span id="watch-lbl">My stocks only</span></label>
+      <label><input type="radio" name="view" value="all" checked> One calendar</label>
+      <label><input type="radio" name="view" value="stock"> By stock</label>
+    </div>
+  </details>
   <section id="big" aria-label="Month and map"></section>
   <section id="warn" aria-label="Clusters"></section>
   <section id="cal" aria-label="Calendar"></section>

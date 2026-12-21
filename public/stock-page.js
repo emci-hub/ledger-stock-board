@@ -39,7 +39,7 @@
     try { return JSON.parse(localStorage.getItem("ledger:recent") || "[]"); } catch (e) { return []; }
   }
 
-  function signedPct(x) { return (x >= 0 ? "+" : "") + x.toFixed(1) + "%"; }
+  function signedPct(x) { return AS.signed(x); }
 
   /* one tile: ticker + price, today's move with a 30-day line, next dated item, and the "N× usual" pill. Direction is never predicted:
      green/red is only what the stock already did today. */
@@ -51,7 +51,7 @@
     if (c.price) r1.appendChild(el("span", "sk-px", String(c.price.close)));
     a.appendChild(r1);
     var r2 = el("div", "sk-r2");
-    r2.appendChild(el("span", "sk-chg", f.day ? (f.day.pct >= 0 ? "\u25B2 " : "\u25BC ") + signedPct(f.day.pct) + " " + (f.day.date === A.todayCalgary() ? "today" : "last close") : "no move yet"));
+    r2.appendChild(el("span", "sk-chg", f.day ? AS.signed(f.day.pct) + " " + (f.day.date === A.todayCalgary() ? "today" : "last close") : "no move yet"));
     var ch = charts && charts[f.ticker], sp = ch && ch.close ? A.sparkline(ch.close.slice(-30), 90, 28) : null;
     if (sp) { sp.classList.add("sk-spark"); r2.appendChild(sp); }
     a.appendChild(r2);
@@ -157,7 +157,7 @@
     }
     return null;
   }
-  function signed(x) { return (x >= 0 ? "+" : "") + x.toFixed(1) + "%"; }
+  function signed(x) { return AS.signed(x); }
   function nearItem(items, kind, date) {
     var best = null;
     (items || []).forEach(function (i) {
@@ -404,7 +404,7 @@
     box.hidden = false;
     box.appendChild(A.el("h2", "an-h", cells.length === 1 ? "Last earnings move" : "Last " + cells.length + " earnings moves"));
     var row = A.el("div", "ec-eq");
-    cells.forEach(function (x) { var d = A.el("div", x.m >= 0 ? "up" : "dn", (x.m >= 0 ? "▲ " : "▼ ") + signed(x.m)); d.appendChild(A.el("small", null, A.short(x.d))); row.appendChild(d); });
+    cells.forEach(function (x) { var d = A.el("div", x.m >= 0 ? "up" : "dn", signed(x.m)); d.appendChild(A.el("small", null, A.short(x.d))); row.appendChild(d); });
     box.appendChild(row);
     box.appendChild(A.el("p", "an-note", "Close the day before the report to the close the day after."));
   }
@@ -453,7 +453,7 @@
       pr.appendChild(document.createTextNode("$" + c.price.close));
       if (ch && ch.close && ch.close.length > 1) {
         var n = ch.close.length, a0 = ch.close[n - 2], b0 = ch.close[n - 1];
-        if (a0 != null && b0 != null) { var chg = (b0 / a0 - 1) * 100; pr.appendChild(A.el("span", "sk-chg " + (chg >= 0 ? "up" : "dn"), (chg >= 0 ? "▲ " : "▼ ") + Math.abs(chg).toFixed(1) + "%")); }
+        if (a0 != null && b0 != null) { var chg = (b0 / a0 - 1) * 100; pr.appendChild(A.el("span", "sk-chg " + (chg >= 0 ? "up" : "dn"), AS.signed(chg))); }
       }
     }
     var big = $("ev-big"); big.textContent = "";
@@ -516,7 +516,7 @@
     }
   }
 
-  fetch("/api/events", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+  window.Snapshot.fetch()
     .then(function (r) { if (r.status === 404) return null; if (!r.ok) throw new Error("status " + r.status); return r.json(); })
     .then(function (d) {
       doc = d;

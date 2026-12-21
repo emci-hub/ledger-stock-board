@@ -177,3 +177,18 @@ def test_run_refuses_a_changed_rule(tmp_path):
     cfg["timing_study"]["frozen_hash"] = "0" * 16
     with pytest.raises(SystemExit):
         TS.run(tmp_path, cfg, ["AAA"], log=lambda *_: None)
+
+
+def test_card_uses_a_chain_newer_than_the_bars_and_says_no_quote_instead_of_none():
+    from crowd_data import timing_card as TC
+    bars = _bars()
+    ch = _chain(bars)
+    late = bars.index[-1] + pd.Timedelta(days=3)
+    g = ch.by_day[bars.index[-1]].copy()
+    g["date"] = late
+    ch2 = TS.Chain(pd.concat([ch.by_day[d] for d in ch.by_day] + [g], ignore_index=True))
+    out = TC.iv_vs_realized(ch2, bars, S)
+    assert out["available"] and out["chain_day"] == str(late.date())
+    tr = pd.DataFrame([{"ticker": "AAA", "anchor": "earnings", "landing": pd.Timestamp("2025-02-03"), "move_pct": 4.0, "k": 1, "ref": 10, "exit": "X2", "mid_over_und": np.nan}])
+    pa = TC.past_anchors(tr, "AAA")
+    assert pa == [{"day": "2025-02-03", "move_pct": 4.0, "straddle_pct": None}]

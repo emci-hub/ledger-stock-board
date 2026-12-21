@@ -17,7 +17,7 @@ ICON = {"proven": "[###]", "early": "[##.]", "too_few": "[#..]", "no_edge": "[..
 
 def iv_vs_realized(chain: TS.Chain, bars: pd.DataFrame, S: dict) -> dict:
     d = chain.last_date()
-    if d is None or d not in bars.index:
+    if d is None:
         return {"available": False}
     g = chain.by_day[d]
     und = chain.und(d)
@@ -28,7 +28,7 @@ def iv_vs_realized(chain: TS.Chain, bars: pd.DataFrame, S: dict) -> dict:
     e = g[g["expiry"] == E]
     k = e.iloc[(e["strike"] - und).abs().argsort()]["strike"].iloc[0]
     iv = float(e[e["strike"] == k]["iv"].mean())
-    r = np.log(bars["adj_close"]).diff().loc[:d].tail(20)
+    r = np.log(bars["adj_close"]).diff().loc[:d].dropna().tail(20)      # the chain may be newer than the stored bars: realized vol uses the newest bars we have
     rv = float(r.std() * np.sqrt(252))
     return {"available": True, "chain_day": str(d.date()), "iv": round(iv, 3), "rv20": round(rv, 3), "ratio": round(iv / rv, 2) if rv > 0 else None, "expiry": str(pd.Timestamp(E).date())}
 
@@ -43,10 +43,14 @@ def state(bars: pd.DataFrame, vix: pd.Series, S: dict) -> dict:
 
 
 def past_anchors(trades: pd.DataFrame, t: str, last: int = 8) -> list[dict]:
+    """Real earnings-day move per event (always shown) and the straddle price on the day before when a real two-sided quote exists (else None: said, not filled)."""
     if trades is None or trades.empty:
         return []
-    e = trades[(trades["ticker"] == t) & (trades["anchor"] == "earnings") & (trades["k"] == 1) & (trades["exit"] == "X2")].sort_values("ref", ascending=False).drop_duplicates("landing").sort_values("landing").tail(last)
-    return [{"day": str(pd.Timestamp(r.landing).date()), "move_pct": round(r.move_pct, 1), "straddle_pct": None if pd.isna(r.mid_over_und) else round(r.mid_over_und * 100, 1)} for r in e.itertuples()]
+    e = trades[(trades["ticker"] == t) & (trades["anchor"] == "earnings")]
+    mv = e.drop_duplicates("landing").set_index("landing")["move_pct"]
+    mid = e[(e["k"] == 1) & (e["exit"] == "X2") & e["mid_over_und"].notna()].sort_values("ref", ascending=False).drop_duplicates("landing").set_index("landing")["mid_over_und"]
+    return [{"day": str(pd.Timestamp(d).date()), "move_pct": round(float(m), 1), "straddle_pct": round(float(mid[d]) * 100, 1) if d in mid.index else None}
+            for d, m in mv.sort_index().tail(last).items()]
 
 
 def badge(res: dict) -> dict:
@@ -92,10 +96,11 @@ def render(card: dict) -> str:
     pa = card["past_anchors"]
     for a in pa:
         bar = "#" * max(1, int(round(a["move_pct"])))
-        L.append(f"   {a['day']}  real {a['move_pct']:>5.1f}% {bar}   straddle {a['straddle_pct']}%")
+        L.append(f"   {a['day']}  real {a['move_pct']:>5.1f}% {bar}   straddle " + (f"{a['straddle_pct']}%" if a["straddle_pct"] is not None else "no usable quote"))
     if pa:
-        beat = sum(1 for a in pa if a["straddle_pct"] is not None and a["move_pct"] > a["straddle_pct"])
-        L.append(f"   beat the straddle price in {beat} of {len(pa)}   n = {len(pa)}" + ("   SMALL SAMPLE (n < 30)" if len(pa) < 30 else ""))
+        priced = [a for a in pa if a["straddle_pct"] is not None]
+        beat = sum(1 for a in priced if a["move_pct"] > a["straddle_pct"])
+        L.append(f"   beat the straddle price in {beat} of {len(priced)} priced events   n = {len(priced)} of {len(pa)}" + ("   SMALL SAMPLE (n < 30)" if len(pa) < 30 else ""))
     else:
         L.append("   none stored with a chain")
     L += ["EARNED EVIDENCE  " + f"{b['icon']} {b['label']}", f"   \"{b['words']}\"", "   why: " + "; ".join(b.get("why", [])[:4]), "   [evidence drawer below]"]

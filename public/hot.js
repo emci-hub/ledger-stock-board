@@ -29,6 +29,14 @@
     var r = returns(ch.close);
     return sd(r.slice(Math.max(0, r.length - RULES.lookback)));
   }
+  /* typical week: std. dev. of the overlapping 5-session moves inside the last 60 sessions (about 56 values, as a fraction).
+     It uses real weekly moves, not a daily number scaled up. Null with fewer than 20 usable weekly moves. */
+  function weekSd(ch) {
+    if (!ch || !ch.close || ch.close.length < 26) return null;
+    var c = ch.close.slice(Math.max(0, ch.close.length - 1 - RULES.lookback)), r = [];
+    for (var i = 5; i < c.length; i++) r.push(c[i] != null && c[i - 5] ? c[i] / c[i - 5] - 1 : null);
+    return sd(r);
+  }
   function volumeX(ch) {
     var v = ch && ch.vol;
     if (!v || !v.length) return null;
@@ -65,6 +73,6 @@
     list.sort(function (a, b) { return b.n - a.n || (b.swingX || 0) - (a.swingX || 0) || (a.ticker < b.ticker ? -1 : 1); });
     return { by: by, list: list, hot: list.filter(function (f) { return f.hot; }) };
   }
-  var api = { RULES: RULES, dailySd: dailySd, dayMove: dayMove, volumeX: volumeX, nextDated: nextDated, facts: facts, rank: rank };
+  var api = { RULES: RULES, dailySd: dailySd, weekSd: weekSd, dayMove: dayMove, volumeX: volumeX, nextDated: nextDated, facts: facts, rank: rank };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Hot = api;
 }(typeof window !== "undefined" ? window : globalThis));

@@ -9,6 +9,7 @@ const signalChart = require("./lib/signalChart");
 const signalTickers = require("./lib/signalTickers");
 const crowdSignals = require("./services/crowdSignals");
 const eventDesk = require("./services/eventDesk");
+const bandLog = require("./services/bandLog");
 const crowdSignalSamples = require("./services/crowdSignalSamples");
 const cron = require("node-cron");
 
@@ -172,6 +173,7 @@ app.get("/overview", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 app.use(express.static(path.join(__dirname, "public")));
+app.use(require("./routes/stars")); // starred stocks per "who's looking" name (behind the gate above)
 app.use(require("./routes/faceCard")); // Stock Desk face card (behind the gate above)
 app.use(require("./routes/assessments")); // Stock Desk Phase 2: token-auth records, drafts, approval
 app.use(require("./routes/deskPrices")); // Stock Desk Phase 3: EOD closes pushed from the owner's PC
@@ -951,11 +953,24 @@ app.post("/api/events/sync", async (req, res) => {
   const auth = bearerAuth(req, "CROWD_SIGNAL_SYNC_TOKEN");
   if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
   try {
-    return res.status(201).json(await eventDesk.save(req.body));
+    const saved = await eventDesk.save(req.body);
+    // Range check: store today's bands, grade the old ones, refresh the backtest. Never blocks or fails the sync.
+    bandLog.recordAndGrade(req.body).then(() => bandLog.saveBacktest(req.body)).catch((e) => console.error("[band log]", e.message));
+    return res.status(201).json(saved);
   } catch (err) {
     if (err instanceof eventDesk.EventDeskError) return res.status(400).json({ ok: false, error: err.message, fields: err.errors });
     console.error("[POST /api/events/sync]", err.message);
     return res.status(500).json({ ok: false, error: "Failed to store the event desk snapshot." });
+  }
+});
+
+app.get("/api/calibration", async (req, res) => {
+  try {
+    res.set("Cache-Control", "no-store");
+    return res.json({ ok: true, ...(await bandLog.summary()) });
+  } catch (err) {
+    console.error("[GET /api/calibration]", err.message);
+    return res.status(500).json({ ok: false, error: "Could not load the range check." });
   }
 });
 

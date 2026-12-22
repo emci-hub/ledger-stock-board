@@ -56,10 +56,13 @@
     ORCL: ["cloud", "Sells cloud services and databases and is building large AI data centers."],
     CRWV: ["cloud", "Rents out NVIDIA chip computing power to AI companies."],
     NBIS: ["cloud", "Rents AI computing power from its own data centers."],
-    ANT: ["cloud", "A newly listed AI lab (about 20 trading days of history), so its numbers are thin."]
+    ANT: ["cloud", "Anthropic, maker of the Claude AI models. It began trading on Nasdaq on Nov 19, 2026, so it has only a few weeks of price history and its numbers are thin."]
   };
 
-  var TEMPER = { calmBelow: 3, wildFrom: 6, lookback: 60 };   // percent, typical week
+  /* Cut-offs set on the real 39 (PC check 2026-12-21, real overlapping 5-session moves, last 60 sessions): typical weeks ranged 3.8% (MSFT) to 16.3% (LITE), median 10.1%.
+     Calm under 7.5% and Wild from 13% are about the 20th and 80th percentile: 8 Calm, 22 Active, 9 Wild (ANT, 21 closes, is thin).
+     The words compare each stock with the other AI names here, not with the whole market. */
+  var TEMPER = { calmBelow: 7.5, wildFrom: 13, lookback: 60 };   // percent, typical week
   var STAR_KEY = "ledger:stars";
   var STARTERS = ["NVDA", "MSFT", "TSM"];
 
@@ -68,16 +71,23 @@
   function line(ticker) { var s = STOCKS[String(ticker || "").toUpperCase()]; return s ? s[1] : null; }
   function members(id) { return Object.keys(STOCKS).filter(function (t) { return STOCKS[t][0] === id; }); }
 
-  /* typical week = one normal day (std. dev. of the last 60 daily moves) x sqrt(5). Returns {weekPct, level, word} or null. */
-  function temperament(dailySd) {
-    if (dailySd == null || !isFinite(dailySd)) return null;
-    var w = dailySd * Math.sqrt(5) * 100;
+  /* typical week = std. dev. of the real overlapping 5-session moves in the last 60 sessions (Hot.weekSd), no scaling. Returns {weekPct, level, word} or null. */
+  function temperament(weekSd) {
+    if (weekSd == null || !isFinite(weekSd)) return null;
+    var w = weekSd * 100;
     var level = w < TEMPER.calmBelow ? 0 : w < TEMPER.wildFrom ? 1 : 2;
     return { weekPct: w, level: level, word: ["Calm", "Active", "Wild"][level] };
   }
 
   /* heatmap tile: plain % move, and how big that is next to the stock's own usual day (brightness steps 0..3) */
   function tileLevel(x) { return x == null ? 0 : x < 0.75 ? 0 : x < 1.5 ? 1 : x < 2.5 ? 2 : 3; }
+
+  /* plain signed percent for a move already in percent units: "+1.2%" / "\u22121.2%" (a real minus sign, never an arrow) */
+  function signed(p, d) {
+    if (p == null || !isFinite(p)) return "n/a";
+    var v = Math.abs(p).toFixed(d == null ? 1 : d), zero = Number(v) === 0;
+    return (zero ? "" : p > 0 ? "+" : "\u2212") + v + "%";
+  }
 
   /* ---- stars (browser only) ---- */
   function storage() { try { return root.localStorage || null; } catch (e) { return null; } }
@@ -120,6 +130,17 @@
     paint();
     return b;
   }
+  /* a word that opens its one-sentence plain definition on tap (the shared glossary bubble). key = a glossary.js term. */
+  function termBtn(label, key) {
+    var g = root.GLOSSARY && root.GLOSSARY.terms && root.GLOSSARY.terms[key];
+    if (!g) return root.document.createTextNode(label);
+    var b = el("button", "ui-tip as-term", label);
+    b.type = "button";
+    b.setAttribute("data-tip", g.tip);
+    b.setAttribute("data-tech", g.tech);
+    b.setAttribute("aria-label", "What is " + g.tech + "? " + label);
+    return b;
+  }
   function badge(ticker, long) {
     var c = catOf(ticker); if (!c) return null;
     var b = el("span", "as-badge", long ? c.name : c.short);
@@ -134,7 +155,7 @@
     for (var i = 0; i < 3; i++) bars.appendChild(el("u", i <= t.level ? "on" : ""));
     b.appendChild(bars);
     b.appendChild(root.document.createTextNode((long ? "Typical week \u00B1" + t.weekPct.toFixed(0) + "% \u00B7 " : "\u00B1" + t.weekPct.toFixed(0) + "% \u00B7 ") + t.word));
-    b.title = "How far this stock usually moves in a week (its last 60 sessions). Not a prediction, and it does not say which way.";
+    b.title = "How far this stock usually moves over 5 trading days, measured on its real 5-day moves in the last 60 sessions. Calm / Active / Wild compares it with the other AI stocks here. Not a prediction, and it does not say which way.";
     return b;
   }
   /* category pill row: All stacks + 5 categories + Starred. state = {cat:"all"|id|"stars"}; onChange called after a tap */
@@ -168,7 +189,7 @@
   }
 
   var api = { CATS: CATS, STOCKS: STOCKS, TEMPER: TEMPER, STARTERS: STARTERS, cat: cat, catOf: catOf, line: line, members: members,
-    temperament: temperament, tileLevel: tileLevel, getStars: getStars, setStars: setStars, isStarred: isStarred, toggleStar: toggleStar,
+    temperament: temperament, tileLevel: tileLevel, signed: signed, termBtn: termBtn, getStars: getStars, setStars: setStars, isStarred: isStarred, toggleStar: toggleStar,
     starButton: starButton, badge: badge, temperBadge: temperBadge, catPills: catPills, passesCat: passesCat, starterNote: starterNote };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.AiStack = api;
 }(typeof window !== "undefined" ? window : globalThis));

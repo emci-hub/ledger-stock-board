@@ -211,6 +211,15 @@
     return "Later";
   }
 
+  /* one short line on the closed "Filters" row, so a phone shows the choice without four stacked rows */
+  var KIND_NAMES = { all: "All dates", earnings: "Earnings", macro: "Macro", opex: "OPEX", speaker: "Speakers", filing: "Filings", policy: "Policy" };
+  function filterSummary(onlyWatch) {
+    var r = RANGES.filter(function (x) { return x[1] === maxDays; })[0];
+    var c = cstate.cat === "all" ? "All stacks" : cstate.cat === "stars" ? "Starred" : (AS.cat(cstate.cat) || {}).name;
+    var t = $("fsum");
+    if (t) t.textContent = [r ? r[0] : "All", c, KIND_NAMES[kindFilter] || "All dates"].concat(onlyWatch ? ["My stocks"] : []).join(" \u00B7 ");
+  }
+
   function render(cal) {
     var onlyWatch = $("only-watch").checked; ctx.redraw = function () { render(cal); };
     var view = document.querySelector("input[name=view]:checked").value;
@@ -220,6 +229,7 @@
     $("watch-lbl").textContent = stars.length ? "\u2605 My " + stars.length + " starred only" : "My " + (cal.watch || []).length + " only (default list; star stocks to choose your own)";
     var box = $("cal"), warn = $("warn");
     box.textContent = ""; warn.textContent = "";
+    filterSummary(onlyWatch);
     var tickers = Object.keys(cal.by_ticker || {}).filter(function (t) { return (!onlyWatch || watch[t]) && AS.passesCat(t, cstate.cat) && (!query || t.indexOf(query) >= 0); });
     tickers.forEach(function (t) {
       (cal.by_ticker[t].clusters || []).forEach(function (c) { warn.appendChild(el("div", "cal-warn", t + ": several dates close together (" + c.labels.join("; ") + "). Expect a bigger-than-usual stretch, direction unknown.")); });
@@ -284,7 +294,7 @@
     });
   }
 
-  fetch("/api/events", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+  window.Snapshot.fetch()
     .then(function (r) { return r.status === 404 ? null : r.json(); })
     .then(function (doc) {
       var cal = doc && doc.structure && doc.structure.calendar;
@@ -297,6 +307,7 @@
       ctx.doc = doc;
       var cards = doc.today && doc.today.cards || [];
       ctx.rank = window.Hot.rank(cards, doc.charts || {}, A.todayCalgary(), A.daysBetween);
+      if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) $("filters").open = false;
       var go = function () { render(cal); };
       AS.catPills($("cats"), cstate, go);
       document.addEventListener("stars:change", go);

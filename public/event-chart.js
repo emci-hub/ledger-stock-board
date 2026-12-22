@@ -210,6 +210,20 @@
     host.appendChild(pills); host.appendChild(ro); host.appendChild(wrap);
     if (layerDefs.length) host.appendChild(chips);
     host.appendChild(insNote); host.appendChild(bandNote); host.appendChild(asof); host.appendChild(hint);
+    /* tap a term for its one-sentence plain definition (shared glossary bubble) */
+    var AS0 = window.AiStack;
+    if (AS0 && AS0.termBtn) {
+      var tl = [];
+      if (opts.vxn && opts.vxn.close && opts.vxn.close.length) tl.push(["VXN", "vxn"]);
+      if (opts.fear && opts.fear.close && opts.fear.close.length) tl.push(["VIX", "vix"]);
+      if (opts.insiders && opts.insiders.length) tl.push(["Form 4", "form4"]);
+      if (optionsMove(opts.iv) != null) { tl.push(["IV", "iv"]); tl.push(["Expected move", "expectedMove"]); }
+      if (tl.length) {
+        var tp = h("p", "ec-hint ec-terms", "Tap a word: ");
+        tl.forEach(function (x, i) { if (i) tp.appendChild(document.createTextNode(" \u00B7 ")); tp.appendChild(AS0.termBtn(x[0], x[1])); });
+        host.appendChild(tp);
+      }
+    }
 
     FRAMES.forEach(function (f) {
       var b = h("button", "ec-pill", f[0]); b.type = "button";

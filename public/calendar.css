@@ -83,3 +83,13 @@ button.cal-hc2{cursor:pointer;border-color:var(--kc);background:color-mix(in srg
 .cal-pm small{display:block;font-size:.62rem;font-weight:400;color:var(--muted-dim,#8a96b0)}
 @media (max-width:760px){#big{display:none}}
 @media (min-width:761px){.cal-heat{display:none}}
+
+/* Filters: one tidy row on a phone (closed, with a one-line summary); open on a wide screen */
+.cal-filters{margin:6px 0 10px}
+.cal-filters>summary{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;list-style:none;font-size:.9rem;color:var(--muted,#9aa7c2)}
+.cal-filters>summary::-webkit-details-marker{display:none}
+.cal-filters>summary::after{content:"\25BE";margin-left:auto;color:var(--muted-dim,#6d7a96)}
+.cal-filters[open]>summary::after{content:"\25B4"}
+.cal-fk{font-weight:700;color:var(--ink-bright,#f7fbff)}
+.cal-fsum{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cal-filters>summary:focus-visible{outline:2px solid var(--accent,#3ee0ff);outline-offset:2px;border-radius:8px}

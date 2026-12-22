@@ -11,6 +11,7 @@ import pandas as pd
 
 from . import calgary as CAL
 from . import headline_points as HP
+from . import event_timing as ET
 from . import league_blind as LB
 from . import market_weather as MW
 from . import relationships as RL
@@ -37,6 +38,23 @@ def _bars(root: Path, names: list[str]) -> dict[str, pd.DataFrame]:
 
 
 MAX_INSIDER_DAYS = 150
+
+
+def timing_block(root: Path, bars: dict, names: list[str]) -> dict:
+    """Event Timing (2024 to now): per-stock facts plus the all-names pool. Stock moves only; no options, no direction."""
+    per, evs = {}, []
+    for t in names:
+        b = bars.get(t)
+        if b is None or not len(b):
+            continue
+        p = Path(root) / "store" / "earnings" / f"{t}.parquet"
+        earn = pd.read_parquet(p, columns=["report_date", "when"]) if p.exists() else None
+        ev = ET.events(b, earn)
+        if not ev["normal"]:
+            continue
+        evs.append(ev)
+        per[t] = ET.card(ev)
+    return {"per": per, "all": ET.pooled(evs) if evs else None, "from": str(ET.FROM.date()), "n_names": len(per)}
 
 
 def day_groups(rows: list[dict], cap: int = MAX_INSIDER_DAYS) -> list[dict]:
@@ -208,5 +226,5 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     else:
         notes_h = None
     return {"bench": bench, "vix_history": vix_hist, "headlines": heads, "headlines_note": notes_h or "Each stock's own headlines from the Finnhub company-news cache (free), only ones that name the company; a headline after the 4 PM ET close lands on the next session.", "vxn_history": vxn_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
-            "weather": weather_block(bars, vix, names, cfg), "record": record_block(root, cfg), "cards": cards, "evidence": ev,
+            "timing": timing_block(root, bars, names), "weather": weather_block(bars, vix, names, cfg), "record": record_block(root, cfg), "cards": cards, "evidence": ev,
             "notes": [f"relationship rows left out: {w}" for w in rel_why] + [f"speaker events left out: {w}" for w in ev_why]}

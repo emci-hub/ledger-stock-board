@@ -91,8 +91,9 @@
 .as-weekwhen{grid-column:2;font-size:.8rem;color:var(--muted,#9aa7c2)}
 .as-weeklbl{min-width:0}
 
-/* Noise zone & size sandbox: collapsed card, no motion */
-.nz-sum{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;color:var(--ink-bright,#f7fbff)}
+/* Share Size Calculator: collapsed behind a button, no motion */
+.nz-sum{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-weight:700;color:var(--ink-bright,#f7fbff);text-align:left}
+.nz-body{margin-top:10px}
 .nz-sum:focus-visible{outline:2px solid var(--accent,#3ee0ff);outline-offset:2px;border-radius:8px}
 .nz-explain{margin:2px 0 10px;font-size:.9rem;line-height:1.4;color:var(--muted,#9aa7c2);max-width:60ch}
 .nz-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px}
@@ -104,3 +105,19 @@
 .nz-cmp{color:var(--muted,#9aa7c2)}
 .nz-foot{margin:8px 0 0;font-size:.8rem;color:var(--muted-dim,#6d7a96)}
 .nz-pills{flex-wrap:wrap;overflow:visible;margin:0}
+
+/* Event Timing card (stock moves only) */
+.et-sub{margin:0 0 8px;font-size:.85rem;color:var(--muted,#9aa7c2)}
+.et-h{margin:14px 0 4px;font-size:.92rem;font-weight:700;color:var(--ink-bright,#f7fbff)}
+.et-note{margin:2px 0;font-size:.85rem;line-height:1.4;color:var(--muted,#9aa7c2)}
+.et-row{display:grid;grid-template-columns:44px 1fr 52px;gap:8px;align-items:center;margin:5px 0;font-size:.85rem}
+.et-bar{position:relative;height:10px;border-radius:5px;background:#0b1020;overflow:hidden}
+.et-bar i{position:absolute;left:0;top:0;bottom:0;background:#6aa7ff;border-radius:5px}
+.et-bar b{position:absolute;top:0;bottom:0;width:2px;background:#ffc15a}
+.et-big{font-size:1.5rem;font-weight:800;color:var(--ink-bright,#f7fbff)}
+.et-small{color:#ffc15a;font-size:.75rem;font-weight:700;margin-left:4px}
+.et-q{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.et-q div{background:#0b1020;border-radius:8px;padding:6px 2px;text-align:center;font-weight:700;font-size:.9rem}
+.et-q small{display:block;font-weight:400;color:var(--muted-dim,#6d7a96);font-size:.7rem}
+.et-q .up{color:#41d98b}.et-q .dn{color:#ff6b7a}
+.et-tie{border-left:3px solid #6aa7ff;background:#0d152b;border-radius:6px;padding:8px 10px;margin-top:12px;font-size:.88rem;line-height:1.4}

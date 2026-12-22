@@ -26,6 +26,10 @@
   var wide = window.matchMedia ? window.matchMedia("(min-width: 1100px)") : { matches: false };
   var state = { filter: "all", query: "", selected: null, cat: "all" };
   var AS = window.AiStack;
+  var WM = null;   // WhyMoved, built once the helpers are loaded
+  function wm() {
+    return WM || (WM = window.WhyMoved.create({ AS: AS, Hot: window.Hot, kindOf: window.Anchors.kindOf, daysBetween: window.Anchors.daysBetween }));
+  }
 
   var FILTERS = [
     ["all", "All"],
@@ -180,11 +184,11 @@
     var n = ch.close.length, a = ch.close[n - 2], b = ch.close[n - 1];
     if (a == null || b == null) return null;
     var mv = (b / a - 1) * 100, row = el("p", "tdy-daymove");
-    row.appendChild(el("b", mv >= 0 ? "up" : "dn", (mv >= 0 ? "▲ " : "▼ ") + Math.abs(mv).toFixed(1) + "%"));
+    row.appendChild(el("b", mv >= 0 ? "up" : "dn", AS.signed(mv)));
     var sm = T && T.bench && T.bench.smh;
     if (sm && sm.close && sm.close.length > 1 && sm.dates[sm.dates.length - 1] === ch.dates[n - 1]) {
       var m2 = (sm.close[sm.close.length - 1] / sm.close[sm.close.length - 2] - 1) * 100;
-      row.appendChild(document.createTextNode(" last session · chips (SMH) " + (m2 >= 0 ? "▲ " : "▼ ") + Math.abs(m2).toFixed(1) + "%"));
+      row.appendChild(document.createTextNode(" last session · chips (SMH) " + AS.signed(m2)));
     } else row.appendChild(document.createTextNode(" last session"));
     return row;
   }
@@ -210,7 +214,9 @@
     if (bd) chips.appendChild(bd);
     if (tb) chips.appendChild(tb);
     if (chips.firstChild) d.appendChild(chips);
-    var b = c.big_move;
+    var about = AS.line(c.ticker);
+    if (about) d.appendChild(el("p", "tdy-about", about));
+    var b = c.big_move, whyLine = null;
     if (b && b.p_big != null) {
       var ri = window.Anchors.ratioInfo(b);
       var big = el("div", "tdy-bigrow");
@@ -226,11 +232,21 @@
       var om = window.EventChart ? window.EventChart.optionsMove(c.iv) : null;
       if (rg) {
         var L = el("p", "tdy-range");
-        L.textContent = "5-day range to " + window.Anchors.short(rg.to) + ": \u00B1" + rg.pct.toFixed(1) + "% ($" + rg.lo.toFixed(rg.lo >= 100 ? 0 : 2) + "\u2013$" + rg.hi.toFixed(rg.hi >= 100 ? 0 : 2) + ") \u00B7 " + (rg.calibrated ? "68% band" : "rough band, not yet checked on past data") + " \u00B7 from last close " + window.Anchors.short(rg.lastDate) + (om != null ? " \u00B7 options \u00B1" + om.toFixed(1) + "% (" + window.Anchors.short(c.iv.asof) + ")" : " \u00B7 options not available yet");
+        L.appendChild(document.createTextNode("5-day range to " + window.Anchors.short(rg.to) + ": \u00B1" + rg.pct.toFixed(1) + "% ($" + rg.lo.toFixed(rg.lo >= 100 ? 0 : 2) + "\u2013$" + rg.hi.toFixed(rg.hi >= 100 ? 0 : 2) + ") \u00B7 "));
+        if (rg.calibrated) L.appendChild(AS.termBtn("68% band", "band68")); else L.appendChild(document.createTextNode("rough band, not yet checked on past data"));
+        L.appendChild(document.createTextNode(" \u00B7 from last close " + window.Anchors.short(rg.lastDate) + " \u00B7 "));
+        if (om != null) { L.appendChild(AS.termBtn("options \u00B1" + om.toFixed(1) + "%", "expectedMove")); L.appendChild(document.createTextNode(" (" + window.Anchors.short(c.iv.asof) + ")")); }
+        else L.appendChild(document.createTextNode("options not available yet"));
         d.appendChild(L);
       }
       var dm = dayVsBench(c, ch);
       if (dm) d.appendChild(dm);
+      var y = wm().why(c, ch, { headlines: DOC && DOC.today && DOC.today.headlines, charts: DOC && DOC.charts });
+      whyLine = y;
+      var yl = el("p", "tdy-why tdy-why-" + y.kind);
+      if (y.kind === "news" || y.kind === "event") yl.appendChild(el("span", "tdy-newsk", (y.kind === "news" ? "Same-week news \u00B7 " : "Dated event \u00B7 ") + window.Anchors.short(y.date)));
+      yl.appendChild(document.createTextNode((y.kind === "news" || y.kind === "event" ? " " : "") + y.text));
+      d.appendChild(yl);
       var sp = ch && ch.close ? window.Anchors.sparkline(ch.close.slice(-30), 200, 34) : null;
       if (sp) d.appendChild(sp);
     } else {
@@ -249,7 +265,7 @@
     }
     d.appendChild(badge);
     var on = ownNews(c);
-    if (on) { var ol = el("p", "tdy-news"); ol.appendChild(el("span", "tdy-newsk", "News \u00B7 " + window.Anchors.short(on.date))); ol.appendChild(document.createTextNode(" " + on.title + (on.source ? " (" + on.source + ")" : ""))); d.appendChild(ol); }
+    if (on && !(whyLine && whyLine.kind === "news")) { var ol = el("p", "tdy-news"); ol.appendChild(el("span", "tdy-newsk", "News \u00B7 " + window.Anchors.short(on.date))); ol.appendChild(document.createTextNode(" " + on.title + (on.source ? " (" + on.source + ")" : ""))); d.appendChild(ol); }
     var nw = newsOf(c);
     if (nw) {
       var lk = /^([A-Z.\-]{1,6}) headline: /.exec(String(nw.label)) || (nw.kind === "linked" ? /linked via ([A-Z.\-]{1,6})/.exec(String(nw.source || "")) : null);
@@ -258,6 +274,17 @@
       else { nl.appendChild(el("span", "tdy-newsk", "News")); nl.appendChild(document.createTextNode(" " + nw.label)); }
       d.appendChild(nl);
     }
+    var en = wm().earningsNote(c, window.Anchors.todayCalgary());
+    if (en) {
+      var eg = el("p", "tdy-guard tdy-guard-earn");
+      eg.appendChild(el("b", null, en.head + " "));
+      eg.appendChild(document.createTextNode("Option prices usually fall after earnings, even when the stock moves as expected ("));
+      eg.appendChild(AS.termBtn("IV crush", "ivCrush"));
+      eg.appendChild(document.createTextNode(")."));
+      d.appendChild(eg);
+    }
+    var wn = wm().wildNote(DOC && DOC.charts && DOC.charts[c.ticker]);
+    if (wn) d.appendChild(el("p", "tdy-guard tdy-guard-wild", wn.text));
     var flags = el("p", "tdy-flags");
     flags.appendChild(el("span", "an-pill dir", "Direction " + dirShort(c)));
     if (c.thin) flags.appendChild(el("span", "tdy-tag warn", "Too few past cases for a guess"));
@@ -468,7 +495,7 @@
         var tl = el("a", "as-tile " + (dm ? (dm.pct >= 0 ? "up" : "dn") + " l" + l : "none") + (AS.isStarred(t) ? " starred" : ""));
         tl.href = "/stock/" + encodeURIComponent(t);
         tl.appendChild(el("b", null, t));
-        tl.appendChild(el("span", null, dm ? (dm.pct >= 0 ? "\u25B2 " : "\u25BC ") + Math.abs(dm.pct).toFixed(1) + "%" : "n/a"));
+        tl.appendChild(el("span", null, dm ? AS.signed(dm.pct) : "n/a"));
         tl.setAttribute("aria-label", t + ", " + (dm ? (dm.pct >= 0 ? "up " : "down ") + Math.abs(dm.pct).toFixed(1) + " percent" + (dm.x != null ? ", " + dm.x.toFixed(1) + " times its usual day" : "") : "no move available"));
         tiles.appendChild(tl);
       });
@@ -476,10 +503,19 @@
     });
     box.appendChild(wrap);
   }
-  function signedPct(x) { return (x >= 0 ? "+" : "") + x.toFixed(1) + "%"; }
+  function signedPct(x) { return AS.signed(x); }
+
+  /* one line at the very top: how many of the 39 are up and which AI-stack groups led or lagged (facts from the stored closes) */
+  function packLine() {
+    var box = $("pack");
+    if (!box) return;
+    var p = wm().pack(T.cards, DOC && DOC.charts, window.Anchors.short);
+    box.hidden = !p;
+    box.textContent = p ? p.text : "";
+  }
 
   function load() {
-    fetch("/api/events", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+    window.Snapshot.fetch()
       .then(function (r) { if (!r.ok) throw new Error("status " + r.status); return r.json(); })
       .then(function (doc) {
         DOC = doc;
@@ -498,6 +534,7 @@
         pills();
         AS.catPills($("cats"), state, render);
         $("cats").hidden = false;
+        packLine();
         heatmap();
         howto(null);
         $("howto-open").addEventListener("click", function () { howto($("howto").hidden); });

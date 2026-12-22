@@ -39,6 +39,18 @@
     return a;
   }
 
+  /* Add to Home Screen: name, icon and full-screen look. Facts only, no data. The manifest is fetched with the login cookie. */
+  (function () {
+    function add(tag, attrs) { var n = document.createElement(tag); Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); }); document.head.appendChild(n); }
+    if (!document.querySelector('link[rel="manifest"]')) add("link", { rel: "manifest", href: "/manifest.webmanifest", crossorigin: "use-credentials" });
+    add("link", { rel: "apple-touch-icon", href: "/icons/icon-180.png" });
+    add("meta", { name: "apple-mobile-web-app-capable", content: "yes" });
+    add("meta", { name: "mobile-web-app-capable", content: "yes" });
+    add("meta", { name: "apple-mobile-web-app-title", content: "Ledger" });
+    add("meta", { name: "apple-mobile-web-app-status-bar-style", content: "black" });
+    add("meta", { name: "theme-color", content: "#07090f" });
+  }());
+
   var tickers = [];
   try { tickers = JSON.parse(window.localStorage.getItem("ledger:tickers") || "[]"); } catch (e) { tickers = []; }
 

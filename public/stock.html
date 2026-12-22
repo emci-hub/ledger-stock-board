@@ -19,14 +19,17 @@
 <script src="/hot.js" defer></script>
 <script src="/snapshot.js" defer></script>
 <script src="/ai-stack.js" defer></script>
+<script src="/who.js" defer></script>
 <script src="/changes.js" defer></script>
 <script src="/event-chart.js" defer></script>
+<script src="/noise-zone.js" defer></script>
 <script src="/stock-chart.js" defer></script>
 <script src="/stock-page.js" defer></script>
 <script src="/stock.js" defer></script>
 </head>
 <body class="shell-page">
 <main class="shell-main ui-page">
+  <div id="who"></div>
   <p class="state-msg" id="state-msg" role="status">Loading…</p>
 
   <!-- /stock with no ticker: pick one -->
@@ -63,6 +66,7 @@
       <div id="chart-detail" class="an-detail" aria-live="polite"></div>
       <details class="sk-fold" id="pastfold"><summary>Past dates</summary><div id="strip" class="an-strip" role="group" aria-label="Past key dates"></div></details>
     </div>
+    <div class="an-panel" id="noisezone" hidden></div>
     <div class="an-panel" id="earnstrip" hidden></div>
     <div class="an-panel" id="conecheck" hidden></div>
     <div class="sk-cols">

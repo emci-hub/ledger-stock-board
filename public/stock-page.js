@@ -498,6 +498,10 @@
     buildStrip(list, ch);
     nextUp(list, ch);
     rangeBar(ch, c);
+    if (window.NoiseZone && window.EventChart && ch && ch.close) {
+      var enx = list.filter(function (x) { return x.kind === "earnings" && x.upcoming; }).map(function (x) { return x.date; }).sort()[0] || null;
+      window.NoiseZone.mount($("noisezone"), ch, window.EventChart.rangeFor(ch, enx));
+    }
     earnStrip(list, ch);
     coneCard(chartBox.__cone, b);
     $("legend-btn").addEventListener("click", function () { var lg = $("legend"); lg.hidden = !lg.hidden; $("legend-btn").setAttribute("aria-expanded", String(!lg.hidden)); });

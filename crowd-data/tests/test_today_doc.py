@@ -1,3 +1,4 @@
+import pytest
 import json
 
 import numpy as np
@@ -159,3 +160,26 @@ def test_form4_staff_plan_buys_and_tax_sales_are_not_labelled_as_choices():
     assert I.parse_form4(_f4("S", "Shares sold to satisfy tax withholding obligations on vested RSUs"))[0]["kind"] == "tax_sale"
     assert I.parse_form4(_f4("S", "Sale effected pursuant to a Rule 10b5-1 trading plan"))[0]["kind"] == "plan_sale"
     assert I.parse_form4(_f4("S", "Open market sale."))[0]["kind"] == "sale"
+
+
+def test_card_carries_true_iv_rank_wide_gap_and_event_moves_from_stored_chains(tmp_path):
+    root = world(tmp_path)
+    days = pd.bdate_range(end="2026-12-18", periods=90)
+    rows = []
+    for i, d in enumerate(days):
+        iv = 0.30 + 0.10 * (i == 5) - 0.10 * (i == 6) + (0.05 if i == len(days) - 1 else 0)    # one high, one low, today a little above the middle
+        for ty in ("C", "P"):
+            rows.append({"date": d, "ticker": "NVDA", "expiry": d + pd.Timedelta(days=30), "strike": 100.0, "type": ty, "bid": 2.0, "ask": 3.0 if i == len(days) - 1 else 2.1,
+                         "iv": iv, "underlying_close": 100.0, "dte": 30, "mid": 2.5, "volume": 1.0, "open_interest": 1.0, "delta": 0.5, "source": "yahoo_chain"})
+    out = root / "store" / "options" / "yahoo_chain" / "NVDA"
+    out.mkdir(parents=True)
+    pd.DataFrame(rows).to_parquet(out / "2026.parquet", index=False)
+    doc = TD.build(root, CFG, pd.Timestamp("2026-12-18 18:00", tz="UTC"))
+    g = [c for c in doc["cards"] if c["ticker"] == "NVDA"][0]["options_gauges"]
+    r = g["iv_rank"]
+    assert r["available"] and r["n_days"] == 90 and r["low"] == 0.2 and r["high"] == 0.4 and r["rank"] == 75.0 and r["words"] == "Expensive"
+    assert r["percentile"] > 95 and r["rank"] != r["percentile"]
+    assert g["spread"]["wide"] is True and g["spread"]["spread_pct"] == pytest.approx(40.0, abs=0.1) and g["spread"]["warning"].startswith("Wide buy/sell gap")
+    assert g["moves"]["implied_1d_pct"] is not None and "cpi" in g["moves"] and "fomc" in g["moves"]
+    amd = [c for c in doc["cards"] if c["ticker"] == "AMD"][0]["options_gauges"]
+    assert amd["iv_rank"]["available"] is False and amd["spread"] == {"available": False}      # no chains stored: no number, no guess

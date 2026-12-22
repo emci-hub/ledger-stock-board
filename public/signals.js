@@ -32,6 +32,8 @@
     ? `<span class="ui-pill is-lg" title="Big move likely. Up or down is 50/50: no direction lean has been earned yet.">◆ Big move likely · 50/50</span>`
     : `<span class="ui-pill is-lg" title="No bet today">${esc(c)}</span>`;
   const callWords = (c) => ((c === "CALL" || c === "PUT") ? "Big move likely, up or down 50/50" : "");
+  /* emci 2026-12-22: any options structure we show carries its plain TFSA label (a bought call or put is the only structure here). */
+  const tfsaWords = (c) => ((c === "CALL" || c === "PUT") ? " · TFSA OK: long call/put" : "");
   /* One row per (ticker, day, specialist, strategy, origin): duplicates from repeated syncs are shown once. */
   const dedupeTickets = (rows) => {
     const seen = new Set();
@@ -170,7 +172,7 @@
           </div>
         </div>
       </div>
-      <div class="ui-meta"><b>${callWords(t.call)}</b> · ${stratName(t.strategy)} ${claudeTag(t.strategy)} · signal ${esc(t.signal_date)}</div>
+      <div class="ui-meta"><b>${callWords(t.call)}</b>${tfsaWords(t.call)} · ${stratName(t.strategy)} ${claudeTag(t.strategy)} · signal ${esc(t.signal_date)}</div>
       ${GL.setups[t.strategy] && !t.view ? `<div class="ui-meta">Why: ${esc(GL.setups[t.strategy])}</div>` : ""}
       ${chartBlock(t)}
       ${t.view ? `<hr class="ui-divider">` : ""}

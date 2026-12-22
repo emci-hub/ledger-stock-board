@@ -121,3 +121,7 @@
 .et-q small{display:block;font-weight:400;color:var(--muted-dim,#6d7a96);font-size:.7rem}
 .et-q .up{color:#41d98b}.et-q .dn{color:#ff6b7a}
 .et-tie{border-left:3px solid #6aa7ff;background:#0d152b;border-radius:6px;padding:8px 10px;margin-top:12px;font-size:.88rem;line-height:1.4}
+
+.og-cheap{color:var(--good,#6ee7a8)}.og-middle{color:var(--ink-bright,#f7fbff)}.og-expensive{color:var(--warn,#ffb454)}
+.og-warn{color:var(--warn,#ffb454);font-weight:600}
+.og-list{margin:4px 0 6px;padding-left:18px;font-size:.85rem;line-height:1.5;color:var(--muted,#9aa7c2)}

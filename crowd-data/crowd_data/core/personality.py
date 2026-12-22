@@ -13,13 +13,29 @@ def _atm_iv(chain: pd.DataFrame, und: float) -> float | None:
     return float(c.loc[(c["strike"] - und).abs().idxmin(), "iv"])
 
 
+def iv_rank_pct(past: pd.Series, today: float) -> float | None:
+    """True IV Rank: where today's IV sits between the past year's low and high, 0-100. (IV - low) / (high - low).
+    None when there is no range to measure against."""
+    if past is None or len(past) < 2:
+        return None
+    lo, hi = float(min(past.min(), today)), float(max(past.max(), today))
+    return round((today - lo) / (hi - lo) * 100, 1) if hi > lo else None
+
+
+def iv_percentile_pct(past: pd.Series, today: float) -> float | None:
+    """IV Percentile: share (%) of the past days whose IV was lower than today's. A different number from IV Rank. `past` holds the days before today."""
+    if past is None or len(past) < 1:
+        return None
+    return round(float((past < today).mean() * 100), 1)
+
+
 def personality(stock: pd.DataFrame, options: pd.DataFrame, as_of, cfg: dict) -> dict:
     p = cfg["signals"]["personality"]
     as_of = pd.Timestamp(as_of)
     s = stock.assign(date=pd.to_datetime(stock["date"])).sort_values("date")
     s = s[s["date"] <= as_of]
     out = {"label": None, "daily_range_pct": None, "realized_move_pct": None, "implied_move_pct": None,
-           "move_gap_pct": None, "iv": None, "iv_rank_pct": None}
+           "move_gap_pct": None, "iv": None, "iv_rank_pct": None, "iv_percentile_pct": None}
     if len(s) < p["range_days"] + 1:
         return out
     w = s.tail(p["range_days"] + 1)
@@ -42,6 +58,8 @@ def personality(stock: pd.DataFrame, options: pd.DataFrame, as_of, cfg: dict) ->
             out["iv"] = round(today, 4)
             out["implied_move_pct"] = round(today / np.sqrt(252) * 100, 2)
             out["move_gap_pct"] = round(out["realized_move_pct"] - out["implied_move_pct"], 2)
-            past = pd.Series(ivs)
-            out["iv_rank_pct"] = round(float((past <= today).mean() * 100), 1) if len(past) > 1 else None
+            past = pd.Series(ivs).sort_index()
+            before = past[past.index < as_of]
+            out["iv_rank_pct"] = iv_rank_pct(past, today)            # true IV Rank, (IV - low) / (high - low)
+            out["iv_percentile_pct"] = iv_percentile_pct(before, today) if len(past) > 1 else None
     return out

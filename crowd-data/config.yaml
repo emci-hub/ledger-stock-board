@@ -1798,6 +1798,22 @@ league:                            # step 1 of linking the engines (emci 2026-12
       top_sources: 40
 
 
+options_gauges:                    # $0 descriptive gauges on /stock (PR: IV Rank fix). Words only, no buy/sell advice, Direction stays 50/50.
+  window_days: 252                 # IV Rank / Percentile look back this many sessions of stored chains
+  min_days: 60                     # fewer stored IV days than this = "not enough history yet", never a number
+  cheap_below: 30                  # IV Rank under this = Cheap; 30 to expensive_above = Middle; over expensive_above = Expensive
+  expensive_above: 50
+  wide_spread_pct: 10              # a buy/sell gap (ask - bid, as % of mid) wider than this gets the plain warning (same as the amber line in trader_ticket.spread_badges)
+  event_from: "2024-01-01"         # past earnings / CPI / FOMC moves counted from here (stored prices are complete from 2024)
+  macro_split:                     # paper-only CPI vs FOMC measurement (never pooled), see crowd_data/macro_split.py
+    cheap_ivr_below: 30
+    min_n: 30                      # below this the row says SMALL SAMPLE and carries no rating above THIN
+    exit_after_sessions: {CPI: 0, FOMC: 1}   # the daily Yahoo chain is read mid-morning ET: CPI (8:30 ET) is already out on its day, the FOMC decision (2:00 ET) is not, so FOMC exits on the next session's reading
+    target_dte: 30                 # the call bought is the one nearest this many days to expiry, strike nearest the stock price
+    min_dte: 14
+    out_file: paper/macro_split_obs.parquet
+    report_file: reports/macro_split.json
+
 today:                             # Phase 3 Today board (display only): what the page shows and the evidence behind each claim
   record_min_n: 30                 # fewer graded guesses than this and the record says "too few"
   speaker_days_back: 3             # a speaker card shows on days with a sourced event this many calendar days back ...

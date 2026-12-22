@@ -51,6 +51,18 @@ try {
 
     # Library tickers fetch only their newest days (1 credit each); FMP takes over if Twelve Data's slice runs out.
     Step "stock prices" @($Python, "crowd-data\fetch.py", "stocks")
+    # The provider can post the day's close late (Dec 21: no 12-21 close at 6 PM for any ticker). Check, and if names are missing wait 10 minutes and fetch again, up to 3 times.
+    # Never fails the run: after the last try it logs what is still missing and carries on (the 7:15 AM read fetches again).
+    for ($try = 1; $try -le 3; $try++) {
+        $ErrorActionPreference = "Continue"
+        $msg = (& $Python "crowd-data\check_close.py" 2>&1 | ForEach-Object { "$_" }) -join " "
+        $ok = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = "Stop"
+        "== $(Get-Date -Format HH:mm:ss) close check $try/3: $msg" | Tee-Object -FilePath $log -Append
+        if ($ok -or $try -eq 3) { break }
+        Start-Sleep -Seconds 600
+        Step "stock prices (retry $try)" @($Python, "crowd-data\fetch.py", "stocks")
+    }
     if ($OptionsCloneDir) {
         # A full clone pulls only the new days (fast). A --depth 1 clone can't pull ("Ghost commit"), so if
         # the pull fails the clone is rebuilt shallow beside the old one and swapped in (~10 GB, ~30 min).

@@ -1,4 +1,4 @@
-/* Noise zone & size sandbox (Stock page). Pure arithmetic on numbers already on the page: last close and the 5-day 68% swing band.
+/* Share Size Calculator (Stock page; the noise-zone idea). Pure arithmetic on numbers already on the page: last close and the 5-day 68% swing band.
    It teaches one idea: when swings get wider, normal noise reaches a tight level, so you either give it more room or use fewer shares for the same dollar risk.
    Not a recommendation and not an order; it never names a level to act on. Works in the browser (window.NoiseZone) and in Node (require). Everything is set with textContent. */
 (function (root) {
@@ -66,8 +66,12 @@
     if (!band || !(band.pct > 0) || !(band.last > 0)) { box.hidden = true; return; }
     box.hidden = false;
     var ratio = swingRatio(ch && ch.close), S = { risk: 100, buffer: 1 };
-    var det = el("details", "nz");
-    det.appendChild(el("summary", "nz-sum", "Noise zone & size sandbox"));
+    var wrap = el("div", "nz"), det = el("div", "nz-body");
+    det.hidden = true;                                   // collapsed by default so it is not mistaken for timing
+    var tog = el("button", "tdy-btn nz-sum", "Share Size Calculator \u25BE"); tog.type = "button";
+    tog.setAttribute("aria-expanded", "false");
+    tog.addEventListener("click", function () { det.hidden = !det.hidden; tog.setAttribute("aria-expanded", String(!det.hidden)); tog.textContent = "Share Size Calculator " + (det.hidden ? "\u25BE" : "\u25B4"); });
+    wrap.appendChild(tog); wrap.appendChild(det);
     det.appendChild(el("p", "nz-explain", "When a stock\u2019s swings get wider, a tight stop gets hit by normal noise \u2014 so you either give it more room, or use smaller size to keep the same dollar risk."));
 
     var rl = el("div", "nz-row"); rl.appendChild(el("span", "nz-lbl", "Max dollar risk"));
@@ -81,7 +85,7 @@
     var o1 = el("p", "nz-line"), o2 = el("p", "nz-line nz-big"), o3 = el("p", "nz-line nz-cmp");
     out.appendChild(o1); out.appendChild(o2); out.appendChild(o3); det.appendChild(out);
     det.appendChild(el("p", "nz-foot", "Math sandbox for learning, not trade advice or an order. Stops do not protect against overnight gaps (like earnings)."));
-    box.appendChild(det);
+    box.appendChild(wrap);
 
     function paint() {
       pills.textContent = "";

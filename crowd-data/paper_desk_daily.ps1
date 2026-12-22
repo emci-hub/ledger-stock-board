@@ -34,6 +34,9 @@ try {
     $log = Join-Path $logDir "paperdesk_$day.log"
     Step "option chain snapshot (Yahoo, free, 2 s between stocks)" @($Python, "crowd-data\snapshot_chain.py")
     Step "paper desk: settle, trade, govern" @($Python, "crowd-data\paper_desk_day.py")
+    # Paper-only CPI vs FOMC split (measurement, never on the site); a failure here must not fail the run.
+    try { Step "macro split: CPI and FOMC kept apart" @($Python, "crowd-data\macro_split_run.py") }
+    catch { "   macro split skipped: $($_.Exception.Message)" | Tee-Object -FilePath $log -Append }
     if ($Push) {
         # A push that fails (for example the site is not updated yet) must not fail the run: the ledger already has the day.
         try { Step "push card + scoreboard to /signals" @($Python, "crowd-data\push_paper_desk.py") }

@@ -500,6 +500,7 @@
     rangeBar(ch, c);
     var tm = doc.today && doc.today.timing;
     if (window.EventTiming) window.EventTiming.mount($("evtiming"), tm && tm.per && tm.per[t], tm && tm.all, tm);
+    if (window.IvCoupon) window.IvCoupon.mountContractRef($("contractref"), c && c.options_gauges);
     if (window.OptionsGauges) window.OptionsGauges.mount($("optgauges"), c && c.options_gauges);
     if (window.NoiseZone && window.EventChart && ch && ch.close) {
       var enx = list.filter(function (x) { return x.kind === "earnings" && x.upcoming; }).map(function (x) { return x.date; }).sort()[0] || null;

@@ -6,12 +6,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import json
+
 import numpy as np
 import pandas as pd
 
 from . import calgary as CAL
 from . import headline_points as HP
 from . import event_timing as ET
+from . import iv30 as IVM
 from . import options_gauges as OG
 from . import league_blind as LB
 from . import market_weather as MW
@@ -161,13 +164,30 @@ def record_block(root: Path, cfg: dict) -> dict:
             "note": "Share of graded days that were big, for the guesses in the top fifth vs the rest. Before-bell, non-stale guesses only."}
 
 
+def forward_earnings(root: Path, cfg: dict, names: set, today: pd.Timestamp) -> dict:
+    """Stored Finnhub forward earnings dates (store/calendar/finnhub_earnings.parquet, days_ahead window) as card events, per ticker.
+    The morning structure file only carries the next two days, so without this no card sees an anchor weeks out. Source and fetch date stay on each row; nothing is guessed."""
+    from . import league_calendar as LC
+    try:
+        up = LC.upcoming(root, cfg, set(names), today, days=int(LC.settings(cfg)["days_ahead"]))
+    except Exception:
+        return {}
+    out: dict = {}
+    for r in up.itertuples():
+        if str(r.source) != "finnhub":
+            continue                                   # manual rows already come through the structure file
+        d = str(pd.Timestamp(r.date).date())
+        out.setdefault(r.ticker, []).append({"lands": d, "label": f"earnings ({r.timing})", "source": "finnhub earnings calendar, as stored", "kind": "binary", "merged": 1, "precision": "day"})
+    return out
+
+
 def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     S = settings(cfg)
     now = pd.Timestamp.now(tz="UTC") if now is None else now
     frozen = LB.frozen_universe(cfg)
     names = list(frozen["ticker"])
     W = cfg["league"]["phase2"]["weather"]
-    bars = _bars(root, names + [W["spy"], W["qqq"], W["smh"]])
+    bars = _bars(root, sorted(set(names + [W["spy"], W["qqq"], W["smh"]] + list(cfg["iv30"]["extra_names"]))))
     vix = MW.load_vix(Path(root))
     guesses = _guesses(root, cfg)
     A = cfg["league"]["anchor"]
@@ -189,6 +209,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         import json
         structure = ((json.loads(sp.read_text()).get("timeline") or {}).get("by_ticker")) or {}
     macro = OG.macro_dates(cal / "macro_us.csv")
+    fwd_earn = forward_earnings(root, cfg, set(names), today)
     cards = []
     for r in frozen.itertuples():
         t = r.ticker
@@ -205,9 +226,10 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
             big = {"p_big": _f(g.get("p_boost"), 3), "base_rate": _f(g.get("p_base_rate"), 3), "feature_date": str(pd.Timestamp(g["feature_date"]).date()), "made_at": CAL.show(g["made_at"]),
                    "stale": bool(pd.Timestamp(g["feature_date"]) < last_closed_now), "before_bell": bool(g.get("before_bell", False)),
                    "thr": _f(g.get("thr"), 4)}   # the guess's own "big move" line: the 5-session abnormal move in TIMES A NORMAL DAY (e.g. 3.75), not a fraction; None on older guess files
-        allev = [{"lands": e.get("lands"), "label": e.get("label"), "source": e.get("source"), "kind": e.get("kind"), "merged": e.get("merged", 1)} for e in (structure.get(t, {}).get("events") or [])]
+        allev = [{"lands": e.get("lands"), "label": e.get("label"), "source": e.get("source"), "kind": e.get("kind"), "merged": e.get("merged", 1), "precision": e.get("precision", "day")} for e in (structure.get(t, {}).get("events") or [])]
         # emci 2026-12-19: a pillar's headline linked onto this name (kind "linked") is news, never this name's own dated event, so it can't show up as "Next:".
-        evs = [e for e in allev if e["kind"] != "linked"][:int(S["max_events"])]
+        have = {e["lands"] for e in allev if "earn" in str(e["label"]).lower() and e["kind"] != "linked"}
+        evs = [e for e in allev if e["kind"] != "linked"][:int(S["max_events"])] + [e for e in fwd_earn.get(t, []) if e["lands"] not in have]   # forward earnings ride after the cap
         news = [e for e in allev if e["kind"] == "linked"][:int(S["max_events"])]
         spk = []
         for e in near[(near["ticker"].str.upper() == t.upper()) | (near["ticker"].str.lower() == "macro")].itertuples():
@@ -219,7 +241,8 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         ivb = iv_block(root, t)
         ep = Path(root) / "store" / "earnings" / f"{t}.parquet"
         try:
-            gauges = OG.build(root, cfg, t, today, b, pd.read_parquet(ep, columns=["report_date", "when"]) if ep.exists() else None, macro, ivb)
+            nxt_anchor = OG.next_anchor(evs, today)                    # next dated earnings, from the card's own events
+            gauges = OG.build(root, cfg, t, today, b, pd.read_parquet(ep, columns=["report_date", "when"]) if ep.exists() else None, macro, ivb, nxt_anchor)
         except Exception as e:                                    # one bad file must not stop the whole board; the card says why it has no gauges
             gauges = {"error": f"{type(e).__name__}: {e}"}
         cards.append({"ticker": t, "layer": r.layer, "thin": r.status == "thin", "price": px, "big_move": big, "direction": "50/50, no lean (no test has earned one)", "iv": ivb, "options_gauges": gauges, "events": evs, "news": news, "speakers": spk, "links": links})
@@ -238,6 +261,12 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         heads, notes_h = {}, f"headlines not built: {type(e).__name__}: {str(e)[:120]}"
     else:
         notes_h = None
-    return {"bench": bench, "vix_history": vix_hist, "headlines": heads, "headlines_note": notes_h or "Each stock's own headlines from the Finnhub company-news cache (free), only ones that name the company; a headline after the 4 PM ET close lands on the next session.", "vxn_history": vxn_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
+    etf_iv = {}
+    for x in cfg["iv30"]["extra_names"]:
+        xb = bars.get(x)
+        etf_iv[x] = IVM.gauge_for(OG.iv_frame(root, x, cfg, today), None if xb is None or xb.empty else xb.set_index("date")["close" if "close" in xb else "adj_close"], cfg["iv30"])
+    hp = Path(root) / "reports" / cfg["iv30"]["close_pull"]["health_file"]
+    iv_health = json.loads(hp.read_text(encoding="utf-8")) if hp.exists() else None            # the daily 3:35 PM ET pull's own check: which of the 42 names are missing
+    return {"iv_etfs": etf_iv, "iv_health": iv_health, "bench": bench, "vix_history": vix_hist, "headlines": heads, "headlines_note": notes_h or "Each stock's own headlines from the Finnhub company-news cache (free), only ones that name the company; a headline after the 4 PM ET close lands on the next session.", "vxn_history": vxn_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
             "timing": timing_block(root, bars, names), "weather": weather_block(bars, vix, names, cfg), "record": record_block(root, cfg), "cards": cards, "evidence": ev,
             "notes": [f"relationship rows left out: {w}" for w in rel_why] + [f"speaker events left out: {w}" for w in ev_why]}

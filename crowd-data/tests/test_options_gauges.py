@@ -51,16 +51,19 @@ def test_personality_reports_true_rank_and_separate_percentile():
 
 
 def test_gauge_words_and_band_edges():
-    s = pd.Series(np.r_[np.linspace(0.2, 0.6, 99), 0.2 + 0.4 * 0.29], index=pd.bdate_range(end="2026-12-18", periods=100))
-    g = OG.iv_gauge(s, S)
-    assert g["words"] == "Cheap" and g["rank"] < 30 and g["n_days"] == 100 and g["label"] == "Options price vs past year"
-    assert OG.rank_words(30.0, S) == "Middle" and OG.rank_words(50.0, S) == "Middle" and OG.rank_words(50.1, S) == "Expensive" and OG.rank_words(29.9, S) == "Cheap"
-    assert OG.rank_words(None, S) is None
+    from crowd_data import iv30 as IV
+    I = CFG["iv30"]
+    s = pd.Series(np.r_[np.linspace(0.2, 0.6, 129), 0.2 + 0.4 * 0.29], index=pd.bdate_range(end="2026-12-18", periods=130))
+    g = IV.rank_gauge(s, I)
+    assert g["words"] == "Cheap" and g["rank"] < 30 and g["n_days"] == 130 and g["label"] == "6m IV Rank" and g["flag"] == "full"
+    assert IV.rank_words(30.0, I) == "Fair" and IV.rank_words(50.0, I) == "Fair" and IV.rank_words(50.1, I) == "Expensive" and IV.rank_words(29.9, I) == "Cheap"
+    assert IV.rank_words(None, I) is None
 
 
 def test_too_little_history_gives_no_number():
-    g = OG.iv_gauge(pd.Series([0.3, 0.4, 0.5], index=pd.bdate_range("2026-12-14", periods=3)), S)
-    assert g["available"] is False and "rank" not in g and "Only 3 days" in g["note"]
+    from crowd_data import iv30 as IV
+    g = IV.rank_gauge(pd.Series([0.3, 0.4, 0.5], index=pd.bdate_range("2026-12-14", periods=3)), CFG["iv30"])
+    assert g["available"] is False and "rank" not in g and g["flag"] == "fallback" and "Only 3 days" in g["note"]
 
 
 def test_wide_spread_warning_only_above_the_line():
@@ -94,3 +97,11 @@ def test_move_gauge_compares_priced_day_with_past_event_days_and_keeps_cpi_fomc_
     assert m["fomc"]["typical_pct"] == pytest.approx(1.0, abs=0.2) and m["cpi"]["typical_pct"] != m["fomc"]["typical_pct"]
     assert m["earnings"]["too_few"] is True                      # no earnings dates stored: say so
     assert OG.move_gauge(bars, None, {"CPI": cpi[:2], "FOMC": []}, None, S)["implied_1d_pct"] is None   # no chain, no priced move
+
+
+def test_next_anchor_is_the_next_confirmed_day_earnings_only():
+    ev = [{"lands": "2027-01-15", "label": "earnings", "precision": "day"}, {"lands": "2026-12-01", "label": "earnings", "precision": "day"},
+          {"lands": "2027-01-05", "label": "Earnings (date not confirmed)", "precision": "approx"}, {"lands": "2027-01-03", "label": "news: Q4 headline", "precision": "day"},
+          {"lands": "2027-01-10", "label": "SEC response due", "precision": "day"}, {"lands": "2027-01-20", "label": "Q4 results", "precision": "day"}]
+    assert OG.next_anchor(ev, pd.Timestamp("2026-12-22")) == pd.Timestamp("2027-01-15")
+    assert OG.next_anchor([], pd.Timestamp("2026-12-22")) is None and OG.next_anchor(ev[2:3], pd.Timestamp("2026-12-22")) is None

@@ -183,3 +183,16 @@ def test_card_carries_true_iv_rank_wide_gap_and_event_moves_from_stored_chains(t
     assert g["moves"]["implied_1d_pct"] is not None and "cpi" in g["moves"] and "fomc" in g["moves"]
     amd = [c for c in doc["cards"] if c["ticker"] == "AMD"][0]["options_gauges"]
     assert amd["iv_rank"]["available"] is False and amd["spread"] == {"available": False}      # no chains stored: no number, no guess
+
+
+def test_forward_earnings_reach_the_card_events(tmp_path):
+    import pandas as pd
+    from crowd_data import today_doc as TD, league_calendar as LC
+    cfg = {"league": {"anchor": {"calendar": {"store": "store/calendar/f.parquet", "days_ahead": 150}, "pillars": {"manual_anchors": []}}}}
+    p = tmp_path / "store/calendar"; p.mkdir(parents=True)
+    pd.DataFrame([{"ticker": "TSM", "date": pd.Timestamp("2027-01-15"), "timing": "before bell", "source": "finnhub"},
+                  {"ticker": "ZZZ", "date": pd.Timestamp("2027-01-16"), "timing": "unknown", "source": "finnhub"}]).to_parquet(p / "f.parquet", index=False)
+    out = TD.forward_earnings(tmp_path, cfg, {"TSM"}, pd.Timestamp("2026-12-23"))
+    assert list(out) == ["TSM"] and out["TSM"][0]["lands"] == "2027-01-15" and out["TSM"][0]["precision"] == "day"
+    from crowd_data import options_gauges as OG
+    assert OG.next_anchor(out["TSM"], pd.Timestamp("2026-12-23")) is not None

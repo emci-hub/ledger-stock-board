@@ -1799,11 +1799,42 @@ league:                            # step 1 of linking the engines (emci 2026-12
       top_sources: 40
 
 
-options_gauges:                    # $0 descriptive gauges on /stock (PR: IV Rank fix). Words only, no buy/sell advice, Direction stays 50/50.
-  window_days: 252                 # IV Rank / Percentile look back this many sessions of stored chains
-  min_days: 60                     # fewer stored IV days than this = "not enough history yet", never a number
-  cheap_below: 30                  # IV Rank under this = Cheap; 30 to expensive_above = Middle; over expensive_above = Expensive
+iv30:                              # ONE 30-day at-the-money IV for every stock and day (emci 2026-12-23: build at $0, one formula for DoltHub history and the daily Yahoo pull)
+  start: "2025-01-01"              # AI-boom window only: nothing earlier is read or stored
+  target_dte: 30                   # constant maturity: total variance is interpolated to this many days, so it never jumps when the nearest expiry rolls
+  min_dte: 10                      # only expiries from here ...
+  max_dte: 75                      # ... to here are used (measured on the real DoltHub/Yahoo files 2026-12-23: 21-45 left half the days blank because a stock lists only ~3 expiries; 10-75 gives 72-97% coverage and the same agreement with the vendor IV). No pair around 30 days = a blank day, never a guess
+  max_spread_pct: 50               # a quote whose (ask - bid) / mid is wider than this, or crossed, or has no bid, is rejected
+  max_strike_gap_pct: 12           # the two strikes around the stock price (IV is read at the price between them) may be at most this % apart; wider is a hole in the chain
+  rank_days: 130                   # the 6m IV Rank ruler: the last 130 trading days of iv30, the same for every name
+  min_days: 60                     # under this many days = fallback (no rank, options vs real swings); 60..129 = warming up (rank shown with its day count); 130+ = full
+  cheap_below: 30                  # 6m IV Rank under this = Cheap; up to expensive_above = Fair; over = Expensive
   expensive_above: 50
+  realized_days: 30                # fallback gauge: the stock's real swings over this many sessions ...
+  swings_cheap_below: 0.9          # ... iv30 / real swings under this = Cheap, over swings_expensive_above = Expensive. Plain constants, not tuned.
+  swings_expensive_above: 1.3
+  extra_names: [SPY, QQQ, IWM]     # pulled and tracked with the 39 AI names (42 in all)
+  close_pull:                      # the daily near-the-close Yahoo pull (iv_close.py), 1:35 PM Calgary = 3:35 PM New York
+    window_et: {start: "15:15", end: "15:58"}   # outside this New York window nothing is pulled (before the open and after the close Yahoo bids are mostly zero)
+    at_et: "15:35"                 # the schedule installs the task at this New York time, converted to the PC's own clock
+    gap_seconds: 2                 # between tickers: one pull per ticker, never faster
+    retries: 3                     # failed tickers only, up to this many extra passes ...
+    retry_gap_seconds: 300         # ... this many seconds apart (3 passes x 5 min still ends before 4:00 PM)
+    health_file: iv30_health.json   # under <data_root>/reports
+
+contract_ref:                      # Contract Reference on /stock (both doors side by side; learning aid, no lean). Rules: crowd_data/contract_ref.py
+  anchor_within_days: 30           # a dated anchor this close to the chain day picks the expiry ...
+  after_anchor_min: 14             # ... the monthly 14 to 30 days after it
+  after_anchor_max: 30
+  fallback_min_dte: 45             # no anchor within 30 days: the monthly nearest 45 to 60 days out
+  fallback_max_dte: 60
+  delta_near: 0.50                 # the near-the-price strike
+  delta_far: 0.27                  # the slightly further out strike
+  rate: 0.04                       # only for the delta arithmetic
+  wide_spread_pct: 8               # (ask - bid) / mid over this = wide gap
+  thin_oi: 100                     # open interest under this = thin
+
+options_gauges:                    # $0 descriptive gauges on /stock. Words only, no buy/sell advice, Direction stays 50/50. The IV Rank itself now lives in iv30 above.
   wide_spread_pct: 10              # a buy/sell gap (ask - bid, as % of mid) wider than this gets the plain warning (same as the amber line in trader_ticket.spread_badges)
   event_from: "2024-01-01"         # past earnings / CPI / FOMC moves counted from here (stored prices are complete from 2024)
   macro_split:                     # paper-only CPI vs FOMC measurement (never pooled), see crowd_data/macro_split.py

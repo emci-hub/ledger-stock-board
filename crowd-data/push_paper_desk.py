@@ -24,4 +24,4 @@ if __name__ == "__main__":
         print(json.dumps(doc, indent=2)[:4000])
         sys.exit(0)
     import push_signals                      # reuse the one tested sender
-    sys.exit(push_signals.send(cfg, doc))
+    sys.exit(0 if push_signals.send(cfg, doc) < 300 else 1)       # 201 is success: the site answered and stored it

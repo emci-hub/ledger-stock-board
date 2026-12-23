@@ -136,6 +136,12 @@ Before any work, re-read docs/stock-desk-handoff.md. It is the source of truth; 
 - `POST /api/desk/options` (`DESK_PRICE_TOKEN`) takes crowd-data option columns; `scripts/push_desk_options.py` (yfinance or `--from-store`). `options_quotes` keeps 10 sessions; `iv_series` (30-day ATM IV, one printed definition) is kept forever.
 - Dial `DESK_OPTIONS_DATA` (default off): a record's named `contract` gets its newest quote (priced box, rent arithmetic, OI labelled prior session); the Desk IV percentile feeds the IV gate once 60+ prior days exist. Decisions O1–O7: `docs/plans/phase-6/PLAN.md`.
 
+## IV first (emci 2026-12-23) — `crowd-data/crowd_data/iv30.py`, `contract_ref.py`, `iv_close.py`, `public/iv-coupon.js`
+- ONE 30-day ATM IV (`iv30`, method `cm30_v1`): total variance interpolated to 30 days between the expiries just below/above it (10..75 DTE; a stock lists only ~3 expiries, 21..45 left half the days blank), crossed or >50% spread quotes rejected, no valid pair = blank day, never a guess. The same code reads DoltHub history (2025-01-01 on) and the daily Yahoo pull, so it never jumps on expiry roll. Store: `<data_root>/store/iv30/<T>.parquet`; `python iv_close.py --rebuild` recomputes history.
+- **6m IV Rank** = (iv30 - low) / (high - low) over the last 130 trading days, same ruler for all 42 names (39 AI + SPY/QQQ/IWM). Under 60 days = fallback (no rank; options vs 30-day real swings), 60..129 = warming up (rank + exact day count), 130+ = full. Cheap <30 / Fair / Expensive >50.
+- `iv_close.py` + `iv_close_daily.ps1` + `setup_iv_close_schedule.ps1`: 3:35 PM New York (1:35 PM Calgary) weekday pull, failures retried 3x 5 min apart, `reports/iv30_health.json` names every missing/blank ticker out of 42, Desktop note on any. Config: `iv30`, `contract_ref` in `crowd-data/config.yaml`.
+- Contract Reference (/stock): both Call and Put, near (~0.50 delta) and further out (~0.27), monthly expiry 14-30 days after the next earnings anchor (within 30 days) else the monthly nearest 45-60 DTE. Never a lean; Direction stays 50/50. "Market prices" = one standard deviation to expiry.
+
 ## Rules that don't change
 1. Real data or a clear "unavailable" label — never an AI-guessed number presented as real.
 2. Plain-English first; jargon behind tap-to-reveal, one shared glossary file.

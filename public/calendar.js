@@ -6,6 +6,7 @@
   function $(id) { return document.getElementById(id); }
   var el = A.el;
   var STATE_CLS = { wait: "wait", good: "good", bad: "bad" };
+  var ivByTicker = {};      // ticker -> options_gauges, from the Today snapshot cards
   var kindFilter = "all";
   var query = "";
 
@@ -36,6 +37,8 @@
       if (i.implied_to) pm.appendChild(el("small", null, "priced to " + A.short(i.implied_to)));
       side.appendChild(pm);
     }
+    var ivg = ivByTicker[i.ticker];
+    if (ivg && window.IvCoupon) { var rd = window.IvCoupon.read(ivg); var ip = window.IvCoupon.pill(rd); ip.className += " ivc-cal"; ip.title = rd.sub; if (rd.rank != null) ip.textContent = rd.words + " \u00B7 " + Math.round(rd.rank); side.appendChild(ip); }
     side.appendChild(A.tag(kind));
     r.appendChild(side);
     var more = el("div", "cal-more"); more.hidden = true;
@@ -306,6 +309,9 @@
       live(cal);
       ctx.doc = doc;
       var cards = doc.today && doc.today.cards || [];
+      cards.forEach(function (c) { if (c.options_gauges) ivByTicker[c.ticker] = c.options_gauges; });
+      var etfs = doc.today && doc.today.iv_etfs || {};
+      Object.keys(etfs).forEach(function (k) { ivByTicker[k] = { iv_rank: etfs[k] }; });
       ctx.rank = window.Hot.rank(cards, doc.charts || {}, A.todayCalgary(), A.daysBetween);
       if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) $("filters").open = false;
       var go = function () { render(cal); };

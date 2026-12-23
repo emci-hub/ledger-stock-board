@@ -33,23 +33,30 @@ def quote_ok(bid, ask, S: dict) -> bool:
     return (ask - bid) / ((ask + bid) / 2) * 100 <= float(S["max_spread_pct"])
 
 
+def _side_iv(g: pd.DataFrame, spot: float, S: dict) -> float | None:
+    """IV of one side (all calls or all puts) of one expiry AT the stock price: linear in strike between the nearest valid strike at/below and at/above the price.
+    Needs a valid quote on both sides of the price, and the two strikes no wider apart than max_strike_gap_pct (a gap that wide is a hole in the chain, not a measurement)."""
+    g = g[(pd.to_numeric(g["iv"], errors="coerce") > 0)]
+    g = g[[quote_ok(b, a, S) for b, a in zip(g["bid"] if "bid" in g else [np.nan] * len(g), g["ask"] if "ask" in g else [np.nan] * len(g))]]
+    if g.empty:
+        return None
+    k = g.groupby("strike")["iv"].mean()
+    lo, hi = k[k.index <= spot], k[k.index >= spot]
+    if lo.empty or hi.empty:
+        return None
+    k0, k1 = float(lo.index.max()), float(hi.index.min())
+    if k0 == k1:
+        return float(k[k0])
+    if (k1 / k0 - 1) * 100 > float(S["max_strike_gap_pct"]):
+        return None
+    w = (spot - k0) / (k1 - k0)
+    return float(k[k0] * (1 - w) + k[k1] * w)
+
+
 def expiry_atm_iv(g: pd.DataFrame, spot: float, S: dict) -> float | None:
-    """ATM IV of ONE expiry: mean of the call and put at the strike nearest the stock price that has a valid quote on both sides of the strike. None if no such strike within max_strike_gap_pct."""
-    g = g[pd.to_numeric(g["iv"], errors="coerce") > 0]
-    best = None
-    for k, gk in g.groupby("strike"):
-        c, p = gk[gk["type"] == "C"], gk[gk["type"] == "P"]
-        if c.empty or p.empty:
-            continue
-        c0, p0 = c.iloc[0], p.iloc[0]
-        if not (quote_ok(c0.get("bid"), c0.get("ask"), S) and quote_ok(p0.get("bid"), p0.get("ask"), S)):
-            continue
-        dist = abs(float(k) / spot - 1) * 100
-        if dist > float(S["max_strike_gap_pct"]):
-            continue
-        if best is None or dist < best[0]:
-            best = (dist, (float(c0["iv"]) + float(p0["iv"])) / 2)
-    return None if best is None else best[1]
+    """ATM IV of ONE expiry: the mean of the call-side and put-side IV read at the stock price (each interpolated between the strikes just around it). None if either side can't be read."""
+    c, p = _side_iv(g[g["type"] == "C"], spot, S), _side_iv(g[g["type"] == "P"], spot, S)
+    return None if c is None or p is None else (c + p) / 2
 
 
 def iv30_one_day(chain: pd.DataFrame, spot: float | None, S: dict) -> dict | None:

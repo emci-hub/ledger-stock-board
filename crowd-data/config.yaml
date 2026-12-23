@@ -1805,7 +1805,7 @@ iv30:                              # ONE 30-day at-the-money IV for every stock 
   min_dte: 21                      # only expiries from here ...
   max_dte: 45                      # ... to here are used; no pair around 30 days = a blank day, never a guess
   max_spread_pct: 50               # a quote whose (ask - bid) / mid is wider than this, or crossed, or has no bid, is rejected
-  max_strike_gap_pct: 3            # the at-the-money strike must be within this % of the stock price
+  max_strike_gap_pct: 12           # the two strikes around the stock price (IV is read at the price between them) may be at most this % apart; wider is a hole in the chain
   rank_days: 130                   # the 6m IV Rank ruler: the last 130 trading days of iv30, the same for every name
   min_days: 60                     # under this many days = fallback (no rank, options vs real swings); 60..129 = warming up (rank shown with its day count); 130+ = full
   cheap_below: 30                  # 6m IV Rank under this = Cheap; up to expensive_above = Fair; over = Expensive

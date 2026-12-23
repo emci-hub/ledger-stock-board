@@ -209,3 +209,18 @@ def test_both_sides_two_strikes_break_even_priced_move_and_guardrail_flags():
 
 def test_no_chain_says_so():
     assert CR.build(None, None, C)["available"] is False and CR.build(pd.DataFrame(), None, C)["available"] is False
+
+
+def test_iv_is_read_at_the_stock_price_between_the_strikes_around_it():
+    """A wide strike grid (high-priced stock) must not blank the day: spot 1341 between strikes 1320 (iv .40) and 1360 (iv .44) reads .40 + .4*(.04) = .416."""
+    rows = []
+    for dte in (24, 38):
+        for ty in ("C", "P"):
+            for k, iv in ((1320.0, 0.40), (1360.0, 0.44)):
+                rows.append({"expiry": DAY + pd.Timedelta(days=dte), "strike": k, "type": ty, "iv": iv, "dte": dte, "underlying_close": 1341.0, "bid": 40.0, "ask": 42.0})
+    r = IV.iv30_one_day(pd.DataFrame(rows), 1341.0, S)
+    assert r is not None and r["iv30"] == pytest.approx(0.40 + (1341 - 1320) / 40 * 0.04, abs=0.002)
+    lone = pd.DataFrame([x for x in rows if x["strike"] == 1320.0])                  # price above every strike: no reading, never an extrapolation
+    assert IV.iv30_one_day(lone, 1341.0, S) is None
+    hole = pd.DataFrame([{**x, "strike": 1000.0 if x["strike"] == 1320.0 else 1600.0} for x in rows])   # 60% apart = a hole in the chain
+    assert IV.iv30_one_day(hole, 1341.0, S) is None

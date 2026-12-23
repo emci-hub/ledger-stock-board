@@ -208,7 +208,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
             big = {"p_big": _f(g.get("p_boost"), 3), "base_rate": _f(g.get("p_base_rate"), 3), "feature_date": str(pd.Timestamp(g["feature_date"]).date()), "made_at": CAL.show(g["made_at"]),
                    "stale": bool(pd.Timestamp(g["feature_date"]) < last_closed_now), "before_bell": bool(g.get("before_bell", False)),
                    "thr": _f(g.get("thr"), 4)}   # the guess's own "big move" line: the 5-session abnormal move in TIMES A NORMAL DAY (e.g. 3.75), not a fraction; None on older guess files
-        allev = [{"lands": e.get("lands"), "label": e.get("label"), "source": e.get("source"), "kind": e.get("kind"), "merged": e.get("merged", 1)} for e in (structure.get(t, {}).get("events") or [])]
+        allev = [{"lands": e.get("lands"), "label": e.get("label"), "source": e.get("source"), "kind": e.get("kind"), "merged": e.get("merged", 1), "precision": e.get("precision", "day")} for e in (structure.get(t, {}).get("events") or [])]
         # emci 2026-12-19: a pillar's headline linked onto this name (kind "linked") is news, never this name's own dated event, so it can't show up as "Next:".
         evs = [e for e in allev if e["kind"] != "linked"][:int(S["max_events"])]
         news = [e for e in allev if e["kind"] == "linked"][:int(S["max_events"])]
@@ -222,7 +222,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         ivb = iv_block(root, t)
         ep = Path(root) / "store" / "earnings" / f"{t}.parquet"
         try:
-            nxt_anchor = next(iter(sorted(pd.Timestamp(e["lands"]) for e in evs if e.get("lands") and "earn" in str(e.get("label", "")).lower() and pd.Timestamp(e["lands"]) >= today)), None)   # next dated earnings anchor, from the card's own events
+            nxt_anchor = OG.next_anchor(evs, today)                    # next dated earnings, from the card's own events
             gauges = OG.build(root, cfg, t, today, b, pd.read_parquet(ep, columns=["report_date", "when"]) if ep.exists() else None, macro, ivb, nxt_anchor)
         except Exception as e:                                    # one bad file must not stop the whole board; the card says why it has no gauges
             gauges = {"error": f"{type(e).__name__}: {e}"}

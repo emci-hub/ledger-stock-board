@@ -89,6 +89,21 @@ def move_gauge(bars: pd.DataFrame, earn: pd.DataFrame | None, macro: dict, iv: d
     return out
 
 
+def next_anchor(events: list[dict], today: pd.Timestamp) -> pd.Timestamp | None:
+    """The next confirmed-day earnings date on the card's own events (the same words the Calendar calls "earnings": earn / results / quarter). A date marked approximate is not used:
+    the contract expiry is picked a few weeks after the anchor, so a guessed date would pick a guessed expiry."""
+    import re
+    out = []
+    for e in events or []:
+        lab = str(e.get("label") or "").lower()
+        if lab.startswith("news: ") or not re.search(r"earn|results|quarter", lab) or e.get("precision", "day") != "day" or not e.get("lands"):
+            continue
+        d = pd.Timestamp(e["lands"])
+        if d >= pd.Timestamp(today):
+            out.append(d)
+    return min(out) if out else None
+
+
 def build(root: Path, cfg: dict, t: str, day: pd.Timestamp, bars: pd.DataFrame | None, earn: pd.DataFrame | None, macro: dict, iv: dict | None, anchor: pd.Timestamp | None = None) -> dict:
     """Everything the /stock, Today and Calendar IV views need for one ticker. Each part says why it is missing instead of guessing."""
     S = settings(cfg)

@@ -97,3 +97,11 @@ def test_move_gauge_compares_priced_day_with_past_event_days_and_keeps_cpi_fomc_
     assert m["fomc"]["typical_pct"] == pytest.approx(1.0, abs=0.2) and m["cpi"]["typical_pct"] != m["fomc"]["typical_pct"]
     assert m["earnings"]["too_few"] is True                      # no earnings dates stored: say so
     assert OG.move_gauge(bars, None, {"CPI": cpi[:2], "FOMC": []}, None, S)["implied_1d_pct"] is None   # no chain, no priced move
+
+
+def test_next_anchor_is_the_next_confirmed_day_earnings_only():
+    ev = [{"lands": "2027-01-15", "label": "earnings", "precision": "day"}, {"lands": "2026-12-01", "label": "earnings", "precision": "day"},
+          {"lands": "2027-01-05", "label": "Earnings (date not confirmed)", "precision": "approx"}, {"lands": "2027-01-03", "label": "news: Q4 headline", "precision": "day"},
+          {"lands": "2027-01-10", "label": "SEC response due", "precision": "day"}, {"lands": "2027-01-20", "label": "Q4 results", "precision": "day"}]
+    assert OG.next_anchor(ev, pd.Timestamp("2026-12-22")) == pd.Timestamp("2027-01-15")
+    assert OG.next_anchor([], pd.Timestamp("2026-12-22")) is None and OG.next_anchor(ev[2:3], pd.Timestamp("2026-12-22")) is None

@@ -43,4 +43,4 @@ if __name__ == "__main__":
     if a.push:
         from crowd_data import paper_desk_doc
         import push_signals
-        sys.exit(push_signals.send(cfg, paper_desk_doc.build(ledger, cfg, now.strftime("%Y-%m-%d"))))
+        sys.exit(0 if push_signals.send(cfg, paper_desk_doc.build(ledger, cfg, now.strftime("%Y-%m-%d"))) < 300 else 1)    # 201 is success

@@ -24,9 +24,10 @@ def world(root, ticker="NVDA", ask_in=2.0, bid_cpi=3.0, bid_fomc=1.0):
     (root / "store" / "stocks").mkdir(parents=True, exist_ok=True)
     pd.DataFrame({"date": days, "close": 100.0}).to_parquet(root / "store" / "stocks" / "SPY.parquet", index=False)
     sess = pd.DatetimeIndex(days)
-    rows = []
+    rows, ivs = [], []
     for i, d in enumerate(days):
         iv = 0.20 if d >= cpi - pd.Timedelta(days=10) else 0.30 + 0.10 * np.sin(i)        # IV is at the low of its range around the events: cheap IV Rank
+        ivs.append({"date": d, "iv30": iv, "source": "dolthub_options", "method": "cm30_v1", "dte_lo": 24.0, "dte_hi": 38.0, "pulled_at": None})
         bid = 1.9
         if d == cpi:
             bid = bid_cpi
@@ -39,6 +40,8 @@ def world(root, ticker="NVDA", ask_in=2.0, bid_cpi=3.0, bid_fomc=1.0):
     df = pd.DataFrame(rows)
     df["expiry"] = days[-1] + pd.Timedelta(days=30)
     df["dte"] = (df["expiry"] - df["date"]).dt.days
+    from crowd_data import iv30 as IV
+    IV.write(root, ticker, pd.DataFrame(ivs))                             # the 6m IV Rank reads the iv30 store (one formula), so the fixture stores its iv30 days directly
     out = root / "store" / "options" / "yahoo_chain" / ticker
     out.mkdir(parents=True, exist_ok=True)
     for y, g in df.groupby(df["date"].dt.year):

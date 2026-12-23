@@ -197,6 +197,20 @@
   function dirShort(c) { return String(c.direction || "50/50").split(",")[0]; }
   function nextSoon(c) { var ne = nextEvent(c); var n = ne ? daysAway(ne.lands) : null; return n != null && n >= 0 && n <= 5; }
   function matters(c) { return aboveUsual(c) || nextSoon(c); }
+  /* IV first: the options-price read right under the ticker line, with the next dated item as one chip */
+  function ivBlock(c) {
+    var w = window.IvCoupon.todayBlock(c.options_gauges), ne = nextEvent(c);
+    if (ne) {
+      var n = daysAway(ne.lands), chips = el("div", "ivc-chips");
+      chips.appendChild(el("span", "ivc-chip", "\uD83D\uDCC5 " + window.Anchors.short(ne.lands) + " \u00B7 " + ne.label.replace(/^[A-Z]+ /, "") + (n != null ? " \u00B7 " + window.Anchors.inWords(n) : "")));
+      w.appendChild(chips);
+    }
+    return w;
+  }
+  function ivKey(c) {
+    var rd = window.IvCoupon.read(c.options_gauges);
+    return rd.kind === "rank" || rd.kind === "warming" ? rd.rank : (rd.kind === "swings" ? 200 + ({ Cheap: 0, Fair: 1, Expensive: 2 }[rd.words] || 1) : 1000);
+  }
   function card(c) {
     var d = el("article", "tdy-card");
     d.dataset.ticker = c.ticker;
@@ -214,6 +228,7 @@
     if (bd) chips.appendChild(bd);
     if (tb) chips.appendChild(tb);
     if (chips.firstChild) d.appendChild(chips);
+    if (window.IvCoupon) d.appendChild(ivBlock(c));
     var about = AS.line(c.ticker);
     if (about) d.appendChild(el("p", "tdy-about", about));
     var b = c.big_move, whyLine = null;
@@ -402,6 +417,7 @@
     var cards = (T.cards || []).filter(passes);
     cards.sort(function (a, b) {
       if (sort === "name") return a.ticker < b.ticker ? -1 : 1;
+      if (sort === "iv" && window.IvCoupon) return ivKey(a) - ivKey(b) || (a.ticker < b.ticker ? -1 : 1);
       var pa = bigOf(a), pb = bigOf(b);
       pa = pa == null ? -1 : pa; pb = pb == null ? -1 : pb;
       return pb - pa || (a.ticker < b.ticker ? -1 : 1);

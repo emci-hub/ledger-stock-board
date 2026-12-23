@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import iv30 as IV
 from . import options_gauges as OG
 
 COLS = ["date", "expiry", "strike", "type", "bid", "ask", "underlying_close", "dte"]
@@ -63,8 +64,7 @@ def observe(root: Path, cfg: dict, t: str, etype: str, event: pd.Timestamp, sess
     bid = exit_bid(b, call["expiry"], call["strike"]) if call else None
     if call is None or bid is None:
         return None
-    S = OG.settings(cfg)
-    g = OG.iv_gauge(OG.iv_history(root, t, cfg, entry_day, S), S)
+    g = IV.rank_gauge(OG.iv_history(root, t, cfg, entry_day), cfg["iv30"])
     rank = g.get("rank") if g.get("available") else None
     return {"type": etype, "event": str(event.date()), "ticker": t, "entry": str(entry_day.date()), "exit": str(exit_day.date()), "expiry": str(call["expiry"].date()), "strike": call["strike"],
             "ask_in": call["ask"], "bid_out": bid, "return_pct": round((bid - call["ask"]) / call["ask"] * 100, 1), "iv_rank": rank, "cheap": None if rank is None else bool(rank < M["cheap_ivr_below"])}

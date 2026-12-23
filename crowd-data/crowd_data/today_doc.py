@@ -6,12 +6,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import json
+
 import numpy as np
 import pandas as pd
 
 from . import calgary as CAL
 from . import headline_points as HP
 from . import event_timing as ET
+from . import iv30 as IVM
 from . import options_gauges as OG
 from . import league_blind as LB
 from . import market_weather as MW
@@ -167,7 +170,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     frozen = LB.frozen_universe(cfg)
     names = list(frozen["ticker"])
     W = cfg["league"]["phase2"]["weather"]
-    bars = _bars(root, names + [W["spy"], W["qqq"], W["smh"]])
+    bars = _bars(root, sorted(set(names + [W["spy"], W["qqq"], W["smh"]] + list(cfg["iv30"]["extra_names"]))))
     vix = MW.load_vix(Path(root))
     guesses = _guesses(root, cfg)
     A = cfg["league"]["anchor"]
@@ -219,7 +222,8 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         ivb = iv_block(root, t)
         ep = Path(root) / "store" / "earnings" / f"{t}.parquet"
         try:
-            gauges = OG.build(root, cfg, t, today, b, pd.read_parquet(ep, columns=["report_date", "when"]) if ep.exists() else None, macro, ivb)
+            nxt_anchor = next(iter(sorted(pd.Timestamp(e["lands"]) for e in evs if e.get("lands") and "earn" in str(e.get("label", "")).lower() and pd.Timestamp(e["lands"]) >= today)), None)   # next dated earnings anchor, from the card's own events
+            gauges = OG.build(root, cfg, t, today, b, pd.read_parquet(ep, columns=["report_date", "when"]) if ep.exists() else None, macro, ivb, nxt_anchor)
         except Exception as e:                                    # one bad file must not stop the whole board; the card says why it has no gauges
             gauges = {"error": f"{type(e).__name__}: {e}"}
         cards.append({"ticker": t, "layer": r.layer, "thin": r.status == "thin", "price": px, "big_move": big, "direction": "50/50, no lean (no test has earned one)", "iv": ivb, "options_gauges": gauges, "events": evs, "news": news, "speakers": spk, "links": links})
@@ -238,6 +242,12 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
         heads, notes_h = {}, f"headlines not built: {type(e).__name__}: {str(e)[:120]}"
     else:
         notes_h = None
-    return {"bench": bench, "vix_history": vix_hist, "headlines": heads, "headlines_note": notes_h or "Each stock's own headlines from the Finnhub company-news cache (free), only ones that name the company; a headline after the 4 PM ET close lands on the next session.", "vxn_history": vxn_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
+    etf_iv = {}
+    for x in cfg["iv30"]["extra_names"]:
+        xb = bars.get(x)
+        etf_iv[x] = IVM.gauge_for(OG.iv_frame(root, x, cfg, today), None if xb is None or xb.empty else xb.set_index("date")["close" if "close" in xb else "adj_close"], cfg["iv30"])
+    hp = Path(root) / "reports" / cfg["iv30"]["close_pull"]["health_file"]
+    iv_health = json.loads(hp.read_text(encoding="utf-8")) if hp.exists() else None            # the daily 3:35 PM ET pull's own check: which of the 42 names are missing
+    return {"iv_etfs": etf_iv, "iv_health": iv_health, "bench": bench, "vix_history": vix_hist, "headlines": heads, "headlines_note": notes_h or "Each stock's own headlines from the Finnhub company-news cache (free), only ones that name the company; a headline after the 4 PM ET close lands on the next session.", "vxn_history": vxn_hist, "insiders": ins, "schema": "today-board/1", "made_at": CAL.show(now), "timezone": "America/Edmonton (Calgary)", "paper_only": True,
             "timing": timing_block(root, bars, names), "weather": weather_block(bars, vix, names, cfg), "record": record_block(root, cfg), "cards": cards, "evidence": ev,
             "notes": [f"relationship rows left out: {w}" for w in rel_why] + [f"speaker events left out: {w}" for w in ev_why]}

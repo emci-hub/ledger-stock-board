@@ -9,14 +9,17 @@
   /* the plain sentences, pure so they can be tested without a page */
   function lines(g) {
     if (!g || g.error) return null;
-    var L = { rank: null, rankNote: null, pct: null, bands: null, priced: null, events: [], eventNote: null, gap: null, gapWide: false, tfsa: [] };
+    var L = { joinNote: null, swings: null, rank: null, rankNote: null, pct: null, bands: null, priced: null, events: [], eventNote: null, gap: null, gapWide: false, tfsa: [] };
     var r = g.iv_rank;
     if (r && r.available && r.rank != null) {
-      L.rank = { words: r.words, text: "IV Rank " + r.rank.toFixed(0) + " (this year\u2019s range " + (r.low * 100).toFixed(0) + "%\u2013" + (r.high * 100).toFixed(0) + "% implied swings, now " + (r.iv * 100).toFixed(0) + "%)", n: r.n_days };
+      var warm = r.flag === "warming";
+      L.rank = { words: r.words, text: "6m IV Rank " + r.rank.toFixed(0) + " (past " + r.window_days + " sessions: options priced " + (r.low * 100).toFixed(0) + "%\u2013" + (r.high * 100).toFixed(0) + "% a year, now " + (r.iv * 100).toFixed(0) + "%)" };
       L.pct = r.percentile != null ? "IV Percentile " + r.percentile.toFixed(0) + ": options were cheaper than today on " + r.percentile.toFixed(0) + "% of the past days. A different measure from Rank, so the two can disagree." : null;
-      L.bands = r.bands + " \u00B7 " + r.n_days + " days of stored prices";
+      L.bands = r.bands + " \u00B7 " + r.n_days + " days of stored prices" + (warm ? " \u00B7 warming up: " + r.n_days + " of " + r.window_days : "");
+      if (r.joined) L.joinNote = "History joined " + r.joined + ": earlier days are DoltHub end-of-day prices, later days are Yahoo near the close, both on one formula.";
     } else if (r) {
-      L.rankNote = r.note || "Not enough stored option prices yet for a past-year read.";
+      L.rankNote = r.note || "Not enough stored option prices yet for a past-6-months read.";
+      if (r.swings && r.swings.available) L.swings = r.swings.words + " vs real swings. " + r.swings.text + " This is the stand-in until the 6m rank has 60 days.";
     }
     var m = g.moves;
     if (m && m.available) {
@@ -46,12 +49,16 @@
     box.appendChild(el("h2", "an-h", "Options gauges"));
     var chips = el("div", "as-chips"); chips.appendChild(el("span", "an-pill dir", "Direction: 50/50")); chips.appendChild(el("span", "an-pill", "History, not advice")); box.appendChild(chips);
 
-    box.appendChild(el("h3", "et-h", "Options price vs past year"));
+    box.appendChild(el("h3", "et-h", "Options price vs past 6 months"));
     if (L.rank) {
       var p = el("div"); p.appendChild(el("span", "et-big og-" + L.rank.words.toLowerCase(), L.rank.words + " ")); p.appendChild(el("span", "et-note", L.rank.text)); box.appendChild(p);
       if (L.pct) box.appendChild(el("p", "et-note", L.pct));
       box.appendChild(el("p", "et-note", L.bands));
-    } else box.appendChild(el("p", "et-note", L.rankNote || "Not enough stored option prices yet."));
+      if (L.joinNote) box.appendChild(el("p", "et-note", L.joinNote));
+    } else {
+      box.appendChild(el("p", "et-note", L.rankNote || "Not enough stored option prices yet."));
+      if (L.swings) box.appendChild(el("p", "et-note", L.swings));
+    }
 
     box.appendChild(el("h3", "et-h", "Priced move vs past event moves"));
     if (L.priced) box.appendChild(el("p", "et-note", L.priced));

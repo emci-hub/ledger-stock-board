@@ -12,6 +12,7 @@ import pandas as pd
 from . import calgary as CAL
 from . import headline_points as HP
 from . import event_timing as ET
+from . import options_gauges as OG
 from . import league_blind as LB
 from . import market_weather as MW
 from . import relationships as RL
@@ -98,8 +99,13 @@ def iv_block(root: Path, t: str) -> dict | None:
     iv = float(pd.to_numeric(atm["iv"], errors="coerce").mean())
     if not np.isfinite(iv) or iv <= 0:
         return None
+    gaps = []                                                     # buy/sell gap of each at-the-money contract, % of its mid; the wider one is shown
+    for _, x in atm.iterrows():
+        b, a = pd.to_numeric(x.get("bid"), errors="coerce"), pd.to_numeric(x.get("ask"), errors="coerce")
+        if pd.notna(b) and pd.notna(a) and b >= 0 and a > 0 and a >= b and (a + b) > 0:
+            gaps.append((a - b) / ((a + b) / 2) * 100)
     return {"atm_iv": round(iv, 4), "strike": float(k), "expiry": str(pd.Timestamp(exp).date()), "asof": str(pd.Timestamp(day).date()), "dte": int(pd.to_numeric(e["dte"], errors="coerce").median()),
-            "source": "Yahoo options chain (free), a mid-day reading, not the close"}
+            "spread_pct": round(float(max(gaps)), 1) if gaps else None, "source": "Yahoo options chain (free), a mid-day reading, not the close"}
 
 
 def weather_block(bars: dict, vix, names: list[str], cfg: dict) -> dict:
@@ -182,6 +188,7 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
     if sp.exists():
         import json
         structure = ((json.loads(sp.read_text()).get("timeline") or {}).get("by_ticker")) or {}
+    macro = OG.macro_dates(cal / "macro_us.csv")
     cards = []
     for r in frozen.itertuples():
         t = r.ticker
@@ -209,7 +216,13 @@ def build(root: Path, cfg: dict, now: pd.Timestamp | None = None) -> dict:
                         "style": style.get(e.speaker, ""), "prior_stance": e.prior_stance, "earlier_events": prior, "track": "too few cases" if prior < int(cfg["league"]["phase2"]["witness"]["min_cases"]) else "track record not wired", "source": e.source_url})
         links = [{"other": x.to_ticker if x.from_ticker == t else x.from_ticker, "relation": x.relation, "direction": "from" if x.from_ticker == t else "to", "status": x.status, "source": x.source_url, "retrieved": x.retrieved}
                  for x in rel.itertuples() if t in (x.from_ticker, x.to_ticker)]
-        cards.append({"ticker": t, "layer": r.layer, "thin": r.status == "thin", "price": px, "big_move": big, "direction": "50/50, no lean (no test has earned one)", "iv": iv_block(root, t), "events": evs, "news": news, "speakers": spk, "links": links})
+        ivb = iv_block(root, t)
+        ep = Path(root) / "store" / "earnings" / f"{t}.parquet"
+        try:
+            gauges = OG.build(root, cfg, t, today, b, pd.read_parquet(ep, columns=["report_date", "when"]) if ep.exists() else None, macro, ivb)
+        except Exception as e:                                    # one bad file must not stop the whole board; the card says why it has no gauges
+            gauges = {"error": f"{type(e).__name__}: {e}"}
+        cards.append({"ticker": t, "layer": r.layer, "thin": r.status == "thin", "price": px, "big_move": big, "direction": "50/50, no lean (no test has earned one)", "iv": ivb, "options_gauges": gauges, "events": evs, "news": news, "speakers": spk, "links": links})
     ev = dict(S["evidence"])
     from . import insiders as INS
     ins = {t: INS.load(root, t) for t in names}

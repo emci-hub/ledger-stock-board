@@ -31,7 +31,7 @@
       opex: { plain: "Options expiry day", tech: "OPEX", tip: "Monthly options expiry, the third Friday. Many options settle that day, so trading can be busier." },
       putCall: { plain: "Puts vs calls", tech: "P/C", tip: "Put/call ratio: open puts per open call. A tilt in activity, not who is buying or selling." },
       smh: { plain: "Chip stocks fund", tech: "SMH", tip: "SMH: a fund of the biggest chip companies, used as the sector yardstick." },
-      ivRank: { plain: "How pricey options are", tech: "IV rank", tip: "IV rank: where today's option prices sit versus the past year. High = options are expensive right now." },
+      ivRank: { plain: "How pricey options are", tech: "IV rank", tip: "IV Rank: where today's option prices sit between the past year's cheapest and priciest, 0 to 100. Under 30 = cheap, over 50 = expensive. (IV Percentile is a different count: the share of past days that were cheaper.)" },
       fire: { plain: "If you'd kept holding", tech: "Max multiple if held", tip: "How often past cases would have reached 2x, 3x or 5x if nobody sold. Shown only to see the upside; the plan still sells at its target." },
       cases: { plain: "past look-alike cases", tech: "Sample size (n)", tip: "How many past trades with the same setup the chances are counted from. More cases = more trustworthy." },
       shadow: { plain: "Tracked but not bought", tech: "Shadow trade", tip: "Shadow trade: a signal that wasn't picked is still followed on paper, to check whether skipping it was right." },

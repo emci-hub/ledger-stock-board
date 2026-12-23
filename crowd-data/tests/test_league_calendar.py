@@ -30,3 +30,28 @@ def test_manual_replaces_stored_row_for_same_day_and_keeps_binary_sign_zero(tmp_
     u = LC.upcoming(tmp_path, CFG, {"ORCL"}, pd.Timestamp("2026-12-14"))
     r = u[u["ticker"] == "ORCL"]
     assert len(r) == 1 and r.iloc[0]["source"] == "manual" and r.iloc[0]["timing"] == "after bell" and r.iloc[0]["sign"] == 0.0
+
+
+def test_a_full_page_is_split_so_the_near_dates_are_not_lost(tmp_path):
+    cap = 4
+    cfg = {**CFG, "league": {**CFG["league"], "anchor": {**CFG["league"]["anchor"], "calendar": {**CFG["league"]["anchor"]["calendar"], "page_cap": cap, "days_ahead": 7}}}}
+    dates = [pd.Timestamp("2026-12-21") + pd.Timedelta(days=i) for i in range(8)]
+    def get(path, q):
+        a, b = pd.Timestamp(q["from"]), pd.Timestamp(q["to"])
+        hit = [d for d in dates if a <= d <= b]
+        if len(hit) >= cap:                                   # Finnhub: a full page keeps only the far end
+            hit = hit[-cap:]
+        return 200, {"earningsCalendar": [{"symbol": "NVDA", "date": str(d.date()), "hour": "amc"} for d in hit]}
+    st, n = LC.fetch(tmp_path, cfg, get, {"NVDA"}, pd.Timestamp("2026-12-21"))
+    got = pd.read_parquet(tmp_path / cfg["league"]["anchor"]["calendar"]["store"])
+    assert st == 200 and len(got) == 8 and pd.Timestamp(got["date"].min()) == dates[0]
+
+
+def test_names_the_bulk_feed_leaves_out_are_asked_for_one_by_one(tmp_path):
+    def get(path, q):
+        if q.get("symbol") == "TSM":
+            return 200, {"earningsCalendar": [{"symbol": "TSM", "date": "2027-01-13", "hour": "bmo"}]}
+        return 200, {"earningsCalendar": [{"symbol": "NVDA", "date": "2027-02-23", "hour": "amc"}]}
+    LC.fetch(tmp_path, CFG, get, {"NVDA", "TSM", "ANT"}, pd.Timestamp("2026-12-21"))
+    got = pd.read_parquet(tmp_path / CFG["league"]["anchor"]["calendar"]["store"]).set_index("ticker")
+    assert set(got.index) == {"NVDA", "TSM"} and got.loc["TSM", "timing"] == "before bell"      # ANT has no date anywhere: stays absent, never guessed

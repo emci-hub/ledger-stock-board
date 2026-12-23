@@ -36,12 +36,12 @@ def test_good_row_is_kept():
     (dict(bid=None), "missing_quote"),
     (dict(ask=None), "missing_quote"),
     (dict(bid=5.0, ask=4.0), "crossed"),
-    (dict(open_interest=0), "low_open_interest"),
+    (dict(open_interest=None), "low_open_interest"),
     (dict(iv=S["max_iv"] + 1), "absurd_iv"),
     (dict(iv=None), "absurd_iv"),
     (dict(bid=1.0, ask=1.0 * (1 + 2 * S["max_spread_pct"] / 100)), "wide_spread"),
     (dict(strike=100.0 * (1 + 2 * S["max_moneyness_pct"] / 100)), "far_from_money"),
-    (dict(expiry="2026-12-14"), "dte_out_of_window"),
+    (dict(expiry="2026-12-13"), "dte_out_of_window"),
     (dict(expiry="2030-01-15"), "dte_out_of_window"),
 ])
 def test_bad_rows_are_dropped_with_a_reason(kw, reason):

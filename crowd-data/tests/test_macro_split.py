@@ -18,7 +18,8 @@ def _calendar():
 
 def world(root, ticker="NVDA", ask_in=2.0, bid_cpi=3.0, bid_fomc=1.0):
     cal = _calendar()
-    cpi, fomc = cal["CPI"][-1], cal["FOMC"][-1]
+    cpi = cal["CPI"][-1]
+    fomc = [d for d in cal["FOMC"] if abs((d - cpi).days) > 5][-1]       # the last two can sit a day apart (2026-12-09 and 12-10), which would mix the two events' bids
     days = pd.bdate_range(end=max(cpi, fomc) + pd.Timedelta(days=8), periods=150)
     (root / "store" / "stocks").mkdir(parents=True, exist_ok=True)
     pd.DataFrame({"date": days, "close": 100.0}).to_parquet(root / "store" / "stocks" / "SPY.parquet", index=False)

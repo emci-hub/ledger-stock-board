@@ -1834,6 +1834,21 @@ contract_ref:                      # Contract Reference on /stock (both doors si
   wide_spread_pct: 8               # (ask - bid) / mid over this = wide gap
   thin_oi: 100                     # open interest under this = thin
 
+receipts:                          # Past Results receipts on Today / Stock / Calendar (paper only, $0, no Up/Down grading). Rules: crowd_data/receipts.py. Site labels live in config/receipts.json.
+  from: "2024-01-01"               # stock move receipts count from here (stored prices are complete from 2024; iv30 history starts 2025-01-01)
+  move_sessions: 5                 # a call is graded on the stock's real move over this many sessions (IV buckets and Big/Quiet days)
+  usual_days: 60                   # the stock's "usual day" = mean |1-day move| over the 60 sessions BEFORE the call (nothing from the future)
+  big_x: 2.0                       # earnings / CPI / FOMC day hit: the real day's move is at least this many usual days
+  iv_buckets: {cheap_below: 25, expensive_above: 75}   # receipts group 6m IV Rank this way (the gauge's own Cheap/Fair/Expensive words use iv30.cheap_below / expensive_above)
+  option_horizons:                 # the paper log snapshots a monthly expiry nearest each target
+    - {key: "50d", target_dte: 50, min_dte: 40, max_dte: 62}
+    - {key: "30d", target_dte: 30, min_dte: 20, max_dte: 39}
+  grade_after_sessions: [1, 5, 10] # entry = ask on the pull day; exit = the real closing bid this many sessions later
+  grade_grace_sessions: 2          # a contract with no quote on its due day may still be graded up to this many sessions late; after that it is marked missed, never filled in
+  log_file: store/option_receipts/log.parquet
+  market_holidays: ["2026-12-25", "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24"]   # NYSE closed days, used to count sessions
+  push_chunk: 1500                 # rows per request
+
 options_gauges:                    # $0 descriptive gauges on /stock. Words only, no buy/sell advice, Direction stays 50/50. The IV Rank itself now lives in iv30 above.
   wide_spread_pct: 10              # a buy/sell gap (ask - bid, as % of mid) wider than this gets the plain warning (same as the amber line in trader_ticket.spread_badges)
   event_from: "2024-01-01"         # past earnings / CPI / FOMC moves counted from here (stored prices are complete from 2024)

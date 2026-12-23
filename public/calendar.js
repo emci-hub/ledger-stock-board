@@ -38,8 +38,14 @@
       side.appendChild(pm);
     }
     var ivg = ivByTicker[i.ticker];
-    if (ivg && window.IvCoupon) { var rd = window.IvCoupon.read(ivg); var ip = window.IvCoupon.pill(rd); ip.className += " ivc-cal"; ip.title = rd.sub; if (rd.rank != null) ip.textContent = rd.words + " \u00B7 " + Math.round(rd.rank); side.appendChild(ip); }
+    if (ivg && window.IvCoupon) {
+      var rd = window.IvCoupon.read(ivg); var ip = window.IvCoupon.pill(rd); ip.className += " ivc-cal"; ip.title = rd.sub; if (rd.rank != null) ip.textContent = rd.words + " \u00B7 " + Math.round(rd.rank);
+      if (window.Receipts && rd.rank != null) window.Receipts.attach(ip, { ticker: i.ticker, topic: "iv", rank: rd.rank });
+      side.appendChild(ip);
+    }
     side.appendChild(A.tag(kind));
+    var rtopic = window.Receipts && window.Receipts.topicForEvent(i.label);
+    if (rtopic) { var rcb = el("button", "cal-chip rc-calbtn", "Past " + window.Receipts.callLabel(rtopic)); rcb.type = "button"; window.Receipts.attach(rcb, { ticker: i.ticker, topic: rtopic }); side.appendChild(rcb); }
     r.appendChild(side);
     var more = el("div", "cal-more"); more.hidden = true;
     var built = false;

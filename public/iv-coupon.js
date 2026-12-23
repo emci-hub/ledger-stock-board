@@ -44,6 +44,7 @@
     var top = el("div", "ivc-top"); top.appendChild(el("span", "ivc-lbl", "Options price")); top.appendChild(pill(rd)); w.appendChild(top);
     var b = bar(rd, 30, 50); if (b) w.appendChild(b);
     w.appendChild(el("p", "ivc-sub", rd.sub));
+    if (root.Receipts && root.Receipts.mark) root.Receipts.mark(top, "iv", { rank: rd.rank });          // tap the options-price read to see past results for this IV bucket
     return w;
   }
 
@@ -71,6 +72,7 @@
   function legCard(kind, leg) {
     var L = legLines(leg), c = el("div", "ivc-leg ivc-" + kind);
     c.appendChild(el("h4", null, kind === "call" ? "CALL \u00B7 pays if it rises" : "PUT \u00B7 pays if it falls"));
+    if (root.Receipts && root.Receipts.mark) root.Receipts.mark(c, "options", { type: kind === "call" ? "C" : "P" });   // tap a contract to see the live paper log for it
     if (!L) { c.appendChild(el("p", "ivc-note", "No usable contract at this strike.")); return c; }
     [["Strike", L.strike], ["You pay (ask)", L.pay], ["Break-even", L.be + " from today"], ["Market prices", L.priced + " by expiry"]].forEach(function (p) {
       c.appendChild(el("div", "ivc-k", p[0])); c.appendChild(el("div", "ivc-v", p[1]));

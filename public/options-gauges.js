@@ -52,6 +52,7 @@
     box.appendChild(el("h3", "et-h", "Options price vs past 6 months"));
     if (L.rank) {
       var p = el("div"); p.appendChild(el("span", "et-big og-" + L.rank.words.toLowerCase(), L.rank.words + " ")); p.appendChild(el("span", "et-note", L.rank.text)); box.appendChild(p);
+      if (root.Receipts && root.Receipts.mark) root.Receipts.mark(p, "iv", { rank: g.iv_rank.rank });
       if (L.pct) box.appendChild(el("p", "et-note", L.pct));
       box.appendChild(el("p", "et-note", L.bands));
       if (L.joinNote) box.appendChild(el("p", "et-note", L.joinNote));

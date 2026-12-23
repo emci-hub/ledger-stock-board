@@ -259,6 +259,8 @@
     top.appendChild(A.tag(a.kind));
     top.appendChild(A.el("b", "an-title", a.title));
     box.appendChild(top);
+    var rt = window.Receipts && window.Receipts.topicForEvent(a.title);
+    if (rt) { var rb2 = A.el("button", "an-pill rc-evbtn", "Past " + window.Receipts.callLabel(rt).toLowerCase() + " receipts"); rb2.type = "button"; window.Receipts.attach(rb2, { ticker: ticker, topic: rt }); box.appendChild(rb2); }
     plainLines(a, ch).forEach(function (l) { if (l) box.appendChild(A.el("p", null, l)); });
     if (a.news) a.news.slice(0, 6).forEach(function (h) {
       var p = A.el("p", "an-newsrow"), ln = h.url && /^https:\/\//.test(h.url) ? A.el("a", null, h.title) : A.el("span", null, h.title);
@@ -268,7 +270,7 @@
     if (a.cal) { var bars = A.doorsBars(a.cal); if (bars) box.appendChild(bars); }
     var src = a.news ? "Source: Finnhub company news (free), only headlines that name " + ticker + ". A headline after the 4 PM New York close sits on the next session." : a.cal ? "Source: " + a.cal.source + (a.cal.manual ? " (typed from desk notes)" : "") : a.spk ? "Source: " + a.spk.source : a.ev ? "Source: SEC filing, read and labelled" : a.rule ? "Source: calendar rule" : "Source: stored price and calendar data";
     box.appendChild(A.el("p", "an-src", src));
-    if (!onChart) box.appendChild(A.el("p", "an-src", "This date is off the edge of the chart, so it shows here only."));
+    if (!onChart) box.appendChild(A.el("p", "an-src", "This date is off the end of the chart, so it shows here only."));
   }
 
   function buildStrip(list, ch) {
@@ -466,6 +468,7 @@
       lhs.appendChild(A.el("span", "sk-biglbl", " swing chance · 5 sessions · usual " + pct(b.base_rate)));
       row.appendChild(lhs);
       if (ri) row.appendChild(A.el("span", "an-pill " + ri.cls, ri.text));
+      if (window.Receipts && window.Receipts.topicForBig(b)) window.Receipts.attach(row, { ticker: ticker, topic: window.Receipts.topicForBig(b) });
       big.appendChild(row);
       var m = A.el("div", "tdy-meter");
       m.setAttribute("role", "img");
@@ -502,6 +505,11 @@
     if (window.EventTiming) window.EventTiming.mount($("evtiming"), tm && tm.per && tm.per[t], tm && tm.all, tm);
     if (window.IvCoupon) window.IvCoupon.mountContractRef($("contractref"), c && c.options_gauges);
     if (window.OptionsGauges) window.OptionsGauges.mount($("optgauges"), c && c.options_gauges);
+    if (window.Receipts) {
+      window.Receipts.wire($("contractref"), t); window.Receipts.wire($("optgauges"), t);
+      window.Receipts.mount($("past-results"), t, "big");
+      if (window.location.hash === "#past-results") $("past-results").scrollIntoView();
+    }
     if (window.NoiseZone && window.EventChart && ch && ch.close) {
       var enx = list.filter(function (x) { return x.kind === "earnings" && x.upcoming; }).map(function (x) { return x.date; }).sort()[0] || null;
       window.NoiseZone.mount($("noisezone"), ch, window.EventChart.rangeFor(ch, enx));

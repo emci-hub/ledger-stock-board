@@ -24,6 +24,11 @@ try {
     $code = $LASTEXITCODE
     $ErrorActionPreference = "Stop"
     $out | Tee-Object -FilePath $log -Append
+    # Step 2: Past Results receipts (stock move receipts + the options paper log). Runs even when some names were missing, never fails the IV close; a failure is only logged and retried on the next run.
+    $ErrorActionPreference = "Continue"
+    "== $(Get-Date -Format HH:mm:ss) receipts push" | Tee-Object -FilePath $log -Append
+    & $Python "crowd-data\receipts_run.py" 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log -Append
+    $ErrorActionPreference = "Stop"
     if ($code -ne 0) {
         $lines = ($out | Where-Object { $_ -match "MISSING|BLANK" }) -join "`r`n"
         if (-not $lines) { $lines = ($out | Select-Object -Last 8) -join "`r`n" }

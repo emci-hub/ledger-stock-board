@@ -8,6 +8,7 @@ const { createSiteGate } = require("./lib/siteGate");
 const signalChart = require("./lib/signalChart");
 const signalTickers = require("./lib/signalTickers");
 const crowdSignals = require("./services/crowdSignals");
+const receipts = require("./services/receipts");
 const eventDesk = require("./services/eventDesk");
 const bandLog = require("./services/bandLog");
 const crowdSignalSamples = require("./services/crowdSignalSamples");
@@ -158,7 +159,7 @@ app.use(cors({ origin: siteGate.config.allowedOrigins }));
 // 100kb express default.
 const jsonSmall = express.json({ limit: "2mb" });
 const jsonEvents = express.json({ limit: "8mb" });   // the Event Desk snapshot carries the per-ticker charts
-app.use((req, res, next) => (req.path === "/api/events/sync" ? jsonEvents : jsonSmall)(req, res, next));
+app.use((req, res, next) => (req.path === "/api/events/sync" || req.path === "/api/receipts/sync" ? jsonEvents : jsonSmall)(req, res, next));
 
 app.get("/login", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "login.html"));
@@ -961,6 +962,31 @@ app.post("/api/events/sync", async (req, res) => {
     if (err instanceof eventDesk.EventDeskError) return res.status(400).json({ ok: false, error: err.message, fields: err.errors });
     console.error("[POST /api/events/sync]", err.message);
     return res.status(500).json({ ok: false, error: "Failed to store the event desk snapshot." });
+  }
+});
+
+/* Past Results receipts (paper only). POST = push from emci's PC (bearer CROWD_SIGNAL_SYNC_TOKEN); GET needs the site login. */
+app.post("/api/receipts/sync", async (req, res) => {
+  const auth = bearerAuth(req, "CROWD_SIGNAL_SYNC_TOKEN");
+  if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+  try {
+    return res.status(201).json(await receipts.save(req.body));
+  } catch (err) {
+    if (err instanceof receipts.ReceiptsError) return res.status(400).json({ ok: false, error: err.message, fields: err.errors });
+    console.error("[POST /api/receipts/sync]", err.message);
+    return res.status(500).json({ ok: false, error: "Failed to store the receipts." });
+  }
+});
+
+app.get("/api/receipts", async (req, res) => {
+  try {
+    res.set("Cache-Control", "no-store");
+    const q = { ticker: String(req.query.ticker || "").toUpperCase(), topic: String(req.query.topic || ""), rank: req.query.rank, type: String(req.query.type || ""), horizon: String(req.query.horizon || "") };
+    return res.json(await receipts.lookup(q));
+  } catch (err) {
+    if (err instanceof receipts.ReceiptsError) return res.status(400).json({ ok: false, error: err.message, fields: err.errors });
+    console.error("[GET /api/receipts]", err.message);
+    return res.status(500).json({ ok: false, error: "Could not load the receipts." });
   }
 });
 

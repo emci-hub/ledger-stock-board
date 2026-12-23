@@ -1,0 +1,52 @@
+{
+  "_note": "Past Results receipts (paper only, $0). Labels and numbers live here, never in code. The PC decides each row's bucket and call with crowd-data/config.yaml `receipts`; the site only counts rows.",
+  "min_sample": 20,
+  "building_label": "Building sample",
+  "options_started": "2026-12-23",
+  "options_started_label": "Live paper log started Dec 23, 2026",
+  "grade_after_sessions": [
+    1,
+    5,
+    10
+  ],
+  "clear_lines_pct": [
+    20,
+    50
+  ],
+  "max_rows": 60,
+  "buckets": {
+    "cheap": "Cheap (<25)",
+    "mid": "Mid (25–75)",
+    "expensive": "Expensive (>75)"
+  },
+  "moves": {
+    "big": "Big move likely",
+    "quiet": "Quiet day likely",
+    "iv_cheap": "Cheap IV (<25)",
+    "iv_mid": "Mid IV (25–75)",
+    "iv_expensive": "Expensive IV (>75)",
+    "earnings": "Earnings",
+    "cpi": "CPI day",
+    "fomc": "FOMC day"
+  },
+  "move_what": {
+    "big": "Called a bigger-than-usual stretch. Hit = the real 5-session move beat the stock's usual 5-session move.",
+    "quiet": "Called a calmer-than-usual stretch. Hit = the real 5-session move stayed under the usual.",
+    "iv_cheap": "Options were priced cheap. Hit = the stock moved MORE than the options priced over 5 sessions.",
+    "iv_mid": "No call (mid-priced options). Shown for context only, never counted as a hit or a miss.",
+    "iv_expensive": "Options were priced dear. Hit = the stock moved LESS than the options priced over 5 sessions.",
+    "earnings": "Earnings day is a bigger-than-usual day. Hit = the real move was at least the 'big move' line (a multiple of the usual day).",
+    "cpi": "CPI day is a bigger-than-usual day. Hit = the real move was at least the 'big move' line.",
+    "fomc": "FOMC day is a bigger-than-usual day. Hit = the real move was at least the 'big move' line."
+  },
+  "footer": "Paper receipts only — not advice. Direction stays 50/50.",
+  "iv_buckets": {
+    "cheap_below": 25,
+    "expensive_above": 75
+  },
+  "iv_baseline_pct": {
+    "iv_cheap": 32,
+    "iv_expensive": 68
+  },
+  "iv_baseline_text": "For reference: if options were priced fairly, about {pct}% of 5-session moves would land this way by luck alone."
+}

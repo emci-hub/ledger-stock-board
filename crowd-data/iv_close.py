@@ -12,6 +12,7 @@ import pandas as pd
 
 from crowd_data import chain_snapshot as CS
 from crowd_data import iv30 as IV
+from crowd_data import receipts as RC
 from crowd_data import universe
 from crowd_data.config import data_root, load_config
 
@@ -31,7 +32,14 @@ def run(cfg: dict, tickers: list[str], now: datetime, fetcher=CS.fetch_yahoo, sl
     S = cfg["iv30"]
     root = data_root(cfg)
     day = now.astimezone(ZoneInfo("America/New_York")).date()
-    got = IV.pull_with_retries(tickers, fetcher, S, day, sleep=sleep, gap_seconds=float(S["close_pull"]["gap_seconds"]))
+    pulled = {}                                                  # the same chains feed the receipts paper log: one Yahoo pull per stock, nothing extra
+
+    def keep(t):
+        spot, chain = fetcher(t)
+        pulled[t] = (spot, chain)
+        return spot, chain
+
+    got = IV.pull_with_retries(tickers, keep, S, day, sleep=sleep, gap_seconds=float(S["close_pull"]["gap_seconds"]))
     for t, (state, val) in got["results"].items():
         if state == "ok":
             IV.upsert_day(root, t, day, val, "yahoo_close", now.isoformat())
@@ -41,6 +49,15 @@ def run(cfg: dict, tickers: list[str], now: datetime, fetcher=CS.fetch_yahoo, sl
         flags[t] = {"days": int(min(len(d), int(S["rank_days"]))), "flag": IV.flag_for(min(len(d), int(S["rank_days"])), S)}
     h = IV.health(tickers, got["results"], day, got["passes"], flags)
     IV.write_health(root, h, S["close_pull"]["health_file"])
+    ranks = {}
+    for t in tickers:
+        d = IV.load(root, t)
+        g = IV.gauge_for(d, None, S) if len(d) else {}
+        ranks[t] = g.get("rank") if g.get("available") else None
+    try:                                                         # a receipts problem never fails the IV pull
+        h["receipts"] = RC.after_pull(root, cfg, pulled, day, ranks)
+    except Exception as e:                                       # noqa: BLE001
+        h["receipts"] = {"error": f"{type(e).__name__}: {str(e)[:160]}"}
     return h
 
 
@@ -66,6 +83,8 @@ def main(argv: list[str]) -> int:
     given = [a.upper() for a in argv if not a.startswith("--")]
     h = run(cfg, given or names(cfg), now)
     print(f"iv30 close pull {h['day']}: ok {h['ok']} of {h['expected']}, passes {h['passes']}")
+    if "receipts" in h:
+        print("options paper log:", h["receipts"] if "error" in h["receipts"] else f"{h['receipts']['added']} new contracts, {h['receipts']['graded']} trades graded, {h['receipts']['total']} in the log, {len(h['receipts']['skipped'])} skipped")
     for t, why in h["blank"].items():
         print(f"  BLANK   {t}: {why}")
     for t, why in h["missing"].items():

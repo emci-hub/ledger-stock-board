@@ -142,6 +142,9 @@ Before any work, re-read docs/stock-desk-handoff.md. It is the source of truth; 
 - `iv_close.py` + `iv_close_daily.ps1` + `setup_iv_close_schedule.ps1`: 3:35 PM New York (1:35 PM Calgary) weekday pull, failures retried 3x 5 min apart, `reports/iv30_health.json` names every missing/blank ticker out of 42, Desktop note on any. Config: `iv30`, `contract_ref` in `crowd-data/config.yaml`.
 - Contract Reference (/stock): both Call and Put, near (~0.50 delta) and further out (~0.27), monthly expiry 14-30 days after the next earnings anchor (within 30 days) else the monthly nearest 45-60 DTE. Never a lean; Direction stays 50/50. "Market prices" = one standard deviation to expiry.
 
+## Past Results receipts (emci 2026-12-23) — `services/receipts.js`, `public/receipts.js`, `crowd-data/crowd_data/receipts.py`
+- Tap-anywhere drawer on Today, Stock, Calendar plus a Past Results section on /stock. Stock move receipts (2024 on) + a live options paper log (started Dec 23, 2026) graded +1/+5/+10 sessions at the real bid. Paper only, no Up/Down grading, never the word "edge"; under 20 counted = "Building sample". Details: `docs/plans/receipts/HANDOFF.md`.
+
 ## Rules that don't change
 1. Real data or a clear "unavailable" label — never an AI-guessed number presented as real.
 2. Plain-English first; jargon behind tap-to-reveal, one shared glossary file.

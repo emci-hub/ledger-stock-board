@@ -95,6 +95,8 @@ try {
     }
     "== done $day" | Tee-Object -FilePath $log -Append
     if (Test-Path $alert) { Remove-Item $alert -Force }
+    # Em Station status file (read-only summary, written last; a writer error never fails the run)
+    try { & $Python "crowd-data\em_status.py" 2>&1 | Out-Null } catch { }
     exit 0
 }
 catch {
@@ -110,5 +112,6 @@ catch {
                 ForEach-Object { "$_" } | Out-File -FilePath $(if ($log) { $log } else { "$alert.push.txt" }) -Append -Encoding utf8
         } catch { }
     }
+    try { & $Python "crowd-data\em_status.py" --failed 2>&1 | Out-Null } catch { }
     exit 1
 }

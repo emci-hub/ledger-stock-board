@@ -228,7 +228,7 @@
     if (bd) chips.appendChild(bd);
     if (tb) chips.appendChild(tb);
     if (chips.firstChild) d.appendChild(chips);
-    if (window.IvCoupon) d.appendChild(ivBlock(c));
+    if (window.IvCoupon) { var ivb = ivBlock(c); d.appendChild(ivb); if (window.Receipts) window.Receipts.wire(ivb, c.ticker); }
     var about = AS.line(c.ticker);
     if (about) d.appendChild(el("p", "tdy-about", about));
     var b = c.big_move, whyLine = null;
@@ -237,6 +237,7 @@
       var big = el("div", "tdy-bigrow");
       var bn = el("span", "tdy-bignum"); window.Anchors.countUp(bn, b.p_big * 100, function (v) { return Math.round(v) + "%"; }); big.appendChild(bn);
       big.appendChild(el("span", "an-pill " + (ri ? ri.cls : "dir"), ri ? ri.text : "usual n/a"));
+      if (window.Receipts && window.Receipts.topicForBig(b)) window.Receipts.attach(big, { ticker: c.ticker, topic: window.Receipts.topicForBig(b) });
       d.appendChild(big);
       d.appendChild(meter(b));
       var ch = DOC && DOC.charts && DOC.charts[c.ticker];
@@ -278,6 +279,7 @@
       badge.textContent = "No dated event";
       badge.classList.add("none");
     }
+    if (ne && window.Receipts && window.Receipts.topicForEvent(ne.label)) window.Receipts.attach(badge, { ticker: c.ticker, topic: window.Receipts.topicForEvent(ne.label) });
     d.appendChild(badge);
     var on = ownNews(c);
     if (on && !(whyLine && whyLine.kind === "news")) { var ol = el("p", "tdy-news"); ol.appendChild(el("span", "tdy-newsk", "News \u00B7 " + window.Anchors.short(on.date))); ol.appendChild(document.createTextNode(" " + on.title + (on.source ? " (" + on.source + ")" : ""))); d.appendChild(ol); }

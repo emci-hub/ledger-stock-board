@@ -1,0 +1,45 @@
+/* Past Results receipts: tap cue, slide-over drawer (bottom sheet on phones), rows and tables. Motion only when the person has not asked for less. */
+.rc-tap{cursor:pointer;position:relative}
+.rc-tap:focus-visible{outline:2px solid #6aa7ff;outline-offset:2px}
+.rc-cue{display:inline-flex;align-items:center;gap:3px;margin-left:6px;font-size:10.5px;font-weight:600;letter-spacing:.02em;color:#9db4d6;border:1px solid rgba(139,152,165,.35);border-radius:999px;padding:0 6px;line-height:16px;vertical-align:middle;white-space:nowrap}
+.rc-cue::before{content:"";width:8px;height:8px;border:1.5px solid currentColor;border-radius:2px;box-sizing:border-box}
+.rc-tap:hover .rc-cue{color:#dbe8ff;border-color:#6aa7ff}
+.rc-drawer{border:1px solid var(--bg-line,#26324a);background:#0d1320;color:inherit;padding:0;margin:0 0 0 auto;height:100dvh;max-height:100dvh;width:min(440px,100vw);max-width:100vw;border-radius:14px 0 0 14px}
+.rc-drawer::backdrop{background:rgba(0,0,0,.6)}
+.rc-in{display:flex;flex-direction:column;height:100%}
+.rc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:14px 16px 8px;border-bottom:1px solid rgba(139,152,165,.2)}
+.rc-head h2{margin:0;font-size:17px;line-height:1.25}
+.rc-x{flex:none;min-height:40px;padding:6px 12px;border-radius:10px;border:1px solid rgba(139,152,165,.4);background:transparent;color:inherit;font-weight:600;cursor:pointer}
+.rc-body{padding:12px 16px;overflow:auto;flex:1}
+.rc-fix{padding:8px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid rgba(139,152,165,.2);background:#0d1320}
+.rc-fix .rc-more{margin:0}.rc-fix .rc-foot{margin:6px 0 0;padding:0;border:0}
+.rc-what,.rc-note,.rc-empty{font-size:13px;color:var(--muted,#8b98a5);margin:6px 0}
+.rc-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.rc-big{font-size:21px;font-weight:800}
+.rc-badge{font-size:12px;font-weight:700;color:#e0b84a;border:1px solid #e0b84a;border-radius:999px;padding:2px 10px}
+.rc-h{font-size:13.5px;margin:16px 0 6px}
+.rc-rows{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}
+.rc-row{border:1px solid rgba(139,152,165,.28);border-left-width:4px;border-radius:10px;padding:8px 10px}
+.rc-row.rc-hit{border-left-color:#4fd1a0}.rc-row.rc-miss{border-left-color:#ff7b72}.rc-row.rc-none{border-left-color:#8b98a5}
+.rc-r1{display:flex;justify-content:space-between;gap:8px}.rc-pill{font-size:12px;font-weight:700;color:var(--muted,#8b98a5)}
+.rc-hit .rc-pill{color:#4fd1a0}.rc-miss .rc-pill{color:#ff7b72}
+.rc-r2{font-size:13px;margin-top:2px}.rc-r3{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--muted,#8b98a5);margin-top:4px}.rc-r4{font-size:12px;color:var(--muted,#8b98a5);margin-top:2px}
+.rc-g.rc-up{color:#4fd1a0}.rc-g.rc-dn{color:#ff7b72}.rc-g.rc-wait{opacity:.7}
+.rc-tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin:6px 0}
+.rc-tbl th,.rc-tbl td{padding:5px 6px;border-bottom:1px solid rgba(139,152,165,.18);text-align:right}.rc-tbl th:first-child{text-align:left;font-weight:600}
+.rc-seg{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.rc-seg button,.rc-tab{min-height:38px;padding:6px 10px;border-radius:10px;border:1px solid rgba(139,152,165,.35);background:transparent;color:var(--muted,#8b98a5);font-size:13px;font-weight:600;cursor:pointer}
+.rc-seg button[aria-pressed="true"],.rc-tab[aria-pressed="true"]{background:#1f2a37;color:var(--ink-bright,#f7fbff);border-color:#6aa7ff}
+.rc-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.rc-more{display:inline-block;margin-top:14px;font-size:13px}
+.rc-foot{margin:14px 0 0;padding-top:10px;border-top:1px solid rgba(139,152,165,.2);font-size:12.5px;color:var(--muted,#8b98a5)}
+@media (max-width:640px){.rc-drawer{margin:auto 0 0;width:100vw;height:auto;max-height:88dvh;border-radius:14px 14px 0 0}}
+@media (prefers-reduced-motion:no-preference){
+  .rc-drawer[open]{animation:rc-in-right .18s ease-out}
+  @keyframes rc-in-right{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
+  @media (max-width:640px){.rc-drawer[open]{animation-name:rc-in-up}@keyframes rc-in-up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}}
+}
+@media (prefers-reduced-motion:reduce){.rc-drawer,.rc-drawer[open]{animation:none!important;transition:none!important}}
+.rc-calbtn,.rc-evbtn{font:inherit;font-size:12px;background:transparent;color:inherit;cursor:pointer;margin:4px 6px 4px 0;min-height:32px}
+.cal-side{flex-wrap:wrap}
+.ivc-leg.rc-tap{cursor:pointer}.ivc-leg .rc-cue{margin-top:6px}

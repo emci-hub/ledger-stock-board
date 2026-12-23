@@ -2,7 +2,7 @@
 emci 2026-12-23: constant maturity so it never jumps when the nearest expiry rolls; the same code reads DoltHub history and the daily Yahoo pull;
 a day with no valid pair of expiries is left blank, never guessed (rule 4). Missing input gives None, never a default number.
 
-iv30 for one day: for the expiries inside [min_dte, max_dte] (21..45 days) take the ATM IV of the one just at/below 30 days and the one just above,
+iv30 for one day: for the expiries inside [min_dte, max_dte] (10..75 days, config iv30) take the ATM IV of the one just at/below 30 days and the one just above,
 then interpolate TOTAL VARIANCE (iv^2 * years) to 30 days. ATM IV of one expiry = mean of the call and put at the strike nearest the stock price,
 both quotes must pass the quote test (bid > 0, ask >= bid, gap <= max_spread_pct of mid; rows with no bid/ask pass on IV alone only when the source carries none).
 

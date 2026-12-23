@@ -45,8 +45,8 @@ def test_flat_term_structure_never_jumps_when_the_nearest_expiry_rolls():
 
 def test_one_sided_or_out_of_window_is_a_blank_day_never_a_guess():
     assert IV.iv30_one_day(chain({24: 0.40, 28: 0.41}), 100.0, S) is None        # nothing above 30
-    assert IV.iv30_one_day(chain({12: 0.40, 40: 0.41}), 100.0, S) is None        # 12 is outside 21..45, so no lower side
-    assert IV.iv30_one_day(chain({24: 0.40, 52: 0.41}), 100.0, S) is None        # 52 is outside the window
+    assert IV.iv30_one_day(chain({6: 0.40, 40: 0.41}), 100.0, S) is None         # 6 is outside 10..75, so no lower side
+    assert IV.iv30_one_day(chain({24: 0.40, 90: 0.41}), 100.0, S) is None        # 90 is outside the window
     assert IV.iv30_one_day(chain({24: 0.40, 38: 0.50}), None, S) is None
     assert IV.iv30_one_day(pd.DataFrame(), 100.0, S) is None
 
@@ -128,7 +128,7 @@ def test_failed_tickers_are_retried_and_a_still_missing_one_is_named():
 
 def test_blank_is_reported_not_retried_and_a_clean_run_is_all_ok():
     def f(t):
-        e = chain({12: 0.4, 40: 0.4}).drop(columns=["dte", "underlying_close"]); e["expiry"] = pd.to_datetime(e["expiry"]); return 100.0, e
+        e = chain({6: 0.4, 40: 0.4}).drop(columns=["dte", "underlying_close"]); e["expiry"] = pd.to_datetime(e["expiry"]); return 100.0, e
     out = IV.pull_with_retries(["MRVL"], f, S, DAY, sleep=lambda s: None, gap_seconds=0)
     h = IV.health(["MRVL"], out["results"], DAY, out["passes"])
     assert out["passes"] == 1 and "MRVL" in h["blank"] and h["all_ok"] is False

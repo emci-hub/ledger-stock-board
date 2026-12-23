@@ -1802,8 +1802,8 @@ league:                            # step 1 of linking the engines (emci 2026-12
 iv30:                              # ONE 30-day at-the-money IV for every stock and day (emci 2026-12-23: build at $0, one formula for DoltHub history and the daily Yahoo pull)
   start: "2025-01-01"              # AI-boom window only: nothing earlier is read or stored
   target_dte: 30                   # constant maturity: total variance is interpolated to this many days, so it never jumps when the nearest expiry rolls
-  min_dte: 21                      # only expiries from here ...
-  max_dte: 45                      # ... to here are used; no pair around 30 days = a blank day, never a guess
+  min_dte: 10                      # only expiries from here ...
+  max_dte: 75                      # ... to here are used (measured on the real DoltHub/Yahoo files 2026-12-23: 21-45 left half the days blank because a stock lists only ~3 expiries; 10-75 gives 72-97% coverage and the same agreement with the vendor IV). No pair around 30 days = a blank day, never a guess
   max_spread_pct: 50               # a quote whose (ask - bid) / mid is wider than this, or crossed, or has no bid, is rejected
   max_strike_gap_pct: 12           # the two strikes around the stock price (IV is read at the price between them) may be at most this % apart; wider is a hole in the chain
   rank_days: 130                   # the 6m IV Rank ruler: the last 130 trading days of iv30, the same for every name

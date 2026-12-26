@@ -11,6 +11,14 @@
 
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function sgn(v, d) { return v == null ? "n/a" : (v >= 0 ? "+" : "\u2212") + Math.abs(v).toFixed(d == null ? 1 : d) + "%"; }
+  function usd0(v) { return "$" + Math.round(Math.abs(v)).toLocaleString("en-US"); }
+  function usd2(v) { return "$" + Math.abs(v).toFixed(2); }
+  /* a move of p percent measured from a base close, dollars first: "$4.91 (3.5%)"; no base stored = percent only, said plainly */
+  function moveSize(pct, base, withGe) {
+    if (pct == null) return "n/a";
+    var p = pct.toFixed(1) + "%", ge = withGe ? "\u2265 " : "";
+    return base > 0 ? ge + usd2(base * pct / 100) + " (" + p + ")" : ge + p + " ($ unknown until the next update)";
+  }
   function pctOrNa(v) { return v == null ? "n/a" : v.toFixed(1) + "%"; }
   function when(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1] + " " + (+m[3]) + (m[1] === String(new Date().getUTCFullYear()) ? "" : ", " + m[1]) : "n/a"; }
 
@@ -29,12 +37,16 @@
   function callLabel(topic) { return { big: "Big move likely", quiet: "Quiet day likely", iv_cheap: "Cheap IV", iv_mid: "Mid IV", iv_expensive: "Expensive IV", earnings: "Earnings", cpi: "CPI day", fomc: "FOMC day", options: "Options paper log", iv: "IV Rank" }[topic] || topic; }
 
   function hitWord(r) { return r.hit == null ? "No call" : (r.hit ? "Hit" : "Miss"); }
-  function moveLine(r) { return when(r.date) + " \u00B7 called \u201C" + r.called + "\u201D \u00B7 expected " + (r.expected_pct == null ? "n/a" : "\u2265 " + r.expected_pct.toFixed(1) + "%") + " \u00B7 real " + (r.actual_pct == null ? "n/a" : r.actual_pct.toFixed(1) + "%") + " \u00B7 " + hitWord(r); }
+  function moveLine(r) { return when(r.date) + " \u00B7 called \u201C" + r.called + "\u201D \u00B7 expected " + moveSize(r.expected_pct, r.base_close, true) + " \u00B7 real " + moveSize(r.actual_pct, r.base_close) + " \u00B7 " + hitWord(r); }
   function contractName(t) { return (t.type === "C" ? "Call " : "Put ") + "$" + t.strike + " \u00B7 exp " + when(t.expiry) + " \u00B7 " + t.horizon + " \u00B7 " + (t.strike_key === "near" ? "near the price" : "further out"); }
   function gradeCell(t, n) {
     var g = t.grades && t.grades[n];
     if (!g) return { text: "waiting", cls: "wait" };
     if (g.status === "missed") return { text: "no quote", cls: "wait" };
+    if (g.bid != null && t.entry_ask > 0) {                      // dollars first: profit or loss on one contract (x100), then percent; entry ask -> exit bid spelled out
+      var pl = (g.bid - t.entry_ask) * 100;
+      return { text: (pl < 0 ? "\u2212" : "+") + usd0(pl) + " (" + sgn(g.ret_pct, 0) + ")", cls: g.ret_pct >= 0 ? "up" : "dn", detail: "Ask " + usd2(t.entry_ask) + " \u2192 Bid " + usd2(g.bid) };
+    }
     return { text: sgn(g.ret_pct, 0), cls: g.ret_pct >= 0 ? "up" : "dn" };
   }
 
@@ -83,8 +95,8 @@
       var a = el("div", "rc-r1"); a.appendChild(el("b", null, when(r.date))); a.appendChild(el("span", "rc-pill", hitWord(r))); li.appendChild(a);
       li.appendChild(el("div", "rc-r2", "Called: " + r.called));
       var c = el("div", "rc-r3");
-      c.appendChild(el("span", null, "Expected " + (r.expected_pct == null ? "n/a" : "\u2265 " + r.expected_pct.toFixed(1) + "%")));
-      c.appendChild(el("span", null, "Real " + (r.actual_pct == null ? "n/a" : r.actual_pct.toFixed(1) + "%")));
+      c.appendChild(el("span", null, "Expected " + moveSize(r.expected_pct, r.base_close, true)));
+      c.appendChild(el("span", null, "Real " + moveSize(r.actual_pct, r.base_close)));
       li.appendChild(c);
       if (r.note) li.appendChild(el("div", "rc-r4", r.note));
       list.appendChild(li);
@@ -137,9 +149,10 @@
         var li = el("li", "rc-row");
         var a = el("div", "rc-r1"); a.appendChild(el("b", null, when(t.entry_date))); a.appendChild(el("span", "rc-pill", t.bucket ? { cheap: "Cheap", mid: "Mid", expensive: "Expensive" }[t.bucket] + (t.iv_rank != null ? " \u00B7 " + Math.round(t.iv_rank) : "") : "Rank n/a")); li.appendChild(a);
         li.appendChild(el("div", "rc-r2", contractName(t)));
-        var c = el("div", "rc-r3"); c.appendChild(el("span", null, "Entry ask $" + t.entry_ask.toFixed(2)));
-        HORIZONS.forEach(function (n) { var g = gradeCell(t, n); c.appendChild(el("span", "rc-g rc-" + g.cls, "+" + n + ": " + g.text)); });
-        li.appendChild(c); list.appendChild(li);
+        var c = el("div", "rc-r3"); c.appendChild(el("span", null, "Cost " + usd0(t.entry_ask * 100) + " (ask " + usd2(t.entry_ask) + " \u00D7 100)"));
+        var c2 = el("div", "rc-r3 rc-r5");
+        HORIZONS.forEach(function (n) { var g = gradeCell(t, n); c.appendChild(el("span", "rc-g rc-" + g.cls, "+" + n + ": " + g.text)); if (g.detail) c2.appendChild(el("span", null, "+" + n + " " + g.detail)); });
+        li.appendChild(c); if (c2.firstChild) li.appendChild(c2); list.appendChild(li);
       });
       box.appendChild(list);
     }
@@ -247,6 +260,6 @@
     return { show: show };
   }
 
-  var api = { topicForEvent: topicForEvent, topicForBig: topicForBig, callLabel: callLabel, moveLine: moveLine, contractName: contractName, gradeCell: gradeCell, url: url, open: open, close: close, attach: attach, mark: mark, wire: wire, mount: mount, FOOTER: FOOTER };
+  var api = { topicForEvent: topicForEvent, topicForBig: topicForBig, callLabel: callLabel, moveLine: moveLine, moveSize: moveSize, contractName: contractName, gradeCell: gradeCell, url: url, open: open, close: close, attach: attach, mark: mark, wire: wire, mount: mount, FOOTER: FOOTER };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Receipts = api;
 })(typeof window !== "undefined" ? window : globalThis);

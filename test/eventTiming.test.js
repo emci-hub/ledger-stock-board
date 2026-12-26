@@ -16,11 +16,11 @@ const card = {
 
 test("the three facts read in plain words with n", () => {
   const L = ET.lines(card, null);
-  assert.match(L.runupSum, /Usually a calm run-up: swings ran 0\.6\u20131\.0\u00D7 a normal day\. n = 12 reports SMALL SAMPLE/);
+  assert.match(L.runupSum, /Usually a calm run-up: swings ran 0\.6\u20131\.0\u00D7 a normal day\. Based on 12 past reports \(small sample\)/);
   assert.equal(L.anchor.big, "2.0\u00D7");
-  assert.match(L.anchor.text, /\u00B14\.3% vs \u00B12\.2%\) \u00B7 n = 12/);
+  assert.match(L.anchor.text, /\u00B14\.3% vs \u00B12\.2%\) \u00B7 Based on 12 past times/);
   assert.equal(L.last4.length, 2);
-  assert.match(L.after, /about usual \(1\.0\u00D7 a normal day, 6 of 12 stayed above normal; n = 12\) SMALL SAMPLE/);
+  assert.match(L.after, /about usual \(1\.0\u00D7 a normal day, 6 of 12 stayed above normal; Based on 12 past times\) \(small sample\)/);
   assert.match(L.afterBig, /cooled down/);
   assert.match(L.tie, /Share Size Calculator/);
   assert.match(L.tie, /does not protect against a gap/);
@@ -29,14 +29,14 @@ test("the three facts read in plain words with n", () => {
 test("too few cases shows no number", () => {
   const L = ET.lines({ normal_day_pct: 2, runup: {}, anchor: { n: 2, too_few: true }, after_earnings: { n: 2, too_few: true }, after_big: null }, null);
   assert.equal(L.anchor.big, null);
-  assert.match(L.anchor.text, /Too few cases \(n = 2\)/);
-  assert.match(L.after, /too few cases \(n = 2\)/);
+  assert.match(L.anchor.text, /Too few past times \(2\)/);
+  assert.match(L.after, /too few past times to judge \(only 2\)/);
   assert.equal(L.runupSum, null);
 });
 
 test("pool line and missing card", () => {
   const L = ET.lines(card, { anchor: { n: 400, x: 1.9 }, after_earnings: { n: 400, x: 1.1, too_few: false } });
-  assert.match(L.pool, /All 39 stocks together: earnings day 1\.9\u00D7 a normal day \(n = 400\); the week after runs 1\.1\u00D7/);
+  assert.match(L.pool, /All 39 stocks together: earnings day 1\.9\u00D7 a normal day \(Based on 400 past times\); the week after runs 1\.1\u00D7/);
   assert.equal(ET.lines(null, null), null);
 });
 

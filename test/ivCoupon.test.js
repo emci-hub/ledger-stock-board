@@ -30,13 +30,38 @@ const cr = {
   put: { near: { strike: 210, ask: 8.9, mid: 8.75, spread_pct: 9.4, open_interest: 60, breakeven_pct: -7.4, priced_pct: 8.9, flags: ["wide_gap", "thin_open_interest"] }, further: null },
 };
 
-test("contract reference lines: signed break-even, priced move as a plus-or-minus, wide and thin guardrails", () => {
-  const c = IC.legLines(cr.call.near), p = IC.legLines(cr.put.near);
-  assert.equal(c.be, "+7.0%"); assert.equal(p.be, "\u22127.4%"); assert.equal(c.priced, "\u00B18.9%");
-  assert.match(c.pay, /\$9\.80 \(mid \$9\.65\)/); assert.equal(c.wide, false); assert.equal(p.wide, true); assert.equal(p.thin, true);
+const crFull = Object.assign({}, cr, { range: { pct: 8.9, lo: 195, hi: 235, ref_price: 215, odds_word: "about 2 in 3" }, spot: 200.12, earnings: { known: true, date: "2027-04-01", expires_before: true } });
+
+test("contract facts are dollars first: total cost, most you can lose, dollar break-even, then percent", () => {
+  const c = IC.legFacts(cr.call.near, "C", crFull, "NVDA"), p = IC.legFacts(cr.put.near, "P", crFull, "NVDA");
+  assert.equal(c.cost, 980); assert.equal(c.beDollar, 224.8); assert.equal(p.beDollar, 201.1);
+  assert.match(c.maxLossText, /^\$980 \u2014 worth \$0 if NVDA ends at or below \$215 on Mar 19$/);
+  assert.match(p.maxLossText, /at or above \$210/);
+  assert.equal(c.bePct, 7.0); assert.equal(p.wide, true); assert.equal(p.thin, true); assert.equal(c.wide, false);
+  assert.equal(c.gap, "Trading fee gap: 3%"); assert.equal(c.open, "Open contracts: 4,210");
+  assert.equal(IC.legFacts(null, "C", crFull), null);
+});
+
+test("expiry scenario table: intrinsic value at expiry, profit = worth minus cost, sorted by price", () => {
+  const c = IC.legFacts(cr.call.near, "C", crFull, "NVDA");
+  assert.deepEqual(c.rows.map((r) => r.price), [195, 215, 224.8, 235]);
+  assert.deepEqual(c.rows.map((r) => r.worth), [0, 0, 980, 2000]);
+  assert.deepEqual(c.rows.map((r) => r.pl), [-980, -980, 0, 1020]);
+  assert.equal(IC.worthAt("P", 210, 195), 1500); assert.equal(IC.worthAt("P", 210, 230), 0);
+  const noRange = IC.legFacts(cr.call.near, "C", cr, "NVDA");           // no shared range stored: only strike and break-even rows
+  assert.equal(noRange.rows.length, 2);
+});
+
+test("range, both prices, and the earnings warning are plain and never invented", () => {
+  assert.match(IC.rangeLine(crFull), /\$195 to \$235 \(\u00B18\.9%\)\. The stock ends inside it about 2 in 3 times/);
+  assert.equal(IC.rangeLine(cr), null);
+  assert.match(IC.priceLine(crFull, { close: 201.5, date: "2026-12-22" }), /Reference price \$200\.12 .* Last close \$201\.50 \(Dec 22\)/);
+  assert.match(IC.priceLine(crFull, null), /Last close: unknown/);
+  assert.match(IC.earningsWarning(crFull, "NVDA").text, /Expires before estimated earnings \(Apr 1\) \u2014 no earnings-day cover/);
+  assert.match(IC.earningsWarning({ earnings: { known: false } }, "TSM").text, /Earnings date unknown for TSM/);
+  assert.equal(IC.earningsWarning(cr, "X"), null);
   assert.match(IC.headline(cr), /monthly expiry 23 days after the 2027-02-25 date/);
   assert.match(IC.headline({ available: false, note: "No monthly expiry in the window yet, so there is no contract to show." }), /No monthly expiry/);
-  assert.equal(IC.legLines(null), null);
 });
 
 test("no word 'edge', no lean, limit-order line present in the shipped copy", () => {

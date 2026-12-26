@@ -150,3 +150,7 @@
 @media (max-width:640px){.sk-r2 .sk-spark{width:100%;flex:1 1 100%}}
 .sk-spark polyline{stroke:#8fb4ff!important}
 .sk-chg-line{margin:4px 0;font-size:.92rem;line-height:1.4}
+
+.unk-card{border:1px solid var(--bg-line,#26304f);border-radius:14px;padding:16px;margin:12px 0;background:#0d1320}
+.unk-card h2{margin:0 0 8px;font-size:1.1rem}.unk-near a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:center;margin-right:6px}
+.unk-back{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;margin-top:8px}

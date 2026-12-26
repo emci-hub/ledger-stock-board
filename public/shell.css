@@ -167,3 +167,5 @@ body.shell-page{
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;}
 }
+
+.shell-sheet a{flex-wrap:wrap;align-content:center;padding-top:6px;padding-bottom:6px}.shell-sheet a b{font-weight:600;width:100%}.shell-sheet a small{width:100%;color:var(--muted-dim,#a9b8cc);font-size:.78rem;line-height:1.3}

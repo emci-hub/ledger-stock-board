@@ -431,9 +431,28 @@
     box.appendChild(how);
   }
 
+  /* a ticker we do not follow (QQQ, a typo): say so plainly, offer the stocks we do cover, never show empty panels */
+  function unknownCard(t, cards) {
+    document.title = "Ledger \u2014 " + t;
+    $("ev").hidden = true;
+    var box = $("state-msg"); box.textContent = "";
+    var card = el("div", "unk-card"); card.setAttribute("role", "status");
+    card.appendChild(el("h2", null, "We don\u2019t follow " + t));
+    card.appendChild(el("p", null, "This page only covers the " + cards.length + " AI stocks on the board. " + t + " may be a typo, an ETF or index we only use as a yardstick, or a stock we don\u2019t track, so there is no price, chart or option data to show. Nothing is made up."));
+    var near = cards.map(function (x) { return x.ticker; }).filter(function (x) { return x.indexOf(t.slice(0, 1)) === 0; }).slice(0, 6);
+    if (near.length) {
+      var p = el("p", "unk-near", "Did you mean: ");
+      near.forEach(function (x) { var a = el("a", null, x); a.href = "/stock/" + encodeURIComponent(x); p.appendChild(a); p.appendChild(document.createTextNode(" ")); });
+      card.appendChild(p);
+    }
+    var back = el("a", "tdy-btn unk-back", "Back to Today"); back.href = "/today"; card.appendChild(back);
+    box.appendChild(card);
+  }
+
   function stockView(t) {
     var cards = (doc.today && doc.today.cards) || [];
     var c = cards.filter(function (x) { return x.ticker === t; })[0] || null;
+    if (!c && !(doc.charts && doc.charts[t])) { unknownCard(t, cards); return; }
     var ch = doc.charts && doc.charts[t];
     document.title = "Ledger — " + t;
     remember(t);
@@ -503,7 +522,7 @@
     rangeBar(ch, c);
     var tm = doc.today && doc.today.timing;
     if (window.EventTiming) window.EventTiming.mount($("evtiming"), tm && tm.per && tm.per[t], tm && tm.all, tm);
-    if (window.IvCoupon) window.IvCoupon.mountContractRef($("contractref"), c && c.options_gauges);
+    if (window.IvCoupon) window.IvCoupon.mountContractRef($("contractref"), c && c.options_gauges, { ticker: t, close: c && c.price });
     if (window.OptionsGauges) window.OptionsGauges.mount($("optgauges"), c && c.options_gauges);
     if (window.Receipts) {
       window.Receipts.wire($("contractref"), t); window.Receipts.wire($("optgauges"), t);

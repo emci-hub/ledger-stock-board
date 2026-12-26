@@ -6,6 +6,7 @@
   function $(id) { return document.getElementById(id); }
   var el = A.el;
   var STATE_CLS = { wait: "wait", good: "good", bad: "bad" };
+  var priceByTicker = {}; // ticker -> last close, from the Today snapshot cards (for dollar ranges)
   var ivByTicker = {};      // ticker -> options_gauges, from the Today snapshot cards
   var kindFilter = "all";
   var query = "";
@@ -29,11 +30,14 @@
     if (showTicker) { var ta = el("a", "cal-tka", i.ticker); ta.href = "/stock/" + encodeURIComponent(i.ticker); ta.addEventListener("click", function (e) { e.stopPropagation(); }); head.appendChild(ta); }
     head.appendChild(el("span", "lbl", i.label));
     what.appendChild(head);
+    if (i.also && i.also.length) what.appendChild(el("p", "cal-also", "Also moves: " + i.also.join(", ")));
     what.appendChild(el("p", "cal-when", (i.date_end ? "period to " + A.short(i.date_end) : A.inWords(i.days_away)) + (i.approx ? " (approx)" : "") + " · " + A.KINDS[kind].sub));
     r.appendChild(what);
     var side = el("div", "cal-side");
     if (i.implied_pct != null) {
-      var pm = el("span", "cal-pm", "±" + i.implied_pct.toFixed(1) + "%");
+      var dr = A.dollarRange(priceByTicker[i.ticker], i.implied_pct);
+      var pm = el("span", "cal-pm", dr ? dr.text : "±" + i.implied_pct.toFixed(1) + "%");
+      if (dr) pm.appendChild(el("small", null, "±" + i.implied_pct.toFixed(1) + "% from the last close"));
       if (i.implied_to) pm.appendChild(el("small", null, "priced to " + A.short(i.implied_to)));
       side.appendChild(pm);
     }
@@ -250,12 +254,12 @@
       return;
     }
     var big = $("big"); big.textContent = "";
-    var wide = (cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && i.days_away >= 0 && (kindFilter === "all" || A.kindOf(i.label) === kindFilter); });
+    var wide = A.collapseRepeats(cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && i.days_away >= 0 && (kindFilter === "all" || A.kindOf(i.label) === kindFilter); });
     var hl = (ctx.doc && ctx.doc.today && ctx.doc.today.headlines) || {}, nitems = [], t0 = A.todayCalgary();
     tickers.forEach(function (t) { var seen = {}; (hl[t] || []).forEach(function (h) { var da = A.daysBetween(t0, h.date); if (da >= -14 && da <= 3 && !seen[h.date]) { seen[h.date] = 1; nitems.push({ ticker: t, lands: h.date, label: "News: " + h.title, days_away: da, news: true }); } }); });
     big.appendChild(monthGrid(wide.concat(nitems))); big.appendChild(heatMap(wide, tickers));
     if (view === "all") {
-      var all = (cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && keep(i); });
+      var all = A.collapseRepeats(cal.all || []).filter(function (i) { return tickers.indexOf(i.ticker) >= 0 && keep(i); });
       if (!all.length) { box.appendChild(el("p", "ev-thin", "Nothing dated in this window.")); return; }
       var last = "", hs = heatStrip(all);
       if (hs) box.appendChild(hs);
@@ -315,7 +319,7 @@
       live(cal);
       ctx.doc = doc;
       var cards = doc.today && doc.today.cards || [];
-      cards.forEach(function (c) { if (c.options_gauges) ivByTicker[c.ticker] = c.options_gauges; });
+      cards.forEach(function (c) { if (c.options_gauges) ivByTicker[c.ticker] = c.options_gauges; if (c.price && c.price.close > 0) priceByTicker[c.ticker] = c.price.close; });
       var etfs = doc.today && doc.today.iv_etfs || {};
       Object.keys(etfs).forEach(function (k) { ivByTicker[k] = { iv_rank: etfs[k] }; });
       ctx.rank = window.Hot.rank(cards, doc.charts || {}, A.todayCalgary(), A.daysBetween);
@@ -331,6 +335,14 @@
       $("only-watch").addEventListener("change", go);
       Array.prototype.forEach.call(document.querySelectorAll("input[name=view]"), function (x) { x.addEventListener("change", go); });
       var n = $("notes");
+      var lg = el("div", "cal-legend"); lg.setAttribute("aria-label", "Options price legend");
+      lg.appendChild(el("b", null, "Options price: "));
+      [["cheap", "Cheap", "under 30"], ["fair", "Fair", "30 to 50"], ["expensive", "Expensive", "over 50"]].forEach(function (x) {
+        var s2 = el("span", "cal-legend-i"); s2.appendChild(el("span", "ivc-pill ivc-" + x[0], x[1])); s2.appendChild(document.createTextNode(" " + x[2])); lg.appendChild(s2);
+      });
+      lg.appendChild(el("small", null, " Number = 6m IV Rank, 0 to 100: how pricey options are against the past 6 months."));
+      n.appendChild(lg);
+      n.appendChild(el("p", "cal-coach", "Earnings dates move one company. Macro dates (inflation, Fed, option expiry) can move every stock at once, so they show once with an \u201Calso moves\u201D list."));
       (cal.rules || []).forEach(function (t) { n.appendChild(el("p", "ev-thin", t)); });
       go();
     })

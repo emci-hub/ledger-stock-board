@@ -8,8 +8,8 @@
   function x1(v) { return v.toFixed(1) + "\u00D7"; }
   function sign(v) { return (v >= 0 ? "+" : "\u2212") + Math.abs(v).toFixed(1) + "%"; }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-  function nTxt(s) { return "n = " + s.n; }
-  function small(s) { return s && s.small ? " SMALL SAMPLE" : ""; }
+  function nTxt(s) { return "Based on " + s.n + " past times"; }
+  function small(s) { return s && s.small ? " (small sample)" : ""; }
 
   /* the plain sentences, pure so they can be tested without a page */
   function lines(card, pool, nNames) {
@@ -23,7 +23,7 @@
     if (have.length) {
       var avg = have.reduce(function (a, s) { return a + s.x; }, 0) / have.length;
       var word = avg < 0.9 ? "Usually a calm run-up" : avg > 1.15 ? "Usually a choppy run-up" : "A run-up about like a normal week";
-      L.runupSum = word + ": swings ran " + lo.toFixed(1) + "\u2013" + hi.toFixed(1) + "\u00D7 a normal day. n = " + nmax + " reports" + (have[0].small ? " SMALL SAMPLE" : "");
+      L.runupSum = word + ": swings ran " + lo.toFixed(1) + "\u2013" + hi.toFixed(1) + "\u00D7 a normal day. Based on " + nmax + " past reports" + (have[0].small ? " (small sample)" : "");
     }
     var a = card.anchor;
     if (a && !a.too_few && a.x != null) {
@@ -31,12 +31,12 @@
       L.anchor = { big: x1(a.x), text: "a normal day" + pct + " \u00B7 " + nTxt(a), small: !!a.small };
       L.tie = card.normal_day_pct != null ? "The Share Size Calculator sizes shares for a normal swing (about \u00B1" + card.normal_day_pct.toFixed(1) + "% a day here). A typical earnings day moves about " + x1(a.x) + " that, so the same share count puts about " + x1(a.x) + " the dollars at stake overnight, and a stop does not protect against a gap." : null;
     } else if (a) {
-      L.anchor = { big: null, text: "Too few cases (" + nTxt(a) + ") to show a typical earnings-day move.", small: false };
+      L.anchor = { big: null, text: "Too few past times (" + a.n + ") to show a typical earnings-day move.", small: false };
     }
     ((a && a.last4) || []).forEach(function (m) { L.last4.push({ date: m.date, move: m.move_pct, x: m.x }); });
     function week(s, label) {
       if (!s) return null;
-      if (s.too_few) return label + ": too few cases (" + nTxt(s) + ")";
+      if (s.too_few) return label + ": too few past times to judge (only " + s.n + ")";
       var w = s.x < 0.9 ? "cooled down" : s.x > 1.15 ? "stayed choppy" : "about usual";
       return label + ": " + w + " (" + x1(s.x) + " a normal day, " + Math.round(s.share_above_1 * s.n) + " of " + s.n + " stayed above normal; " + nTxt(s) + ")" + small(s);
     }
@@ -72,7 +72,7 @@
       var p = el("div");
       if (L.anchor.big) p.appendChild(el("span", "et-big", L.anchor.big + " "));
       p.appendChild(el("span", "et-note", L.anchor.text));
-      if (L.anchor.small) p.appendChild(el("span", "et-small", "SMALL SAMPLE"));
+      if (L.anchor.small) p.appendChild(el("span", "et-small", "(small sample)"));
       box.appendChild(p);
     }
     if (L.last4.length) {

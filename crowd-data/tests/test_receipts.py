@@ -144,3 +144,9 @@ def test_after_pull_writes_once_and_keeps_new_rows_dirty_until_sent(tmp_path):
     c = RC.after_pull(tmp_path, cfg, pulled, "2026-12-24", {"NVDA": 80.0})
     assert c["graded"] == 8 and c["added"] == 8                              # yesterday's 8 got their +1 grade; today's 8 were snapshotted
     assert len(RC.dirty_trades(tmp_path, cfg)) == 16
+
+
+def test_base_close_is_the_close_the_percent_is_measured_from_or_none():
+    d = pd.DataFrame({"date": pd.date_range("2026-12-01", periods=3), "c": [100.0, 102.5, np.nan]})
+    assert RC.base_close(d, 1) == 102.5
+    assert RC.base_close(d, 2) is None and RC.base_close(d, -1) is None and RC.base_close(d, 9) is None

@@ -27,11 +27,11 @@ test("company lines never state a direction or a trade", () => {
   Object.values(AS.STOCKS).forEach(([, l]) => assert.doesNotMatch(l, /\b(bullish|bearish|will rise|will fall|buy|sell|undervalued|cheap)\b/i, l));
 });
 
-test("temperament: typical week = std of real 5-session moves, Calm / Active / Wild cut-offs", () => {
+test("temperament: typical week = std of real 5-session moves, Calm / Jumpy / Wild cut-offs", () => {
   assert.strictEqual(AS.temperament(null), null);
   assert.strictEqual(AS.temperament(0.05).word, "Calm");      // 5%
-  assert.strictEqual(AS.temperament(0.075).word, "Active");   // 7.5% is the first Active value
-  assert.strictEqual(AS.temperament(0.10).word, "Active");
+  assert.strictEqual(AS.temperament(0.075).word, "Jumpy");   // 7.5% is the first Jumpy value
+  assert.strictEqual(AS.temperament(0.10).word, "Jumpy");
   assert.strictEqual(AS.temperament(0.13).word, "Wild");
   assert.strictEqual(AS.temperament(0.10).weekPct, 10);       // printed as measured, no scaling
 });

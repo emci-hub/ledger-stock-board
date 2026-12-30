@@ -2,7 +2,7 @@
    Static, hand-written facts only: no API, no model, no AI. Works in the browser (window.AiStack) and in Node (require).
    - 5 categories (the 9 universe layers in calendars/universe_ai.csv folded into 5 plain groups)
    - one sentence per company ("what it does"), checked by emci in the PR
-   - temperament (Calm / Active / Wild) from the stock's own last 60 sessions
+   - temperament (Calm / Jumpy / Wild) from the stock's own last 60 sessions
    - starred names, kept in this browser only (localStorage), nothing is sent anywhere
    Direction is never stated here. Temperament says how far a stock usually moves in a week, not which way. */
 (function (root) {
@@ -60,7 +60,7 @@
   };
 
   /* Cut-offs set on the real 39 (PC check 2026-12-21, real overlapping 5-session moves, last 60 sessions): typical weeks ranged 3.8% (MSFT) to 16.3% (LITE), median 10.1%.
-     Calm under 7.5% and Wild from 13% are about the 20th and 80th percentile: 8 Calm, 22 Active, 9 Wild (ANT, 21 closes, is thin).
+     Calm under 7.5% and Wild from 13% are about the 20th and 80th percentile: 8 Calm, 22 Jumpy, 9 Wild (ANT, 21 closes, is thin).
      The words compare each stock with the other AI names here, not with the whole market. */
   var TEMPER = { calmBelow: 7.5, wildFrom: 13, lookback: 60 };   // percent, typical week
   var STAR_KEY = "ledger:stars";
@@ -76,7 +76,7 @@
     if (weekSd == null || !isFinite(weekSd)) return null;
     var w = weekSd * 100;
     var level = w < TEMPER.calmBelow ? 0 : w < TEMPER.wildFrom ? 1 : 2;
-    return { weekPct: w, level: level, word: ["Calm", "Active", "Wild"][level] };
+    return { weekPct: w, level: level, word: ["Calm", "Jumpy", "Wild"][level] };
   }
 
   /* heatmap tile: plain % move, and how big that is next to the stock's own usual day (brightness steps 0..3) */
@@ -155,7 +155,7 @@
     for (var i = 0; i < 3; i++) bars.appendChild(el("u", i <= t.level ? "on" : ""));
     b.appendChild(bars);
     b.appendChild(root.document.createTextNode((long ? "Typical week \u00B1" + t.weekPct.toFixed(0) + "% \u00B7 " : "\u00B1" + t.weekPct.toFixed(0) + "% \u00B7 ") + t.word));
-    b.title = "How far this stock usually moves over 5 trading days, measured on its real 5-day moves in the last 60 sessions. Calm / Active / Wild compares it with the other AI stocks here. Not a prediction, and it does not say which way.";
+    b.title = "How far this stock usually moves over 5 trading days, measured on its real 5-day moves in the last 60 sessions. Calm / Jumpy / Wild compares it with the other AI stocks here. Not a prediction, and it does not say which way.";
     return b;
   }
   /* category pill row: All stacks + 5 categories + Starred. state = {cat:"all"|id|"stars"}; onChange called after a tap */

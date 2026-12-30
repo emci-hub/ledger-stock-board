@@ -94,6 +94,9 @@ test("More holds the tucked pages; owner links only appear for the owner session
   for (const href of ["/desk", "/board", "/archive", "/overview", "/watchlist", "/lab", "/accounts"]) assert.ok(js.includes(`"${href}"`), href);
   assert.match(js, /s\.role !== "owner"/);
   assert.match(js, /"\/debug"/);
+  assert.match(js, /For the family/); assert.match(js, /Experiments \(advanced, paper only\)/);
+  assert.ok(js.indexOf("For the family") < js.indexOf("Experiments"), "family pages come first");
+  assert.match(js, /\["\/signals", "Signals", "[^"]+"\]/);          // every link carries a one-line plain description
 });
 
 test("Today cards keep 4 facts and the honest rules; the stock page never writes data as HTML or odds of up/down", () => {

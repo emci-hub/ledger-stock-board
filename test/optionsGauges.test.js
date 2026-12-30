@@ -14,16 +14,17 @@ const full = {
 test("rank, percentile, priced move, event moves, wide gap and TFSA tags read in plain words with n", () => {
   const L = OG.lines(full);
   assert.equal(L.rank.words, "Cheap");
+  assert.equal(L.meter, "Option price meter: Cheap (18/100)");
   assert.match(L.rank.text, /6m IV Rank 18 \(past 130 sessions: options priced 28%\u201362% a year, now 34%\)/);
   assert.match(L.pct, /IV Percentile 49: options were cheaper than today on 49% of the past days\. A different measure from Rank/);
   assert.match(L.bands, /Cheap \(<30\) \/ Fair \(30\u201350\) \/ Expensive \(>50\) \u00B7 130 days/);
   assert.match(L.priced, /about \u00B12\.1% \(reading from 2026-12-18\)/);
   assert.deepEqual(L.events.map((e) => e.label), ["Past earnings days", "Past CPI days", "Past FOMC days"]);
-  assert.match(L.events[0].text, /typically \u00B16\.2% \u00B7 n = 8/);
+  assert.match(L.events[0].text, /typically \u00B16\.2% \u00B7 Based on 8 past times \(small sample\)/);
   assert.equal(L.events[0].small, true);
-  assert.match(L.events[2].text, /too few cases \(n = 3\)/);
+  assert.match(L.events[2].text, /too few past times to judge \(only 3\)/);
   assert.equal(L.gapWide, true);
-  assert.match(L.gap, /^Wide buy\/sell gap/);
+  assert.match(L.gap, /^Wide trading fee gap/);
   assert.deepEqual(L.tfsa, ["Long call or put: TFSA OK: long call/put", "Covered call: Needs 100 shares", "Cash-secured put: Needs cash for 100 shares", "Iron condor: Not allowed in TFSA"]);
 });
 
@@ -32,7 +33,7 @@ test("a narrow gap is stated plainly and a missing past-year read says why, neve
   assert.equal(L.rank, null);
   assert.match(L.rankNote, /Only 3 days/);
   assert.equal(L.gapWide, false);
-  assert.match(L.gap, /about 4% of the option.s price, which is not wide/);
+  assert.match(L.gap, /Trading fee gap: about 4% of the option.s price, which is not wide/);
   assert.equal(L.priced, null);
   assert.equal(OG.lines(null), null);
   assert.equal(OG.lines({ error: "boom" }), null);

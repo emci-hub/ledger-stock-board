@@ -40,6 +40,6 @@
   @media (max-width:640px){.rc-drawer[open]{animation-name:rc-in-up}@keyframes rc-in-up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}}
 }
 @media (prefers-reduced-motion:reduce){.rc-drawer,.rc-drawer[open]{animation:none!important;transition:none!important}}
-.rc-calbtn,.rc-evbtn{font:inherit;font-size:12px;background:transparent;color:inherit;cursor:pointer;margin:4px 6px 4px 0;min-height:32px}
+.rc-calbtn,.rc-evbtn{font:inherit;font-size:12px;background:transparent;color:inherit;cursor:pointer;margin:4px 6px 4px 0;min-height:44px;min-width:44px}
 .cal-side{flex-wrap:wrap}
 .ivc-leg.rc-tap{cursor:pointer}.ivc-leg .rc-cue{margin-top:6px}

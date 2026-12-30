@@ -20,6 +20,7 @@ function ensureTables(exec = dbExecute) {
       ticker TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, called TEXT NOT NULL,
       expected_pct REAL, actual_pct REAL, hit INTEGER, horizon_days INTEGER, note TEXT, updated_at TEXT NOT NULL,
       PRIMARY KEY (ticker, day, kind))`);
+    try { await exec(`ALTER TABLE receipt_moves ADD COLUMN base_close REAL`); } catch (e) { /* already there */ }   // the close the % is measured from (dollars next to percent); null on older rows
     await exec(`CREATE TABLE IF NOT EXISTS receipt_option_trades (
       id TEXT PRIMARY KEY, ticker TEXT NOT NULL, entry_date TEXT NOT NULL, horizon TEXT NOT NULL, type TEXT NOT NULL, strike_key TEXT NOT NULL,
       strike REAL NOT NULL, expiry TEXT NOT NULL, dte INTEGER, spot REAL, entry_ask REAL NOT NULL, entry_bid REAL, iv_rank REAL, bucket TEXT,
@@ -39,7 +40,7 @@ function validateMove(r, i, errs) {
   if (!isDay(r.date)) errs.push(`${at}.date`);
   if (!CFG.moves[r.kind]) errs.push(`${at}.kind`);
   if (!String(r.called || "")) errs.push(`${at}.called`);
-  for (const k of ["expected_pct", "actual_pct"]) if (Number.isNaN(num(r[k]))) errs.push(`${at}.${k}`);
+  for (const k of ["expected_pct", "actual_pct", "base_close"]) if (Number.isNaN(num(r[k]))) errs.push(`${at}.${k}`);
   if (r.hit != null && r.hit !== true && r.hit !== false && r.hit !== 0 && r.hit !== 1) errs.push(`${at}.hit`);
 }
 
@@ -73,8 +74,8 @@ async function save(body, { exec = dbExecute, now = () => new Date().toISOString
   await ensureTables(exec);
   const at = now();
   for (const r of moves) {
-    await exec(`INSERT OR REPLACE INTO receipt_moves (ticker, day, kind, called, expected_pct, actual_pct, hit, horizon_days, note, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-      [r.ticker, r.date, r.kind, String(r.called), num(r.expected_pct), num(r.actual_pct), r.hit == null ? null : (r.hit ? 1 : 0), r.horizon_days == null ? null : Number(r.horizon_days), r.note ? String(r.note).slice(0, 200) : null, at]);
+    await exec(`INSERT OR REPLACE INTO receipt_moves (ticker, day, kind, called, expected_pct, actual_pct, hit, horizon_days, note, updated_at, base_close) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [r.ticker, r.date, r.kind, String(r.called), num(r.expected_pct), num(r.actual_pct), r.hit == null ? null : (r.hit ? 1 : 0), r.horizon_days == null ? null : Number(r.horizon_days), r.note ? String(r.note).slice(0, 200) : null, at, num(r.base_close)]);
   }
   let added = 0, updated = 0;
   for (const t of trades) {
@@ -140,7 +141,7 @@ function summarizeOptions(trades) {
   return out;
 }
 
-const toMove = (r) => ({ ticker: r.ticker, date: r.day, kind: r.kind, called: r.called, expected_pct: r.expected_pct == null ? null : Number(r.expected_pct), actual_pct: r.actual_pct == null ? null : Number(r.actual_pct), hit: r.hit == null ? null : Number(r.hit), horizon_days: r.horizon_days == null ? null : Number(r.horizon_days), note: r.note || null });
+const toMove = (r) => ({ ticker: r.ticker, date: r.day, kind: r.kind, called: r.called, expected_pct: r.expected_pct == null ? null : Number(r.expected_pct), actual_pct: r.actual_pct == null ? null : Number(r.actual_pct), hit: r.hit == null ? null : Number(r.hit), horizon_days: r.horizon_days == null ? null : Number(r.horizon_days), note: r.note || null, base_close: r.base_close == null ? null : Number(r.base_close) });
 const toTrade = (r) => ({ id: r.id, ticker: r.ticker, entry_date: r.entry_date, horizon: r.horizon, type: r.type, strike_key: r.strike_key, strike: Number(r.strike), expiry: r.expiry, dte: r.dte == null ? null : Number(r.dte), spot: r.spot == null ? null : Number(r.spot), entry_ask: Number(r.entry_ask), iv_rank: r.iv_rank == null ? null : Number(r.iv_rank), bucket: r.bucket || null, grades: JSON.parse(String(r.grades_json || "{}")) });
 
 const OPTION_TOPICS = new Set(["options", "iv_cheap", "iv_mid", "iv_expensive"]);

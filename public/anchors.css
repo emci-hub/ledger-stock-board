@@ -79,3 +79,7 @@
 .an-sh.k-other{border-radius:50%;opacity:.7}
 .k-news{--kc:#f0a35e}.an-tag.k-news{border-color:#f0a35e;color:#f0a35e}.an-tag.k-news::before{border-radius:1px;width:4px}.an-sh.k-news{border-radius:1px;width:5px;height:11px}
 .an-newsrow{margin:4px 0;font-size:.9rem}.an-newsrow small{color:#9aa6c0}.an-newsrow a{color:#cfe0ff}
+/* tap targets: every button, pill and link-like control is at least 44x44 px on Today, Stock and Calendar */
+.tdy-open{min-width:44px;justify-content:center}
+.as-weektk,.rc-calbtn,.rc-evbtn{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+.ui-tip{position:relative}.ui-tip::after{content:"";position:absolute;inset:-13px}

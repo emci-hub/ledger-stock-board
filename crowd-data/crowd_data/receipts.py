@@ -68,6 +68,14 @@ def move_5(d: pd.DataFrame, i: int, n: int) -> float | None:
     return abs(float(d["c"].iloc[i + n] / d["c"].iloc[i] - 1)) * 100
 
 
+def base_close(d: pd.DataFrame, i: int) -> float | None:
+    """The close the % move is measured from, so the page can show dollars next to percent. None when unknown, never a guess."""
+    if i < 0 or i >= len(d):
+        return None
+    x = d["c"].iloc[i]
+    return round(float(x), 2) if np.isfinite(x) and x > 0 else None
+
+
 def iv_rows(t: str, d: pd.DataFrame, iv: pd.DataFrame, S: dict, R: dict) -> list[dict]:
     """One reading every `move_sessions` sessions (so windows never overlap and n is not inflated). Rank at each day uses only that day and the 130 sessions before it."""
     n = int(R["move_sessions"])
@@ -109,7 +117,7 @@ def day_rows(t: str, d: pd.DataFrame, dates: list[tuple[str, pd.Timestamp]], R: 
             continue
         line, act = float(usual.iloc[i]) * float(R["big_x"]), abs(float(d["r"].iloc[i])) * 100
         out.append({"ticker": t, "date": str(pd.Timestamp(day).date()), "kind": kind, "called": lab[kind] + " \u2014 bigger than a usual day", "expected_pct": _pct(line), "actual_pct": _pct(act),
-                    "hit": bool(act >= line), "horizon_days": 1, "note": f"usual day {usual.iloc[i]:.1f}%; line = {R['big_x']:g} usual days"})
+                    "hit": bool(act >= line), "horizon_days": 1, "base_close": base_close(d, i - 1), "note": f"usual day {usual.iloc[i]:.1f}%; line = {R['big_x']:g} usual days"})
     return out
 
 
@@ -132,7 +140,7 @@ def guess_rows(t: str, d: pd.DataFrame, g: pd.DataFrame, R: dict) -> list[dict]:
         n = int(R["move_sessions"])
         exp = float(thr) * float(usual.iloc[i]) if np.isfinite(thr) and np.isfinite(usual.iloc[i]) else None
         out.append({"ticker": t, "date": str(pd.Timestamp(r.feature_date).date()), "kind": "big" if big_call else "quiet", "called": "Big move likely" if big_call else "Quiet day likely",
-                    "expected_pct": _pct(exp), "actual_pct": _pct(move_5(d, i, n)), "hit": bool(r.big) if big_call else (not bool(r.big)), "horizon_days": n,
+                    "expected_pct": _pct(exp), "actual_pct": _pct(move_5(d, i, n)), "hit": bool(r.big) if big_call else (not bool(r.big)), "horizon_days": n, "base_close": base_close(d, i),
                     "note": f"chance {r.p_boost * 100:.0f}% vs usual {r.p_base_rate * 100:.0f}%"})
     return out
 

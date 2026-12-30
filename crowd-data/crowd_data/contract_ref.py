@@ -101,4 +101,26 @@ def build(chain: pd.DataFrame | None, anchor: pd.Timestamp | None, C: dict) -> d
     if not out.get("call") and not out.get("put"):
         out["available"] = False
         out["note"] = "The chain has no usable IV at that expiry."
+        return out
+    out["earnings"] = earnings_check(exp, anchor)
+    out["range"] = shared_range(out, spot)
     return out
+
+
+def earnings_check(exp: pd.Timestamp, anchor: pd.Timestamp | None) -> dict:
+    """Does the chosen expiry end before the next dated earnings? No date = unknown, never a guess."""
+    if anchor is None:
+        return {"known": False, "date": None, "expires_before": None}
+    a = pd.Timestamp(anchor)
+    return {"known": True, "date": str(a.date()), "expires_before": bool(pd.Timestamp(exp) < a)}
+
+
+def shared_range(out: dict, spot: float) -> dict | None:
+    """One dollar range for both cards: the average of the Call and Put near-the-price priced moves (one standard deviation to expiry, about 2 in 3 times).
+    Each side keeps its own priced_pct; this just removes the 19.1 vs 17.5 confusion. None when either side has no priced move."""
+    vals = [out.get(k, {}).get("near", {}).get("priced_pct") for k in ("call", "put")]
+    vals = [v for v in vals if v is not None]
+    if not vals:
+        return None
+    pct = round(sum(vals) / len(vals), 1)
+    return {"pct": pct, "lo": round(spot * (1 - pct / 100), 2), "hi": round(spot * (1 + pct / 100), 2), "ref_price": round(spot, 2), "odds_word": "about 2 in 3"}

@@ -9,11 +9,12 @@
     { href: "/stock", label: "Stock", match: /^\/stock(\/|$)/, icon: ["M3 17l5-6 4 3 8-9", "M3 21h18"] },
     { href: "/calendar", label: "Calendar", match: /^\/calendar\/?$/, icon: ["M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M4 10h16", "M8 3v4", "M16 3v4"] }
   ];
+  /* [href, label, one plain line]. Family pages first; experiments next; owner-only pages are added after sign-in is checked. */
   var MORE = [
-    { title: "Stock Desk", items: [["/desk", "Stock Desk board"], ["/board", "Family board"], ["/archive", "Archive"], ["/beta", "Beta list"]] },
-    { title: "Practice run (paper money)", items: [["/overview", "Overview"], ["/watchlist", "GOD-Tier watchlist"], ["/lab", "Strategy Lab"], ["/accounts", "Accounts"]] }
+    { title: "For the family", items: [["/board", "Family board", "The classic stock board: prices and plain-English notes."], ["/overview", "Overview", "Pretend-money practice accounts at a glance."], ["/watchlist", "GOD-Tier watchlist", "Graded list of stocks and why each got its grade."], ["/accounts", "Accounts", "Each practice account: picks, trades and a report card."], ["/archive", "Archive", "Stocks that were rotated off the live board."]] },
+    { title: "Experiments (advanced, paper only)", items: [["/desk", "Stock Desk board", "Research cards ranked by how many signals are lit."], ["/lab", "Strategy Lab", "Compares practice strategies with SPY and QQQ."], ["/beta", "Beta list", "Early test list. Expect rough edges."]] }
   ];
-  var OWNER = [["/signals", "Signals"], ["/desk/approve", "Approve drafts"], ["/dev-status", "Dev status"], ["/debug", "Debug (event audits)"]];
+  var OWNER = [["/signals", "Signals", "Paper options tickets and how they graded."], ["/desk/approve", "Approve drafts", "Review and approve draft cards."], ["/dev-status", "Dev status", "Health of the data pipes."], ["/debug", "Debug (event audits)", "Checks on the event data."]];
   var TICKER_RE = /^[A-Za-z][A-Za-z0-9.\-]{0,9}$/;
   var path = window.location.pathname;
 
@@ -81,9 +82,13 @@
   /* More sheet */
   var sheet = el("dialog", "shell-sheet"); sheet.setAttribute("aria-label", "More pages");
   var inner = el("div", "shell-sheet-in"); sheet.appendChild(inner);
+  function moreLink(i) {
+    var a = el("a"); a.href = i[0]; a.appendChild(el("b", null, i[1])); if (i[2]) a.appendChild(el("small", null, i[2]));
+    return a;
+  }
   function group(title, items) {
     var h = el("h2", null, title); inner.appendChild(h);
-    items.forEach(function (i) { var a = el("a", null, i[1]); a.href = i[0]; inner.appendChild(a); });
+    items.forEach(function (i) { inner.appendChild(moreLink(i)); });
   }
   MORE.forEach(function (g) { group(g.title, g.items); });
   var ownerBox = el("div"); inner.appendChild(ownerBox);
@@ -132,7 +137,7 @@
       .then(function (s) {
         if (!s || s.role !== "owner") return;
         ownerBox.appendChild(el("h2", null, "Owner only"));
-        OWNER.forEach(function (i) { var a = el("a", null, i[1]); a.href = i[0]; ownerBox.appendChild(a); });
+        OWNER.forEach(function (i) { ownerBox.appendChild(moreLink(i)); });
       })
       .catch(function () { /* the sheet still works without the owner links */ });
   }

@@ -119,10 +119,37 @@
   /* ---------- ratio, freshness, Calgary time ---------- */
   /* Big-move chance as a multiple of the usual rate. The cutoffs are display-only wording, not a model setting. */
   var RATIO_HIGH = 1.5, RATIO_LOW = 0.8;
+  /* "1.9x usual" in plain words: how much more (or less) jumpy than this stock's own normal */
+  function ratioText(r) {
+    if (r >= 1.15) { var up = Math.ceil(r); return (up - r > 0 && up - r < 0.2 ? "Nearly " + up : "About " + r.toFixed(1)) + "\u00D7 more jumpy than normal"; }
+    if (r < 0.85) return "About " + r.toFixed(1) + "\u00D7 as jumpy as normal";
+    return "About as jumpy as normal";
+  }
+  /* Dollars first: "$113 to $169" for a +/- percent move around a price. null when either is missing (never a guess). */
+  function dollarRange(price, pct) {
+    if (!(price > 0) || pct == null || !isFinite(pct)) return null;
+    function f(v) { return "$" + (v >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(2)); }
+    var lo = price * (1 - pct / 100), hi = price * (1 + pct / 100);
+    return { lo: lo, hi: hi, text: f(lo) + " to " + f(hi) };
+  }
+  /* Market-wide dates (CPI, Fed, option expiry) and "pillar" earnings (one company's report that moves many linked stocks) show up once per stock.
+     Keep one row and list the other stocks as "also moves". A stock's OWN earnings row is never merged with another stock's. */
+  function collapseRepeats(items) {
+    var out = [], idx = {};
+    (items || []).forEach(function (i) {
+      var k = kindOf(i.label), shared = k === "macro" || k === "opex" || /pillar event/i.test(String(i.label));
+      if (!shared) { out.push(i); return; }
+      var key = i.label + "|" + String(i.lands).slice(0, 10);
+      if (idx[key] == null) { idx[key] = out.length; out.push(Object.assign({}, i, { also: [] })); return; }
+      var g = out[idx[key]];
+      if (i.ticker !== g.ticker && g.also.indexOf(i.ticker) < 0) g.also.push(i.ticker);
+    });
+    return out;
+  }
   function ratioInfo(b) {
     if (!b || b.p_big == null || !b.base_rate) return null;
     var r = b.p_big / b.base_rate;
-    return { x: r, text: r.toFixed(1) + "× usual", word: r >= RATIO_HIGH ? "Above usual" : r < RATIO_LOW ? "Below usual" : "Near usual", cls: r >= RATIO_HIGH ? "hot" : r < RATIO_LOW ? "quiet" : "dir" };
+    return { x: r, text: ratioText(r), short: r.toFixed(1) + "× usual", word: r >= RATIO_HIGH ? "Above usual" : r < RATIO_LOW ? "Below usual" : "Near usual", cls: r >= RATIO_HIGH ? "hot" : r < RATIO_LOW ? "quiet" : "dir" };
   }
   /* "Guess from 12-15 · stale" or "Fresh · made ...". The guess is old when its features predate the last close. */
   function freshStamp(b) {
@@ -136,21 +163,10 @@
     return new Intl.DateTimeFormat("en-US", { timeZone: "America/Edmonton", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(d) + " MT";
   }
 
-  /* Count a number up to its value over ~0.6 s. Skipped (final value at once) when the person asked for reduced motion. */
+  /* Shows the number at once. It used to count up from 0 over 0.6 s; numbers now appear final on load (no animation, no flicker of wrong values). */
   function countUp(node, value, fmt) {
     var f = fmt || function (v) { return String(Math.round(v)); };
     node.textContent = f(value);
-    var rm = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (rm || typeof requestAnimationFrame !== "function" || !(value > 0)) return;
-    var t0 = null;
-    function step(t) {
-      if (t0 == null) t0 = t;
-      var k = Math.min(1, (t - t0) / 600);
-      node.textContent = f(value * (1 - Math.pow(1 - k, 3)));
-      if (k < 1) requestAnimationFrame(step);
-    }
-    node.textContent = f(0);
-    requestAnimationFrame(step);
   }
   /* a tiny line of the last closes, for a Today card (shape of the month, no axis) */
   function sparkline(closes, w, h) {
@@ -191,7 +207,7 @@
   window.Anchors = {
     closeBehind: closeBehind,
     term: term, termWord: termWord, fearBand: fearBand, FEAR: FEAR,
-    countUp: countUp, sparkline: sparkline, ratioInfo: ratioInfo, freshStamp: freshStamp, mt: mt,
+    countUp: countUp, sparkline: sparkline, ratioInfo: ratioInfo, dollarRange: dollarRange, collapseRepeats: collapseRepeats, ratioText: ratioText, freshStamp: freshStamp, mt: mt,
     KINDS: KINDS, kindOf: kindOf, short: short, full: full, daysAway: daysAway, daysBetween: daysBetween, inWords: inWords,
     todayCalgary: todayCalgary, thirdFridays: thirdFridays, timesNormal: timesNormal, newsName: newsName, powerName: powerName,
     stateName: stateName, doorsText: doorsText, doorsBars: doorsBars, tag: tag, chip: chip, pct: pct, mv: mv, el: el

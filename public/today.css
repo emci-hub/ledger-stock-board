@@ -150,3 +150,5 @@
 .tdy-fearmore{margin:4px 12px;font-size:.8rem;color:var(--muted,#c5d0e0)}
 .tdy-range{margin:6px 0 2px;font-size:.88rem;color:#cfe0ff}.tdy-news.is-linked{opacity:.7;font-size:.82rem}
 .tdy-fresh{background:#3a3220;border-left:3px solid #e8b84f;padding:8px 10px;border-radius:6px;font-size:.88rem;margin:8px 0}
+
+.tdy-fold>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700;font-size:1rem;list-style-position:inside}

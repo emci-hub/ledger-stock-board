@@ -454,7 +454,7 @@
   function howto(forceOpen) {
     var box = $("howto"), btn = $("howto-open"), done = false;
     try { done = localStorage.getItem(HOWTO_KEY) === "1"; } catch (e) { /* private mode: show every time */ }
-    var open = forceOpen === true || (forceOpen == null && !done);
+    var open = forceOpen === true;            /* closed by default so the first stock card is about one thumb scroll away */
     box.hidden = !open;
     btn.setAttribute("aria-expanded", String(open));
     if (!open) return;
@@ -462,11 +462,11 @@
     box.appendChild(el("h2", null, "How to read a card in 30 seconds"));
     var ex = el("p", "as-example");
     ex.appendChild(document.createTextNode("A card says: "));
-    ["39%", "1.6\u00D7 usual", "Direction 50/50"].forEach(function (t) { ex.appendChild(el("span", "as-ex", t)); });
+    ["39%", "About 1.6\u00D7 more jumpy than normal", "Direction 50/50"].forEach(function (t) { ex.appendChild(el("span", "as-ex", t)); });
     box.appendChild(ex);
     var ul = el("ul", "as-rules");
     [["\uD83C\uDFAF", "39% = chance of a big swing", "That is the chance this stock has a bigger-than-usual move in the next 5 trading days. The meter shows it; the tick on the meter is the usual chance."],
-     ["\uD83D\uDCCF", "1.6\u00D7 usual = compared with itself", "1.6\u00D7 means about 1.6 times this stock\u2019s own normal chance. 1.0\u00D7 is a normal stretch. Calm, Active or Wild shows how far it usually moves in a week."],
+     ["\uD83D\uDCCF", "1.6\u00D7 more jumpy = compared with itself", "1.6\u00D7 means about 1.6 times this stock\u2019s own normal chance. 1.0\u00D7 is a normal stretch. Calm, Jumpy or Wild shows how far it usually moves in a week."],
      ["\u2696\uFE0F", "Direction 50/50 = we don\u2019t know which way", "No test has beaten a coin flip, so we never say up or down. A high number means \u201Clook closer\u201D, not \u201Cbuy\u201D or \u201Csell\u201D."]
     ].forEach(function (r) {
       var li = el("li", "as-rule");
@@ -520,6 +520,20 @@
       g.appendChild(tiles); wrap.appendChild(g);
     });
     box.appendChild(wrap);
+    foldOnPhone(box);
+  }
+  /* On a phone the long sections start folded, so the first stock card is about one thumb scroll away. The first heading becomes the tap target. */
+  function foldOnPhone(box) {
+    var h = box.querySelector("h2");
+    if (!h || box.querySelector(":scope > details.tdy-fold")) return;
+    var det = el("details", "tdy-fold"), sum = el("summary");
+    sum.textContent = h.textContent;
+    var kids = Array.prototype.slice.call(box.childNodes).filter(function (n) { return n !== h; });
+    det.appendChild(sum);
+    kids.forEach(function (n) { det.appendChild(n); });
+    box.textContent = "";
+    box.appendChild(det);
+    det.open = !(window.matchMedia && window.matchMedia("(max-width: 640px)").matches);
   }
   function signedPct(x) { return AS.signed(x); }
 
@@ -555,6 +569,7 @@
       });
       box.appendChild(q);
     }
+    foldOnPhone(box);
   }
 
   /* Range check: how often the real 5-session close stayed inside the shaded 68% band. Backtest until 100 real windows are graded in the last 30 days, then Live. */
